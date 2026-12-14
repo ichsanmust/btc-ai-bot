@@ -135,7 +135,7 @@ async def test_hour_close_opens_first_entry(rig, session_factory):
     call = ea.calls[-1]
     assert (call["mode"], call["trigger"], call["model"]) == ("ENTRY", "HOUR_CLOSE", "set-model")
     assert set(call["status"]) == {"equity", "entries_today", "losing_streak", "realized_today_usdt",
-                                   "last_trades"}
+                                   "last_trades", "risk_rules"}
     t = broker.active_trade()
     assert (t.category, t.side, t.order_type, t.status) == ("FIRST", "LONG", "MARKET", "OPEN")
     assert t.entry_decision_id == 1 and ea.marks[1] == ("ACCEPTED", None)
@@ -445,3 +445,17 @@ async def test_release_tp_notice_survives_sl_during_notification(rig, session_fa
         assert s.get(Trade, t.id).exit_reason == "TRAIL"
     assert any(k == "activity" and d["text"].startswith("TP_RELEASED") for k, d in hub.msgs)
     assert ("position", {"account": "AI", "trade": None}) in hub.msgs
+
+
+async def test_status_carries_live_risk_rules(rig, session_factory):
+    runner, broker, ea, pm, notifier, hub, market = rig
+    with session_factory() as s:
+        save_settings(s, {"min_rr": 2.5})
+    await runner.on_hour_close(T0, PRICE)
+    assert ea.calls[-1]["status"]["risk_rules"] == {
+        "min_rr": 2.5, "atr14_1h": ATR, "sl_dist_min": 0.5 * ATR, "sl_dist_max": 3 * ATR,
+        "market_band": 0.1 * ATR, "tighten_min_dist": 0.3 * ATR}
+    market.atr = float("nan")
+    assert runner._status(T0)["risk_rules"] == {
+        "min_rr": 2.5, "atr14_1h": None, "sl_dist_min": None, "sl_dist_max": None,
+        "market_band": None, "tighten_min_dist": None}

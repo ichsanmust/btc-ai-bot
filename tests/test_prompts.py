@@ -20,3 +20,12 @@ def test_prompts_contain_contract_keys_and_names():
     for k in ("HOLD", "CLOSE_NOW", "PARTIAL_CLOSE", "TIGHTEN_SL", "RELEASE_TP", "new_stop_loss", "reverse"):
         assert k in s
     assert "+1.5R" in s and "ROUTINE" in u and "r_running" in u
+
+
+def test_prompts_carry_live_risk_numbers():
+    status = {"equity": 1000, "risk_rules": {"min_rr": 2.5, "atr14_1h": 500, "sl_dist_min": 250,
+                                             "sl_dist_max": 1500, "market_band": 50}}
+    for s, u in (build_entry_prompt(CTX, status, "ENTRY"), build_manage_prompt(CTX, status, POS, "ROUTINE")):
+        assert "risk_rules" in s and "0.1x ATR" in s
+        assert '"min_rr": 2.5' in u and '"sl_dist_min": 250' in u and '"sl_dist_max": 1500' in u
+        assert '"market_band": 50' in u

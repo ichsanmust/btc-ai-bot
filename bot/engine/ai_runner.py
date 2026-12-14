@@ -366,8 +366,21 @@ class AIRunner:
     def _model(self, settings: BotSettings) -> str:
         return settings.llm_model or self.env.llm_model
 
+    def _risk_rules(self, settings: BotSettings) -> dict:
+        """Live Risk Guard numbers for the prompt (USDT price distances from ATR14 1h)."""
+        atr = self.market.atr1h()
+        ok = atr is not None and _atr_ok(atr)
+
+        def dist(k: float) -> float | None:
+            return round(k * atr, 2) if ok else None
+
+        return {"min_rr": settings.min_rr, "atr14_1h": round(atr, 2) if ok else None,
+                "sl_dist_min": dist(0.5), "sl_dist_max": dist(3), "market_band": dist(0.1),
+                "tighten_min_dist": dist(0.3)}
+
     def _status(self, now: int) -> dict:
         with self.session_factory() as s:
+            settings = load_settings(s)
             day = load_day_state(s, ACCOUNT, now)
             balance = s.get(Account, ACCOUNT).balance
             last = (s.query(Trade).filter(Trade.account == ACCOUNT, Trade.status == "CLOSED")
@@ -378,6 +391,7 @@ class AIRunner:
             "last_trades": [{"side": t.side, "category": t.category,
                              "r": None if t.r_multiple is None else round(t.r_multiple, 2),
                              "exit_reason": t.exit_reason} for t in last],
+            "risk_rules": self._risk_rules(settings),
         }
 
     def _position(self, t: Trade, price: float, now: int) -> dict:
