@@ -1,0 +1,68 @@
+from bot.daily_brake import DayState, brakes_block, load_day_state
+from bot.models import Account, Trade
+from bot.settings_store import BotSettings, current_period
+from bot.timeutil import wib_day_start
+
+NOW = 1_797_000_000
+DAY0 = wib_day_start(NOW)
+
+
+def add_trade(session, created, status="CLOSED", closed=None, r=None, pnl=0.0, reason=None, account="AI"):
+    session.add(Trade(
+        period_id=current_period(session).id, account=account, category="FIRST", side="LONG",
+        order_type="MARKET", status=status, entry_price=100.0, sl_initial=99.0, sl_current=99.0,
+        tp_initial=102.0, qty=1.0, qty_open=0.0, leverage=5, liq_price=80.0, risk_usdt=10.0,
+        max_hold_hours=24, created_ts=created, closed_ts=closed, r_multiple=r,
+        realized_pnl_usdt=pnl, exit_reason=reason,
+    ))
+    session.commit()
+
+
+def test_brakes_reasons():
+    s = BotSettings()
+    ok = DayState(entries=0, losing_streak=0, realized_pnl_usdt=0.0, start_equity=1000.0, last_sl_ts=None)
+    assert brakes_block(ok, s, NOW, "FIRST") is None
+    assert brakes_block(DayState(5, 0, 0.0, 1000.0, None), s, NOW, "FIRST") == "max_entries"
+    assert brakes_block(DayState(1, 3, 0.0, 1000.0, None), s, NOW, "FIRST") == "losing_streak"
+    assert brakes_block(DayState(1, 0, -50.0, 1000.0, None), s, NOW, "FIRST") == "daily_loss"
+    assert brakes_block(DayState(1, 0, -49.9, 1000.0, None), s, NOW, "FIRST") is None
+    cool = DayState(1, 0, 0.0, 1000.0, NOW - 60 * 60)
+    assert brakes_block(cool, s, NOW, "FIRST") == "sl_cooldown"
+    assert brakes_block(cool, s, NOW, "REENTRY") is None
+    assert brakes_block(DayState(1, 0, 0.0, 1000.0, NOW - 120 * 60), s, NOW, "FIRST") is None
+
+
+def test_day_state_counts_and_streak(session):
+    session.get(Account, "AI").balance = 1010.0
+    t0 = DAY0 + 100
+    add_trade(session, t0 - 1000, closed=t0 - 500, r=-1.0, pnl=-10.0, reason="SL")  # yesterday
+    add_trade(session, t0, closed=t0 + 10, r=2.0, pnl=20.0, reason="TP")
+    add_trade(session, t0 + 20, closed=t0 + 30, r=-1.0, pnl=-10.0, reason="SL")
+    add_trade(session, t0 + 40, closed=t0 + 50, r=-0.5, pnl=-5.0, reason="TIME")
+    add_trade(session, t0 + 60, status="EXPIRED")
+    add_trade(session, t0 + 70, status="OPEN")
+    add_trade(session, t0 + 80, closed=t0 + 90, r=-1.0, pnl=-99.0, reason="SL", account="T1")
+    d = load_day_state(session, "AI", NOW)
+    assert d.entries == 5
+    assert d.losing_streak == 2
+    assert d.realized_pnl_usdt == 5.0
+    assert d.start_equity == 1005.0
+    assert d.last_sl_ts == t0 + 30
+
+
+def test_streak_stops_at_non_negative(session):
+    t0 = DAY0 + 100
+    add_trade(session, t0, closed=t0 + 10, r=-1.0, pnl=-10.0, reason="SL")
+    add_trade(session, t0 + 20, closed=t0 + 30, r=0.0, pnl=0.0, reason="BE")
+    assert load_day_state(session, "AI", NOW).losing_streak == 0
+
+
+def test_day_state_resets_at_wib_midnight(session):
+    midnight = 1_797_008_000 // 86400 * 86400 + 17 * 3600  # 17:00 UTC
+    t = midnight - 60  # 16:59 UTC
+    add_trade(session, t - 100, closed=t, r=-1.0, pnl=-10.0, reason="SL")
+    before = load_day_state(session, "AI", t + 30)
+    assert (before.entries, before.losing_streak, before.realized_pnl_usdt) == (1, 1, -10.0)
+    after = load_day_state(session, "AI", midnight + 60)
+    assert (after.entries, after.losing_streak, after.realized_pnl_usdt) == (0, 0, 0.0)
+    assert after.last_sl_ts == t
