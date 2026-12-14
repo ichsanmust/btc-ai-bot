@@ -1,0 +1,121 @@
+import json
+from dataclasses import dataclass, fields
+
+from sqlalchemy.orm import Session
+
+from bot.models import Account, BotState, PaperPeriod, Setting, Trade
+
+
+@dataclass
+class BotSettings:
+    bot_enabled: bool = True
+    risk_per_trade_pct: float = 1.0
+    max_entries_per_day: int = 5
+    max_losing_streak: int = 3
+    max_daily_loss_pct: float = 5.0
+    min_rr: float = 1.5
+    max_hold_hours: int = 24
+    sl_cooldown_minutes: int = 120
+    reentry_window_minutes: int = 120
+    max_leverage: int = 20
+    llm_model: str = ""
+    paper_start_equity: float = 1000.0
+
+
+_RANGES = {
+    "risk_per_trade_pct": (0.1, 5),
+    "max_entries_per_day": (1, 20),
+    "max_losing_streak": (1, 10),
+    "max_daily_loss_pct": (1, 20),
+    "min_rr": (1, 5),
+    "max_hold_hours": (1, 72),
+    "sl_cooldown_minutes": (0, 1440),
+    "reentry_window_minutes": (0, 720),
+    "max_leverage": (1, 100),
+    "paper_start_equity": (100, 1_000_000),
+}
+_INT_FIELDS = {f.name for f in fields(BotSettings) if f.type in (int, "int")}
+
+
+def _validate(key: str, value):
+    if key == "bot_enabled":
+        if not isinstance(value, bool):
+            raise ValueError("bot_enabled: harus boolean")
+        return value
+    if key == "llm_model":
+        if not isinstance(value, str) or len(value) > 100:
+            raise ValueError("llm_model: harus teks maks 100 karakter")
+        return value
+    lo, hi = _RANGES[key]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{key}: harus angka")
+    if key in _INT_FIELDS:
+        if int(value) != value:
+            raise ValueError(f"{key}: harus bilangan bulat")
+        value = int(value)
+    else:
+        value = float(value)
+    if not lo <= value <= hi:
+        raise ValueError(f"{key}: di luar rentang {lo}-{hi}")
+    return value
+
+
+def load_settings(session: Session) -> BotSettings:
+    s = BotSettings()
+    names = {f.name for f in fields(BotSettings)}
+    for row in session.query(Setting):
+        if row.key in names:
+            setattr(s, row.key, json.loads(row.value))
+    return s
+
+
+def save_settings(session: Session, changes: dict) -> BotSettings:
+    names = {f.name for f in fields(BotSettings)}
+    clean = {}
+    for key, value in changes.items():
+        if key not in names:
+            raise ValueError(f"{key}: pengaturan tidak dikenal")
+        clean[key] = _validate(key, value)
+    for key, value in clean.items():
+        row = session.get(Setting, key)
+        if row is None:
+            session.add(Setting(key=key, value=json.dumps(value)))
+        else:
+            row.value = json.dumps(value)
+    session.commit()
+    return load_settings(session)
+
+
+def get_state(session: Session, key: str, default=None):
+    row = session.get(BotState, key)
+    return default if row is None else json.loads(row.value)
+
+
+def set_state(session: Session, key: str, value) -> None:
+    row = session.get(BotState, key)
+    if row is None:
+        session.add(BotState(key=key, value=json.dumps(value)))
+    else:
+        row.value = json.dumps(value)
+    session.commit()
+
+
+class PeriodBlocked(Exception):
+    pass
+
+
+def current_period(session: Session) -> PaperPeriod:
+    return session.query(PaperPeriod).order_by(PaperPeriod.id.desc()).first()
+
+
+def start_new_period(session: Session, now: int) -> PaperPeriod:
+    busy = session.query(Trade).filter(Trade.status.in_(["PENDING", "OPEN"])).count()
+    if busy:
+        raise PeriodBlocked(f"ada {busy} trade PENDING/OPEN; tutup dulu sebelum periode baru")
+    equity = load_settings(session).paper_start_equity
+    period = PaperPeriod(started_ts=now)
+    session.add(period)
+    for acc in session.query(Account):
+        acc.balance = equity
+    session.commit()
+    return period

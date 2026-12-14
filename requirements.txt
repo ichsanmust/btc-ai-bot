@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+httpx
+websockets
+sqlalchemy>=2
+pymysql
+alembic
+pydantic>=2
+pydantic-settings
+pytest
+pytest-asyncio
