@@ -1,0 +1,73 @@
+# BTC AI Bot
+
+Bot **paper trading** BTC_USDT intraday (MEXC Futures, data publik). Dua peran AI (via NanoGPT) memutuskan entry, SL/TP, dan memantau posisi; aturan risiko keras di kode tidak bisa dilewati AI. Hasilnya dibandingkan dengan strategi pembanding tanpa AI (T1 Baseline). Web app 4 halaman berlogin: Dashboard, Audit, Performa, Setting.
+
+**Paper saja.** Tidak ada order sungguhan dan tidak ada API key MEXC di mana pun.
+
+## Komponen
+
+- **AI:** Entry Agent (mencari entry, SL/TP, re-entry), Position Manager (TAHAN, TUTUP SEKARANG, TUTUP 50%, PERKETAT SL, LEPAS TP, balik arah).
+- **Kode:** Market Feed, Market Context, Trigger Watcher, Risk Guard, Position Sizer, Daily Brake, Trailing Stop, Paper Broker, T1 Baseline, Performance Tracker, Notifier.
+
+Desain lengkap: `docs/superpowers/specs/2026-12-14-btc-ai-bot-design.md`.
+
+## Persiapan lokal
+
+Butuh Python 3.11+ dan MySQL.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env     # lalu isi
+```
+
+1. **MySQL:** buat database dan user, isi `DATABASE_URL` di `.env`:
+   ```sql
+   CREATE DATABASE btc_ai_bot CHARACTER SET utf8mb4;
+   CREATE USER 'btc_user'@'127.0.0.1' IDENTIFIED BY 'password_anda';
+   GRANT ALL PRIVILEGES ON btc_ai_bot.* TO 'btc_user'@'127.0.0.1';
+   ```
+2. **`.env`:** isi `NANOGPT_API_KEY` dan `LLM_MODEL` (tanpa itu feed, chart, dan T1 Baseline tetap jalan, AI tidak). Telegram opsional. Rahasia hanya di `.env`, jangan di-commit.
+3. **Jika `contract.mexc.com` diblokir ISP** (TLS handshake gagal, umum di Indonesia), pakai mirror di `.env`:
+   ```env
+   MEXC_BASE_URL=https://contract.mexc.fm
+   MEXC_WS_URL=wss://contract.mexc.fm/edge
+   ```
+   Di VPS Singapura/Tokyo/HK, default `.com` seharusnya bekerja. Sertifikat TLS WebSocket memakai `certifi`, jadi macOS tidak butuh langkah tambahan.
+4. **Akun login:**
+   ```bash
+   .venv/bin/python -m bot.cli set-password --username admin
+   ```
+5. **Data Binance (hanya untuk tes paritas T1):** salin sekali cache Binance project lama ke `data/binance/` (tidak masuk git, ±25 MB).
+
+## Menjalankan
+
+```bash
+.venv/bin/python -m bot
+```
+
+Buka `http://127.0.0.1:8000`, login. Migrasi database jalan otomatis. Cek kesehatan: `curl http://127.0.0.1:8000/api/health`. Satu proses, satu worker, bind `127.0.0.1` (host/port lewat `APP_HOST` / `APP_PORT`).
+
+`COOKIE_SECURE=true` hanya untuk akses lewat HTTPS (VPS); di lokal HTTP biarkan `false`.
+
+## Tes
+
+```bash
+.venv/bin/pytest -q
+```
+
+Uji paritas T1 butuh `data/binance/`; tanpa data itu tes memberi pesan jelas.
+
+`scripts/seed_demo.py` hanya untuk demo UI dengan database terpisah (mis. `sqlite:///data/demo.db`). **Jangan pernah dijalankan ke database asli.**
+
+## Arti R
+
+R = PnL bersih (sudah dikurangi fee dan funding) dibagi `risk_usdt` awal trade. Trade yang kena SL penuh kira-kira -1R; TP 2R berarti untung dua kali risiko awal. Semua statistik memakai R agar adil antar-akun walau ukuran equity berbeda.
+
+## Kriteria evaluasi
+
+Bot dinilai dari pertanyaan: apakah AI lebih baik daripada T1 Baseline, dan apakah manajemen posisi AI lebih baik daripada menahan posisi sampai SL/TP awal? Performance Tracker menghitung R aktual vs R jika ditahan untuk setiap trade yang dimanipulasi Position Manager. Pembanding T1 (backtest lama): PF 1.24, winrate 32%, sekitar 4.6 trade/bulan, avgR +0.165. Beri waktu cukup (minggu-bulan) dan jumlah trade memadai sebelum menyimpulkan; hasil paper tetap bukan jaminan hasil nyata.
+
+## Deploy ke VPS
+
+Lihat [`docs/deploy-vps.md`](docs/deploy-vps.md). File contoh ada di `deploy/` (`btc-ai-bot.service`, `Caddyfile.example`).

@@ -1,0 +1,23 @@
+[Unit]
+Description=BTC AI Bot (FastAPI + BotRunner, paper trading)
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=btcbot
+Group=btcbot
+WorkingDirectory=/opt/btc-ai-bot
+EnvironmentFile=/opt/btc-ai-bot/.env
+ExecStart=/opt/btc-ai-bot/.venv/bin/python -m bot
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=15
+
+# Hardening dasar
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

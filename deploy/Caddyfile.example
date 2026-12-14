@@ -1,0 +1,14 @@
+# Salin ke /etc/caddy/Caddyfile lalu: sudo systemctl reload caddy
+# Caddy meneruskan header Host dan WebSocket (/ws) secara otomatis.
+
+# Contoh 1: dengan domain sendiri (DNS A-record harus mengarah ke IP VPS)
+btc.domainanda.com {
+    encode gzip
+    reverse_proxy 127.0.0.1:8000
+}
+
+# Contoh 2: tanpa domain, HTTPS gratis lewat sslip.io (ganti 203.0.113.10 dengan IP publik VPS)
+# 203.0.113.10.sslip.io {
+#     encode gzip
+#     reverse_proxy 127.0.0.1:8000
+# }
