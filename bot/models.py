@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Float, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Double, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from bot.db import Base
@@ -19,13 +19,13 @@ class BotState(Base):
 class PaperPeriod(Base):
     __tablename__ = "paper_periods"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    started_ts: Mapped[int] = mapped_column(Integer)
+    started_ts: Mapped[int] = mapped_column(BigInteger)
 
 
 class Account(Base):
     __tablename__ = "accounts"
     name: Mapped[str] = mapped_column(String(16), primary_key=True)
-    balance: Mapped[float] = mapped_column(Float)
+    balance: Mapped[float] = mapped_column(Double)
 
 
 class Trade(Base):
@@ -37,31 +37,31 @@ class Trade(Base):
     side: Mapped[str] = mapped_column(String(8))  # LONG|SHORT
     order_type: Mapped[str] = mapped_column(String(8))  # MARKET|LIMIT
     status: Mapped[str] = mapped_column(String(12), index=True)  # PENDING|OPEN|CLOSED|CANCELLED|EXPIRED
-    entry_price: Mapped[float] = mapped_column(Float)
-    fill_price: Mapped[float | None] = mapped_column(Float, nullable=True)
-    sl_initial: Mapped[float] = mapped_column(Float)
-    sl_current: Mapped[float] = mapped_column(Float)
-    tp_initial: Mapped[float] = mapped_column(Float)
-    tp: Mapped[float | None] = mapped_column(Float, nullable=True)
+    entry_price: Mapped[float] = mapped_column(Double)
+    fill_price: Mapped[float | None] = mapped_column(Double, nullable=True)
+    sl_initial: Mapped[float] = mapped_column(Double)
+    sl_current: Mapped[float] = mapped_column(Double)
+    tp_initial: Mapped[float] = mapped_column(Double)
+    tp: Mapped[float | None] = mapped_column(Double, nullable=True)
     trail_active: Mapped[bool] = mapped_column(Boolean, default=False)
-    trail_best: Mapped[float | None] = mapped_column(Float, nullable=True)
-    qty: Mapped[float] = mapped_column(Float)
-    qty_open: Mapped[float] = mapped_column(Float)
+    trail_best: Mapped[float | None] = mapped_column(Double, nullable=True)
+    qty: Mapped[float] = mapped_column(Double)
+    qty_open: Mapped[float] = mapped_column(Double)
     leverage: Mapped[int] = mapped_column(Integer)
-    liq_price: Mapped[float] = mapped_column(Float)
-    risk_usdt: Mapped[float] = mapped_column(Float)
+    liq_price: Mapped[float] = mapped_column(Double)
+    risk_usdt: Mapped[float] = mapped_column(Double)
     max_hold_hours: Mapped[int] = mapped_column(Integer)
-    created_ts: Mapped[int] = mapped_column(Integer)
-    expires_ts: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    filled_ts: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    deadline_ts: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    closed_ts: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    exit_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_ts: Mapped[int] = mapped_column(BigInteger)
+    expires_ts: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    filled_ts: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    deadline_ts: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    closed_ts: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    exit_price: Mapped[float | None] = mapped_column(Double, nullable=True)
     exit_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    fees_usdt: Mapped[float] = mapped_column(Float, default=0.0)
-    funding_usdt: Mapped[float] = mapped_column(Float, default=0.0)
-    realized_pnl_usdt: Mapped[float] = mapped_column(Float, default=0.0)
-    r_multiple: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fees_usdt: Mapped[float] = mapped_column(Double, default=0.0)
+    funding_usdt: Mapped[float] = mapped_column(Double, default=0.0)
+    realized_pnl_usdt: Mapped[float] = mapped_column(Double, default=0.0)
+    r_multiple: Mapped[float | None] = mapped_column(Double, nullable=True)
     partial_done: Mapped[bool] = mapped_column(Boolean, default=False)
     ai_reason: Mapped[str] = mapped_column(Text, default="")
     entry_decision_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -71,10 +71,10 @@ class TradeEvent(Base):
     __tablename__ = "trade_events"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     trade_id: Mapped[int] = mapped_column(Integer, index=True)
-    ts: Mapped[int] = mapped_column(Integer)
+    ts: Mapped[int] = mapped_column(BigInteger)
     kind: Mapped[str] = mapped_column(String(32))
     actor: Mapped[str] = mapped_column(String(32))
-    price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    price: Mapped[float | None] = mapped_column(Double, nullable=True)
     detail: Mapped[str] = mapped_column(Text, default="{}")
     decision_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
@@ -82,7 +82,7 @@ class TradeEvent(Base):
 class AIDecision(Base):
     __tablename__ = "ai_decisions"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    ts: Mapped[int] = mapped_column(Integer, index=True)
+    ts: Mapped[int] = mapped_column(BigInteger, index=True)
     role: Mapped[str] = mapped_column(String(12))  # ENTRY|REENTRY|MANAGE
     agent: Mapped[str] = mapped_column(String(32))  # Entry Agent|Position Manager
     trigger: Mapped[str] = mapped_column(String(64))
@@ -103,26 +103,26 @@ class Counterfactual(Base):
     __tablename__ = "counterfactuals"
     trade_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     first_action: Mapped[str] = mapped_column(String(32))
-    first_action_ts: Mapped[int] = mapped_column(Integer)
-    actual_r: Mapped[float | None] = mapped_column(Float, nullable=True)
-    hold_r: Mapped[float | None] = mapped_column(Float, nullable=True)
+    first_action_ts: Mapped[int] = mapped_column(BigInteger)
+    actual_r: Mapped[float | None] = mapped_column(Double, nullable=True)
+    hold_r: Mapped[float | None] = mapped_column(Double, nullable=True)
     resolved: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class EquitySnapshot(Base):
     __tablename__ = "equity_snapshots"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    ts: Mapped[int] = mapped_column(Integer, index=True)
+    ts: Mapped[int] = mapped_column(BigInteger, index=True)
     account: Mapped[str] = mapped_column(String(16))
-    balance: Mapped[float] = mapped_column(Float)
-    unrealized: Mapped[float] = mapped_column(Float, default=0.0)
+    balance: Mapped[float] = mapped_column(Double)
+    unrealized: Mapped[float] = mapped_column(Double, default=0.0)
 
 
 class OISnapshot(Base):
     __tablename__ = "oi_snapshots"
-    ts: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
-    hold_vol: Mapped[float] = mapped_column(Float)
-    price: Mapped[float] = mapped_column(Float)
+    ts: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    hold_vol: Mapped[float] = mapped_column(Double)
+    price: Mapped[float] = mapped_column(Double)
 
 
 class User(Base):
@@ -132,12 +132,12 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(64))
     password_hash: Mapped[str] = mapped_column(String(255))
     failed_count: Mapped[int] = mapped_column(Integer, default=0)
-    locked_until: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    locked_until: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
 class UserSession(Base):
     __tablename__ = "user_sessions"
     token: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[int] = mapped_column(Integer, index=True)
-    created_ts: Mapped[int] = mapped_column(Integer)
-    expires_ts: Mapped[int] = mapped_column(Integer)
+    created_ts: Mapped[int] = mapped_column(BigInteger)
+    expires_ts: Mapped[int] = mapped_column(BigInteger)

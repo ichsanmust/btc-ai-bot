@@ -12,3 +12,20 @@ def test_migration_matches_models(tmp_path):
     for name, table in Base.metadata.tables.items():
         assert {c["name"] for c in insp.get_columns(name)} == {c.name for c in table.columns}
     run_migrations(url, now=1_797_000_001)  # idempotent
+
+
+def test_column_types_double_and_bigint(tmp_path):
+    from sqlalchemy import BigInteger, Double, Float
+
+    for table in Base.metadata.tables.values():
+        for c in table.columns:
+            assert not (type(c.type) is Float), f"{table.name}.{c.name} is single-precision"
+            if c.name == "ts" or c.name.endswith("_ts") or c.name == "locked_until":
+                assert isinstance(c.type, BigInteger), f"{table.name}.{c.name}"
+    assert isinstance(bot.models.Trade.__table__.c.fill_price.type, Double)
+    # migration emits the same types
+    from alembic.migration import MigrationContext  # noqa: F401
+    url = f"sqlite:///{tmp_path / 't.db'}"
+    run_migrations(url, now=1)
+    src = open("migrations/versions/0001_initial.py").read()
+    assert "sa.Float()" not in src and "created_ts', sa.BigInteger()" in src
