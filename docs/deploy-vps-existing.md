@@ -1,0 +1,286 @@
+# Panduan Deploy ke VPS yang Sudah Menjalankan App Lain: BTC AI Bot
+
+Untuk VPS yang **sudah** menjalankan MEXC AI Setup Scanner di `https://139.190.110.105.sslip.io` (Caddy + MySQL + systemd). BTC AI Bot dipasang **berdampingan**, tanpa mengganggu scanner:
+
+| | Scanner (sudah ada, jangan disentuh) | BTC AI Bot (baru) |
+|---|---|---|
+| Alamat | `https://139.190.110.105.sslip.io` | `https://btc.139.190.110.105.sslip.io` |
+| Port lokal | `127.0.0.1:8001` | `127.0.0.1:8000` |
+| Folder | `/opt/mexc-ai-setup-scanner` | `/opt/btc-ai-bot` |
+| User Linux | `scanner` | `btcbot` |
+| Service | `mexc-scanner` | `btc-ai-bot` |
+| Database | `mexc_scanner` / `mexc_user` | `btc_ai_bot` / `btc_user` (server MySQL yang sama) |
+| Reverse proxy | blok Caddy yang sudah ada | **blok baru ditambahkan** di Caddyfile yang sama |
+
+Subdomain `btc.139.190.110.105.sslip.io` otomatis mengarah ke IP yang sama tanpa setting DNS; Caddy mengambil sertifikat HTTPS terpisah untuknya. Bot tidak bisa dipasang di sub-path (`.../btc`) karena dashboard memakai path absolut (`/static`, `/api`, `/ws`).
+
+Untuk VPS kosong, pakai [`deploy-vps.md`](deploy-vps.md).
+
+---
+
+## Instruksi untuk AI Agent (Claude CLI di VPS) — baca dulu
+
+**Aturan keras (jangan dilanggar):**
+
+1. **Jangan mengubah apa pun milik scanner:** folder `/opt/mexc-ai-setup-scanner`, user `scanner`, service `mexc-scanner`, database `mexc_scanner`, file `.env` scanner, dan blok Caddy yang sudah ada. Jangan membaca atau mencetak `.env` scanner.
+2. **Jangan menimpa `/etc/caddy/Caddyfile`.** Backup dulu, lalu hanya **menambahkan** blok baru. Selalu `caddy validate` sebelum `reload`. Pakai `reload`, **jangan** `restart`.
+3. **Jangan** `apt upgrade` penuh, **jangan** restart MySQL atau Caddy, **jangan** mengubah UFW (port 80/443 sudah terbuka untuk scanner). Pasang paket hanya yang dibutuhkan.
+4. **Rahasia:** password DB dibuat acak dan langsung ditulis ke `.env`; jangan dicetak ke terminal atau ke chat. `NANOGPT_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` diisi pemilik sendiri di `.env`. Password login dashboard diketik pemilik sendiri (Tahap 4).
+5. **Paper saja:** tidak ada API key MEXC di mana pun.
+6. Jalankan **Tahap 0** dulu dan laporkan hasilnya ke pemilik. Berhenti dan tanyakan bila ada kondisi "STOP" di Tahap 0.
+
+**Tanyakan ke pemilik sebelum eksekusi:**
+
+1. Konfirmasi alamat bot `btc.139.190.110.105.sslip.io` (atau subdomain lain).
+2. Akses clone repo `https://github.com/ichsanmust/btc-ai-bot` (bila private: deploy key SSH atau token, disiapkan pemilik).
+3. Boleh membuat password DB acak (tidak ditampilkan, hanya di `.env`)?
+4. Username login dashboard (default `admin`).
+5. Bila RAM tersedia kecil (Tahap 0): boleh menambah swap 2 GB?
+6. Pasang backup harian database bot (Tahap 8)?
+
+---
+
+## Tahap 0: Pemeriksaan (read-only)
+
+Tidak mengubah apa pun. Catat hasilnya dan laporkan ke pemilik.
+
+```bash
+lsb_release -ds; python3 --version
+free -h; df -h /
+systemctl is-active mexc-scanner caddy mysql
+sudo ss -ltnp | grep -E ':(8000|8001|3306|80|443)\b'
+curl -s -o /dev/null -w "scanner lokal: %{http_code}\n" http://127.0.0.1:8001/api/health
+curl -s -o /dev/null -w "scanner publik: %{http_code}\n" https://139.190.110.105.sslip.io/
+sudo cat /etc/caddy/Caddyfile
+sudo ufw status
+id btcbot 2>/dev/null; ls -d /opt/btc-ai-bot 2>/dev/null
+sudo mysql -e "SHOW DATABASES LIKE 'btc_ai_bot'; SELECT user,host FROM mysql.user WHERE user='btc_user';"
+```
+
+**STOP dan tanyakan pemilik bila:**
+
+- `python3 --version` < 3.11 (mis. Ubuntu 22.04 bawaan 3.10): usulkan Python 3.12 dari PPA deadsnakes (`sudo add-apt-repository ppa:deadsnakes/ppa && sudo apt install -y python3.12 python3.12-venv`), tunggu persetujuan, lalu pakai `python3.12 -m venv .venv` di Tahap 2. Python sistem jangan diganti (scanner memakainya).
+- Port **8000** sudah dipakai proses lain → pilih port kosong lain (mis. 8002), lalu pakai port itu di `APP_PORT` (Tahap 3) dan di blok Caddy (Tahap 5).
+- `mexc-scanner`, `caddy`, atau `mysql` tidak `active`, atau scanner tidak menjawab: jangan lanjut; masalah scanner bukan bagian tugas ini.
+- `/etc/caddy/Caddyfile` sudah punya blok `btc.139.190.110.105.sslip.io`, atau user `btcbot` / folder `/opt/btc-ai-bot` / database `btc_ai_bot` sudah ada (instalasi sebelumnya): tanyakan apakah dilanjutkan atau dibersihkan dulu.
+- `free -h` kolom *available* < 400 MB: usulkan swap (lihat Lampiran A) dan tunggu persetujuan.
+- `sudo mysql` gagal (root MySQL tidak memakai auth socket): minta pemilik menjalankan perintah Tahap 2 sendiri dengan password root MySQL.
+
+---
+
+## Tahap 1: User dan Paket
+
+```bash
+sudo adduser --disabled-password --gecos "" btcbot
+sudo apt install -y git python3-venv python3-pip   # hanya yang belum ada; tanpa apt upgrade
+```
+
+---
+
+## Tahap 2: Clone, Virtualenv, Database, `.env`
+
+```bash
+sudo mkdir -p /opt/btc-ai-bot && sudo chown btcbot:btcbot /opt/btc-ai-bot
+sudo -u btcbot git clone https://github.com/ichsanmust/btc-ai-bot.git /opt/btc-ai-bot
+# Repo private? clone dengan deploy key SSH (git@github.com:ichsanmust/btc-ai-bot.git) atau token milik pemilik.
+cd /opt/btc-ai-bot
+sudo -u btcbot python3 -m venv .venv
+sudo -u btcbot .venv/bin/pip install --upgrade pip
+sudo -u btcbot .venv/bin/pip install -r requirements.txt
+```
+
+Database, user, dan `.env` dalam satu blok. Password dibuat acak, tidak pernah dicetak:
+
+```bash
+cd /opt/btc-ai-bot
+DB_PW="$(openssl rand -hex 16)"
+sudo mysql <<SQL
+CREATE DATABASE IF NOT EXISTS btc_ai_bot CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS 'btc_user'@'127.0.0.1' IDENTIFIED BY '${DB_PW}';
+ALTER USER 'btc_user'@'127.0.0.1' IDENTIFIED BY '${DB_PW}';
+GRANT ALL PRIVILEGES ON btc_ai_bot.* TO 'btc_user'@'127.0.0.1';
+FLUSH PRIVILEGES;
+SQL
+sudo -u btcbot cp .env.example .env
+sudo -u btcbot sed -i \
+  -e "s#^DATABASE_URL=.*#DATABASE_URL=mysql+pymysql://btc_user:${DB_PW}@127.0.0.1:3306/btc_ai_bot?charset=utf8mb4#" \
+  -e "s#^MEXC_BASE_URL=.*#MEXC_BASE_URL=https://contract.mexc.com#" \
+  -e "s#^MEXC_WS_URL=.*#MEXC_WS_URL=wss://contract.mexc.com/edge#" \
+  -e "s#^APP_HOST=.*#APP_HOST=127.0.0.1#" \
+  -e "s#^APP_PORT=.*#APP_PORT=8000#" \
+  -e "s#^COOKIE_SECURE=.*#COOKIE_SECURE=true#" \
+  .env
+sudo chmod 600 .env
+unset DB_PW
+sudo -u btcbot .venv/bin/python -m alembic upgrade head
+```
+
+Ganti `APP_PORT=8000` bila Tahap 0 memilih port lain. Cek tanpa membuka rahasia:
+
+```bash
+sudo grep -oE '^[A-Z_]+=' /opt/btc-ai-bot/.env | tr '\n' ' '; echo
+sudo -u btcbot .venv/bin/python -c "from sqlalchemy import create_engine, inspect; from bot.config import get_env; print(sorted(inspect(create_engine(get_env().database_url)).get_table_names()))"
+```
+
+**Pemilik** lalu mengisi sendiri di `/opt/btc-ai-bot/.env` (mis. `sudo -u btcbot nano /opt/btc-ai-bot/.env`):
+
+```env
+NANOGPT_API_KEY=...
+LLM_MODEL=...
+TELEGRAM_BOT_TOKEN=...     # boleh sama dengan bot Telegram scanner; pesan bot ini diawali [PAPER]
+TELEGRAM_CHAT_ID=...
+```
+
+Bila `contract.mexc.com` ternyata diblokir dari VPS ini (Tahap 6), pakai mirror `https://contract.mexc.fm` dan `wss://contract.mexc.fm/edge`.
+
+---
+
+## Tahap 3: Service systemd
+
+```bash
+sudo cp /opt/btc-ai-bot/deploy/btc-ai-bot.service /etc/systemd/system/btc-ai-bot.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now btc-ai-bot
+sleep 8
+sudo systemctl status btc-ai-bot --no-pager | head -n 12
+curl -s http://127.0.0.1:8000/api/health; echo
+```
+
+Port diambil dari `APP_PORT` di `.env`, jadi file service tidak perlu diubah. `degraded` di detik-detik awal wajar; ulangi `curl` setelah beberapa detik. Peringatan `belum ada user login` di log normal sampai Tahap 4.
+
+---
+
+## Tahap 4: Akun Login Dashboard (dijalankan pemilik)
+
+Password diketik secara interaktif dan tidak boleh lewat agent. Pemilik menjalankan sendiri di sesi SSH:
+
+```bash
+sudo -u btcbot /opt/btc-ai-bot/.venv/bin/python -m bot.cli set-password --username admin
+```
+
+Agent cukup mengecek user sudah ada:
+
+```bash
+cd /opt/btc-ai-bot && sudo -u btcbot .venv/bin/python -c "from sqlalchemy import create_engine, text; from bot.config import get_env; e=create_engine(get_env().database_url); print([r[0] for r in e.connect().execute(text('select username from users'))])"
+```
+
+---
+
+## Tahap 5: Tambah Blok Caddy (tanpa mengganggu scanner)
+
+```bash
+sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak-$(date +%F-%H%M)
+sudo tee -a /etc/caddy/Caddyfile >/dev/null <<'CADDY'
+
+# BTC AI Bot (paper trading) - ditambahkan berdampingan dengan scanner
+btc.139.190.110.105.sslip.io {
+    encode gzip
+    reverse_proxy 127.0.0.1:8000
+}
+CADDY
+sudo caddy validate --config /etc/caddy/Caddyfile
+```
+
+Hanya bila `validate` berhasil (`Valid configuration`):
+
+```bash
+sudo systemctl reload caddy
+```
+
+Bila `validate` gagal: **jangan reload**. Kembalikan backup (`sudo cp /etc/caddy/Caddyfile.bak-<waktu> /etc/caddy/Caddyfile`), lalu laporkan errornya.
+
+Caddy meneruskan header `Host` dan WebSocket (`/ws`) otomatis. Sertifikat subdomain baru bisa butuh beberapa puluh detik: `sudo journalctl -u caddy -n 50 --no-pager`.
+
+---
+
+## Tahap 6: Verifikasi (kedua app)
+
+```bash
+curl -s http://127.0.0.1:8000/api/health; echo
+curl -s -o /dev/null -w "bot publik: %{http_code}\n" https://btc.139.190.110.105.sslip.io/login
+curl -s -o /dev/null -w "scanner lokal: %{http_code}\n" http://127.0.0.1:8001/api/health
+curl -s -o /dev/null -w "scanner publik: %{http_code}\n" https://139.190.110.105.sslip.io/
+curl -sI https://contract.mexc.com/api/v1/contract/ping | head -n 1
+sudo journalctl -u btc-ai-bot -n 50 --no-pager
+free -h
+```
+
+Harus: health bot `"status":"ok"` dengan `db`, `feed_connected`, `loops_ok` = true; bot publik `200`; **status scanner sama seperti di Tahap 0**. Pemilik lalu membuka `https://btc.139.190.110.105.sslip.io`, login, dan memastikan header menunjukkan **Feed live** serta tombol **Setting → Tes koneksi** (Telegram dan model AI) berhasil.
+
+---
+
+## Tahap 7: Update dari Git
+
+```bash
+cd /opt/btc-ai-bot
+sudo -u btcbot git pull
+sudo -u btcbot .venv/bin/pip install -r requirements.txt
+sudo systemctl restart btc-ai-bot
+curl -s http://127.0.0.1:8000/api/health; echo
+```
+
+Migrasi database jalan otomatis saat bot start. Hanya service `btc-ai-bot` yang direstart; scanner tidak terpengaruh.
+
+---
+
+## Tahap 8: Backup Harian Database Bot (opsional)
+
+Terpisah dari backup scanner (folder, file kredensial, dan baris cron sendiri). File kredensial memakai password dari `.env` bot tanpa mencetaknya:
+
+```bash
+sudo mkdir -p /opt/backups/btc-ai-bot
+PW="$(sudo grep '^DATABASE_URL=' /opt/btc-ai-bot/.env | sed -E 's#.*://[^:]+:([^@]+)@.*#\1#')"
+sudo bash -c "umask 077; printf '[client]\nhost=127.0.0.1\nuser=btc_user\npassword=%s\n' '$PW' > /root/.btc-backup.cnf"
+unset PW
+```
+
+Tambahkan **satu baris baru** di crontab root (`sudo crontab -e`), jangan hapus baris backup scanner:
+
+```cron
+30 3 * * * bash -o pipefail -c 'mysqldump --defaults-extra-file=/root/.btc-backup.cnf --single-transaction btc_ai_bot | gzip > /opt/backups/btc-ai-bot/btc_$(date +\%F).sql.gz && find /opt/backups/btc-ai-bot -name "*.sql.gz" -mtime +14 -delete'
+```
+
+Jam 03:30 (setengah jam setelah backup scanner jam 03:00), simpan 14 hari.
+
+---
+
+## Rollback (melepas BTC AI Bot tanpa menyentuh scanner)
+
+```bash
+sudo systemctl disable --now btc-ai-bot
+sudo rm /etc/systemd/system/btc-ai-bot.service && sudo systemctl daemon-reload
+# hapus blok "btc.139.190.110.105.sslip.io { ... }" dari Caddyfile (atau kembalikan backup Tahap 5), lalu:
+sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+```
+
+Menghapus database `btc_ai_bot`, user `btc_user`, folder `/opt/btc-ai-bot`, atau user Linux `btcbot` bersifat permanen: **hanya atas perintah eksplisit pemilik**.
+
+---
+
+## Lampiran A: Swap 2 GB (hanya dengan persetujuan pemilik)
+
+```bash
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
+sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+free -h
+```
+
+Lewati bila `swapon --show` sudah menampilkan swap.
+
+---
+
+## Troubleshooting
+
+| Gejala | Penyebab | Solusi |
+| :--- | :--- | :--- |
+| `caddy validate` gagal setelah menambah blok | salah ketik di blok baru | kembalikan backup Caddyfile, perbaiki, validate lagi; jangan reload sebelum valid |
+| Scanner ikut tidak bisa diakses | Caddyfile rusak / Caddy di-restart | kembalikan backup Caddyfile, `sudo systemctl reload caddy`; cek `journalctl -u caddy` |
+| `502 Bad Gateway` di alamat bot | bot tidak jalan / port beda dengan blok Caddy | `systemctl status btc-ai-bot`; samakan `APP_PORT` di `.env` dengan `reverse_proxy` |
+| `address already in use` di log bot | port 8000 dipakai proses lain | pilih port lain di `.env` dan blok Caddy, restart bot, reload Caddy |
+| Sertifikat subdomain tidak terbit | IP di nama sslip.io salah | pastikan `btc.<IP_VPS>.sslip.io` memakai IP publik VPS yang benar |
+| Login / Setting dibalas 403 | dashboard dibuka lewat alamat lain (IP langsung) | selalu buka lewat `https://btc.139.190.110.105.sslip.io` |
+| Login berhasil lalu keluar lagi | akses lewat HTTP dengan `COOKIE_SECURE=true` | akses lewat HTTPS |
+| `Access denied for user 'btc_user'` | password `.env` tidak sama dengan MySQL | ulangi blok database Tahap 2 (password baru, `.env` ditulis ulang), restart bot |
+| Feed putus / TLS handshake gagal | `contract.mexc.com` diblokir dari VPS | pakai mirror `.fm` di `.env`, restart bot |
+| Server melambat / OOM | RAM habis untuk dua app + MySQL | `free -h`; tambah swap (Lampiran A) atau naikkan RAM VPS |

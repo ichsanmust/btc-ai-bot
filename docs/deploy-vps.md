@@ -1,6 +1,6 @@
 # Panduan Deploy VPS: BTC AI Bot (Ubuntu 22.04 / 24.04)
 
-Panduan bertahap dari **VPS baru (kosong)** sampai bot berjalan 24/7 (MySQL, WebSocket, HTTPS, systemd). Pilihan sudah ditetapkan: reverse proxy **Caddy**, tanpa domain, HTTPS gratis lewat **`<IP_VPS>.sslip.io`** (mis. IP `203.0.113.10` → `https://203.0.113.10.sslip.io`). Bot ini **paper trading saja**: tidak ada order sungguhan dan **tidak ada API key MEXC** di mana pun.
+Panduan bertahap dari **VPS baru (kosong)** sampai bot berjalan 24/7 (MySQL, WebSocket, HTTPS, systemd). Pilihan sudah ditetapkan: reverse proxy **Caddy**, tanpa domain, HTTPS gratis lewat **`<IP_VPS>.sslip.io`** (mis. IP `203.0.113.10` → `https://203.0.113.10.sslip.io`). VPS yang sudah menjalankan app lain (mis. MEXC AI Setup Scanner)? Pakai [`deploy-vps-existing.md`](deploy-vps-existing.md). Bot ini **paper trading saja**: tidak ada order sungguhan dan **tidak ada API key MEXC** di mana pun.
 
 ---
 
