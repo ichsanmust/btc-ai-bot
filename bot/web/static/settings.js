@@ -169,10 +169,36 @@ async function changePassword(ev) {
   }
 }
 
+// ---- connection tests ------------------------------------------------------------------------
+async function runTest(kind) {
+  const btn = $(`test-${kind}`);
+  const msg = $(`test-${kind}-msg`);
+  const reply = kind === "llm" ? $("test-llm-reply") : null;
+  btn.disabled = true;
+  msg.className = "note";
+  msg.textContent = kind === "llm" ? "Menghubungi model AI…" : "Mengirim…";
+  if (reply) reply.textContent = "";
+  try {
+    const r = await api(`/api/test/${kind}`, { body: {} });
+    msg.className = r.ok ? "note" : "error";
+    msg.textContent = `${r.ok ? "Berhasil" : "Gagal"}: ${r.detail}`;
+    if (reply && r.model) {
+      reply.textContent = `model ${r.model}` + (r.reply != null ? ` · jawaban: “${r.reply}”` : "");
+    }
+  } catch (e) {
+    msg.className = "error";
+    msg.textContent = `Gagal: ${e.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 // ---- wiring ----------------------------------------------------------------------------------
 $("settings-form").addEventListener("submit", saveSettings);
 $("password-form").addEventListener("submit", changePassword);
 $("period-new").addEventListener("click", newPeriod);
+$("test-telegram").addEventListener("click", () => runTest("telegram"));
+$("test-llm").addEventListener("click", () => runTest("llm"));
 
 async function refreshPeriod() {
   try {

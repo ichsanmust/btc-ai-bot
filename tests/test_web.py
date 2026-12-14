@@ -395,3 +395,54 @@ def test_ui_pages_and_assets_served(rig):
         assert r.status_code == 200 and r.headers["content-type"].startswith("text/html"), page
         for marker in markers:
             assert marker in r.text, (page, marker)
+
+
+def test_connection_tests_need_login_and_origin(rig):
+    for path in ("/api/test/telegram", "/api/test/llm"):
+        assert rig.client.post(path, headers=ORIGIN).status_code == 401
+    login(rig.client)
+    for path in ("/api/test/telegram", "/api/test/llm"):
+        assert rig.client.post(path, headers={"Origin": "http://evil.example"}).status_code == 403
+
+
+def test_telegram_test_uses_env_and_never_returns_secrets(rig, monkeypatch):
+    seen = {}
+
+    async def fake(token, chat_id, http=None):
+        seen.update(token=token, chat_id=chat_id)
+        return {"ok": True, "detail": "Pesan tes terkirim ke Telegram."}
+    monkeypatch.setattr(api.diagnostics, "check_telegram", fake)
+    login(rig.client)
+    r = rig.client.post("/api/test/telegram", headers=ORIGIN)
+    assert r.status_code == 200 and r.json()["ok"] is True
+    assert seen == {"token": SECRETS["telegram_bot_token"], "chat_id": SECRETS["telegram_chat_id"]}
+    assert not any(v in r.text for v in SECRETS.values())
+
+
+def test_llm_test_prefers_settings_model_over_env(rig, monkeypatch):
+    seen = {}
+
+    async def fake(base_url, api_key, model, http=None):
+        seen.update(api_key=api_key, model=model)
+        return {"ok": True, "detail": "ok", "model": model, "latency_ms": 5, "reply": "OK"}
+    monkeypatch.setattr(api.diagnostics, "check_llm", fake)
+    rig.env.llm_model = "env-model"
+    login(rig.client)
+    r = rig.client.post("/api/test/llm", headers=ORIGIN)
+    assert r.status_code == 200 and seen["model"] == "env-model"
+    rig.client.post("/api/settings", json={"llm_model": "setting-model"}, headers=ORIGIN)
+    rig.app.state.diag_last.clear()
+    r = rig.client.post("/api/test/llm", headers=ORIGIN)
+    assert seen["model"] == "setting-model" and r.json()["model"] == "setting-model"
+    assert seen["api_key"] == SECRETS["nanogpt_api_key"]
+    assert not any(v in r.text for v in SECRETS.values())
+
+
+def test_connection_tests_are_rate_limited(rig, monkeypatch):
+    async def fake(token, chat_id, http=None):
+        return {"ok": True, "detail": "ok"}
+    monkeypatch.setattr(api.diagnostics, "check_telegram", fake)
+    rig.app.state.diag_last.clear()
+    login(rig.client)
+    assert rig.client.post("/api/test/telegram", headers=ORIGIN).status_code == 200
+    assert rig.client.post("/api/test/telegram", headers=ORIGIN).status_code == 429

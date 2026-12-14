@@ -46,6 +46,7 @@ def create_app(session_factory, runner, hub, feed, env) -> FastAPI:
     app.state.feed = feed
     app.state.env = env
     app.state.candle_cache = {}
+    app.state.diag_last = {}  # connection-test cooldowns (Setting page)
 
     for route, name in PAGES.items():
         app.add_api_route(route, _page_route(name), methods=["GET"], include_in_schema=False,

@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import or_, text
 
-from bot import auth
+from bot import auth, diagnostics
 from bot.auth import LoginFailed, LoginLocked, check_origin, require_user
 from bot.broker import ACTIVE
 from bot.daily_brake import load_day_state
@@ -31,6 +31,7 @@ CANDLE_TTL = 30
 MAX_CANDLES = 1500
 DEFAULT_CANDLES = 300
 RAW_MAX = 500
+TEST_COOLDOWN_S = 5
 _TRADE_COLUMNS = [c.name for c in Trade.__table__.columns]
 
 router = APIRouter(prefix="/api")
@@ -363,3 +364,28 @@ async def post_settings(request: Request, changes: dict):
             return asdict(save_settings(s, changes))
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
+
+
+# ---- connection tests (Setting page) ----------------------------------------
+def _cooldown(request: Request, name: str) -> None:
+    last = request.app.state.diag_last
+    now = time.monotonic()
+    if now - last.get(name, -TEST_COOLDOWN_S) < TEST_COOLDOWN_S:
+        raise HTTPException(429, f"tunggu {TEST_COOLDOWN_S} detik sebelum tes lagi")
+    last[name] = now
+
+
+@router.post("/test/telegram", dependencies=mutating)
+async def post_test_telegram(request: Request):
+    _cooldown(request, "telegram")
+    env = request.app.state.env
+    return await diagnostics.check_telegram(env.telegram_bot_token, env.telegram_chat_id)
+
+
+@router.post("/test/llm", dependencies=mutating)
+async def post_test_llm(request: Request):
+    _cooldown(request, "llm")
+    env = request.app.state.env
+    with request.app.state.session_factory() as s:
+        model = load_settings(s).llm_model or env.llm_model
+    return await diagnostics.check_llm(env.llm_base_url, env.nanogpt_api_key, model)
