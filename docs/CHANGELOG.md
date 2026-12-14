@@ -50,6 +50,9 @@ Perubahan kode baru aktif di VPS setelah `git pull` dan restart service (lihat [
 - Status deploy: aktif di lokal (Mac) sejak 2026-12-15 06:49 WIB. VPS sedang down, belum di-deploy.
 - Rollback: `git revert d011732`.
 
+### Dokumen aturan kerja
+- docs: `CLAUDE.md` berisi aturan kerja (branch dulu, merge ke `main` setelah disetujui; changelog di setiap perubahan; test sebelum merge).
+
 ### Dokumen deploy
 - `207db77` docs: panduan VPS dan lokal dibuat bisa dijalankan langkah demi langkah oleh agent AI.
 - `3612954` docs: deploy berdampingan dengan aplikasi lain di VPS yang sama (subdomain Caddy lewat sslip.io).
