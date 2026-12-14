@@ -1,0 +1,134 @@
+"""T1 Baseline: the old project's validated Donchian breakout (4h channel 55, SL 2 ATR, TP 5R, 7 days) as a
+benchmark account on the same Paper Broker. No Daily Brake and no 24h limit (spec 6.8)."""
+from __future__ import annotations
+
+import logging
+from dataclasses import asdict, dataclass
+
+from bot.broker import BrokerEvent, PaperBroker
+from bot.engine.ai_runner import _TRADE_FIELDS, CLOSE_KINDS
+from bot.events import EventHub, activity
+from bot.market.indicators import atr_simple
+from bot.market.types import Candle
+from bot.models import Account, Trade
+from bot.notifier import Notifier, fmt_closed, fmt_expired, fmt_filled
+from bot.position_sizer import size_order
+from bot.settings_store import get_state, load_settings, set_state
+
+log = logging.getLogger(__name__)
+
+ACCOUNT = "T1"
+STATE_KEY = "t1_arm"
+T1_PARAMS = {"channel": 55, "sl_atr": 2.0, "tp_r": 5.0, "max_hours": 168}
+
+
+@dataclass(frozen=True)
+class Arm:
+    hi: float
+    lo: float
+    risk: float
+    sig_ts: int
+
+
+def t1_arm(c4h_closed: list[Candle]) -> Arm | None:
+    """Stop levels armed at a 4h close: Donchian(55) high/low and risk = 2 x ATR14, as the legacy run_breakout."""
+    n = T1_PARAMS["channel"]
+    k = len(c4h_closed) - 1
+    if k < n:
+        return None
+    atr = atr_simple(c4h_closed)[k]
+    if not atr:
+        return None
+    window = c4h_closed[k - n + 1:k + 1]
+    return Arm(max(c.high for c in window), min(c.low for c in window), T1_PARAMS["sl_atr"] * atr,
+               c4h_closed[k].time)
+
+
+class T1Baseline:
+    def __init__(self, session_factory, broker: PaperBroker, notifier: Notifier, hub: EventHub, mmr_getter, env):
+        self.session_factory = session_factory
+        self.broker = broker
+        self.notifier = notifier
+        self.hub = hub
+        self.mmr_getter = mmr_getter
+        self.env = env
+        with session_factory() as s:
+            raw = get_state(s, STATE_KEY)
+        self._arm: Arm | None = Arm(**raw) if raw else None
+
+    def armed(self) -> Arm | None:
+        return self._arm
+
+    def _set_arm(self, arm: Arm | None) -> None:
+        self._arm = arm
+        with self.session_factory() as s:
+            set_state(s, STATE_KEY, None if arm is None else asdict(arm))
+
+    def on_4h_close(self, c4h_closed: list[Candle], now: int) -> None:
+        """Flat: (re)arm both stops from the closed candles; in a position: drop the arm."""
+        self._set_arm(t1_arm(c4h_closed) if self.broker.active_trade() is None else None)
+
+    async def on_tick(self, price: float, now: int) -> None:
+        # Exit checks first; every message below is built from a snapshot before the first await.
+        msgs = self._event_msgs(self.broker.on_tick(price, now))
+        if self.broker.active_trade() is None and self._arm is not None:
+            side = "LONG" if price >= self._arm.hi else "SHORT" if price <= self._arm.lo else None
+            if side is not None:
+                msgs += self._fill(side, price, now)
+        self._publish_position()
+        for text, ts, trade_id, telegram in msgs:
+            if telegram:
+                await self.notifier.send(text)
+            self.hub.publish("activity", activity("T1 Baseline", text, ts, trade_id=trade_id))
+
+    def replay_candle(self, c: Candle) -> list[BrokerEvent]:
+        """Recovery from a 1m candle: exits for an open trade, else a fill at the gap-aware stop price.
+        A candle touching both stops does not fill (order of prices unknown). Silent: no Telegram."""
+        if self.broker.active_trade() is not None:
+            events = self.broker.replay_candle(c)
+        else:
+            events = []
+            arm = self._arm
+            if arm is not None and (c.high >= arm.hi) != (c.low <= arm.lo):
+                if c.high >= arm.hi:
+                    self._fill("LONG", max(c.open, arm.hi), c.time)
+                else:
+                    self._fill("SHORT", min(c.open, arm.lo), c.time)
+        self._publish_position()
+        return events
+
+    def _fill(self, side: str, price: float, now: int) -> list[tuple]:
+        arm = self._arm
+        d = 1 if side == "LONG" else -1
+        with self.session_factory() as s:
+            equity = s.get(Account, ACCOUNT).balance
+            max_leverage = load_settings(s).max_leverage
+        order = size_order(side, "MARKET", price, price - d * arm.risk, price + d * T1_PARAMS["tp_r"] * arm.risk,
+                           equity, 1.0, max_leverage, self.mmr_getter(), self.env.liq_buffer_pct)
+        self._set_arm(None)
+        if order is None:
+            log.warning("T1 %s @ %.2f skipped: leverage/liquidation guard", side, price)
+            return [(f"T1 Baseline: {side} @ {price:.1f} dilewati (leverage/likuidasi)", now, None, False)]
+        t = self.broker.open(order, "T1", T1_PARAMS["max_hours"], now, price=price)
+        return [(fmt_filled(t), now, t.id, True)]
+
+    def _event_msgs(self, events: list[BrokerEvent]) -> list[tuple]:
+        msgs = []
+        for ev in events:
+            with self.session_factory() as s:
+                t = s.get(Trade, ev.trade_id)
+                balance = s.get(Account, ACCOUNT).balance
+            if ev.kind == "FILLED":
+                msgs.append((fmt_filled(t), ev.ts, t.id, True))
+            elif ev.kind == "EXPIRED":
+                msgs.append((fmt_expired(t), ev.ts, t.id, True))
+            elif ev.kind in CLOSE_KINDS:
+                msgs.append((fmt_closed(t, balance=balance), ev.ts, t.id, True))
+            else:
+                msgs.append((f"{ev.kind} @ {ev.price:.1f}", ev.ts, t.id, False))
+        return msgs
+
+    def _publish_position(self) -> None:
+        t = self.broker.active_trade()
+        data = None if t is None else {k: getattr(t, k) for k in _TRADE_FIELDS}
+        self.hub.publish("position", {"account": ACCOUNT, "trade": data})
