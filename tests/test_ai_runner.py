@@ -1,3 +1,4 @@
+import asyncio
 import math
 
 import pytest
@@ -37,9 +38,12 @@ class FakeAgent:
         self.calls: list[dict] = []
         self.marks: dict[int, tuple[str, str | None]] = {}
         self.consecutive_failures = 0
+        self.gate: asyncio.Event | None = None  # set -> decide() waits for it (LLM call in flight)
 
     async def decide(self, *args, **kw):
         self.calls.append(kw)
+        if self.gate is not None:
+            await self.gate.wait()
         d = self.answers.pop(0) if self.answers else None
         self.consecutive_failures = self.consecutive_failures + 1 if d is None else 0
         return d, len(self.calls)
@@ -51,6 +55,8 @@ class FakeAgent:
 class FakePM(FakeAgent):
     async def decide(self, *args, **kw):
         self.calls.append(kw)
+        if self.gate is not None:
+            await self.gate.wait()
         d = self.answers.pop(0) if self.answers else manage("HOLD")
         if d is None:
             self.consecutive_failures += 1
@@ -97,6 +103,19 @@ def rig(session_factory):
     env = Env(_env_file=None, llm_model="env-model", liq_buffer_pct=0.2)
     runner = AIRunner(session_factory, broker, ea, pm, notifier, hub, market, env)
     return runner, broker, ea, pm, notifier, hub, market
+
+
+async def until(cond):
+    for _ in range(100):
+        if cond():
+            return
+        await asyncio.sleep(0)
+    raise AssertionError("condition not reached")
+
+
+async def tick(runner, price, now):
+    await runner.on_tick(price, now)
+    await runner.drain()
 
 
 async def open_long(runner, ea, now=T0, price=PRICE):
@@ -234,10 +253,10 @@ async def test_stop_hunt_triggers_single_reentry(rig):
     assert pr == {"trade_id": t.id, "side": "LONG", "sl_price": 99_300, "ts": T0 + 600, "used": False}
     assert any("alasan keluar SL" in m and "saldo" in m for m in notifier.sent)
 
-    await runner.on_tick(99_280, T0 + 700)  # still below SL: no stop hunt
+    await tick(runner, 99_280, T0 + 700)  # still below SL: no stop hunt
     assert len(ea.calls) == 1
     ea.answers.append(long_entry(entry=99_400, sl=98_700, tp=100_800))
-    await runner.on_tick(99_400, T0 + 800)
+    await tick(runner, 99_400, T0 + 800)
     call = ea.calls[-1]
     assert (call["mode"], call["trigger"]) == ("REENTRY", "STOP_HUNT")
     assert call["sl_event"]["sl_price"] == 99_300
@@ -246,32 +265,32 @@ async def test_stop_hunt_triggers_single_reentry(rig):
     assert state(runner, "pending_reentry")["used"] is True
 
     broker.close(re.id, 99_400, T0 + 900)
-    await runner.on_tick(99_500, T0 + 1000)
+    await tick(runner, 99_500, T0 + 1000)
     assert len(ea.calls) == 2
 
 
 async def test_emergency_min_gap_15_minutes(rig):
     runner, broker, ea, pm, *_ = rig
     await open_long(runner, ea)
-    await runner.on_tick(100_000, T0 + 10)
+    await tick(runner, 100_000, T0 + 10)
     assert pm.calls == []
-    await runner.on_tick(99_400, T0 + 20)  # near SL (and adverse move)
+    await tick(runner, 99_400, T0 + 20)  # near SL (and adverse move)
     assert len(pm.calls) == 1 and pm.calls[0]["trigger"].startswith("EMERGENCY")
-    await runner.on_tick(99_400, T0 + 300)
+    await tick(runner, 99_400, T0 + 300)
     assert len(pm.calls) == 1
     await runner.on_hour_close(T0 + 600, 99_400)  # routine call is not gated
     assert len(pm.calls) == 2 and pm.calls[1]["trigger"] == "HOUR_CLOSE"
-    await runner.on_tick(99_400, T0 + 20 + 899)
+    await tick(runner, 99_400, T0 + 20 + 899)
     assert len(pm.calls) == 2
-    await runner.on_tick(99_400, T0 + 20 + 900)
+    await tick(runner, 99_400, T0 + 20 + 900)
     assert len(pm.calls) == 3
 
 
 async def test_adverse_move_uses_only_last_15_minutes(rig):
     runner, broker, ea, pm, *_ = rig
     await open_long(runner, ea)
-    await runner.on_tick(101_000, T0 + 10)
-    await runner.on_tick(100_400, T0 + 20 + 900)  # 600 below a 15-min-old high: pruned
+    await tick(runner, 101_000, T0 + 10)
+    await tick(runner, 100_400, T0 + 20 + 900)  # 600 below a 15-min-old high: pruned
     assert pm.calls == []
 
 
@@ -315,3 +334,92 @@ async def test_error_notified_once_when_failures_reach_three(rig):
         await runner.on_hour_close(T0 + i * 3600, PRICE)
     errors = [m for m in notifier.sent if m.startswith("[PAPER] Error")]
     assert len(errors) == 1 and "Entry Agent" in errors[0]
+
+
+async def test_trade_closed_during_decision_is_rejected(rig, session_factory):
+    runner, broker, ea, pm, notifier, *_ = rig
+    t = await open_long(runner, ea)
+    pm.gate = asyncio.Event()
+    pm.answers.append(manage("TIGHTEN_SL", new_stop_loss=100_100))
+    hour = asyncio.create_task(runner.on_hour_close(T0 + 3600, 100_600))
+    await until(lambda: len(pm.calls) == 1)
+    await runner.on_tick(99_250, T0 + 3601)  # SL while the LLM call is in flight
+    assert broker.active_trade() is None
+    pm.gate.set()
+    await hour
+    assert pm.marks[1001] == ("REJECTED", "trade_closed")
+    assert not any("diterima" in m for m in notifier.sent)
+    with session_factory() as s:
+        assert s.get(Counterfactual, t.id) is None
+
+
+async def test_on_tick_does_not_wait_for_emergency_decision(rig, session_factory):
+    runner, broker, ea, pm, *_ = rig
+    t = await open_long(runner, ea)
+    pm.gate = asyncio.Event()
+    await runner.on_tick(99_400, T0 + 20)  # dispatches an emergency decision
+    await until(lambda: len(pm.calls) == 1)
+    assert not pm.gate.is_set()
+    await runner.on_tick(99_250, T0 + 30)  # SL still handled while the decision is pending
+    with session_factory() as s:
+        assert s.get(Trade, t.id).exit_reason == "SL"
+    pm.gate.set()
+    await runner.drain()
+    assert len(pm.calls) == 1
+
+
+async def test_market_entry_fills_at_latest_tick_price(rig):
+    runner, broker, ea, *_ = rig
+    ea.gate = asyncio.Event()
+    ea.answers.append(long_entry())
+    hour = asyncio.create_task(runner.on_hour_close(T0, PRICE))
+    await until(lambda: len(ea.calls) == 1)
+    await runner.on_tick(PRICE + 30, T0 + 5)
+    ea.gate.set()
+    await hour
+    t = broker.active_trade()
+    assert t.order_type == "MARKET"
+    assert t.fill_price == pytest.approx((PRICE + 30) * 1.0002)
+
+
+async def test_new_first_entry_uses_pending_reentry(rig, session_factory):
+    runner, broker, ea, *_ = rig
+    await open_long(runner, ea)
+    await tick(runner, 99_250, T0 + 600)
+    assert state(runner, "pending_reentry")["used"] is False
+    with session_factory() as s:
+        save_settings(s, {"sl_cooldown_minutes": 0})
+    ea.answers.append(long_entry(entry=99_250, sl=98_550, tp=100_650))
+    await runner.on_hour_close(T0 + 3600, 99_250)
+    assert broker.active_trade().category == "FIRST"
+    assert state(runner, "pending_reentry")["used"] is True
+
+
+async def test_sl_cooldown_blocks_first_not_reentry(rig):
+    runner, broker, ea, pm, notifier, *_ = rig
+    await open_long(runner, ea)
+    await tick(runner, 99_250, T0 + 600)
+    await runner.on_hour_close(T0 + 3600, 99_250)  # 50 min after SL
+    assert len(ea.calls) == 1
+    assert "[PAPER] Daily Brake: aktif - sl_cooldown" in notifier.sent
+    await tick(runner, 99_400, T0 + 3700)
+    assert len(ea.calls) == 2 and ea.calls[-1]["mode"] == "REENTRY"
+
+
+async def test_broker_mutation_happens_before_notification_await(rig, session_factory):
+    runner, broker, ea, pm, notifier, *_ = rig
+    t = await open_long(runner, ea)
+    orig = notifier.send
+
+    async def send_with_sl_tick(text):  # an SL tick lands during the Telegram await
+        await orig(text)
+        if "diterima" in text:
+            await runner.on_tick(99_250, T0 + 3601)
+
+    notifier.send = send_with_sl_tick
+    pm.answers.append(manage("CLOSE_NOW"))
+    await runner.on_hour_close(T0 + 3600, 100_600)
+    assert pm.marks[1001] == ("ACCEPTED", None)
+    with session_factory() as s:
+        assert s.get(Trade, t.id).exit_reason == "AI_CLOSE"
+        assert s.get(Counterfactual, t.id).first_action == "CLOSE_NOW"

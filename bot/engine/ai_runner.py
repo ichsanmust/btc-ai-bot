@@ -3,6 +3,7 @@ Risk Guard + Daily Brake -> Paper Broker, with Trailing Stop, Notifier and Event
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 from typing import Protocol
 
@@ -23,6 +24,8 @@ from bot.risk_guard import EntryProposal, check_entry, check_release_tp, check_t
 from bot.settings_store import BotSettings, get_state, load_settings, set_state
 from bot.timeutil import wib_day_start
 from bot.trailing import apply_trailing
+
+log = logging.getLogger(__name__)
 
 ACCOUNT = "AI"
 TICK_WINDOW = 900  # adverse_move looks at the last 15 minutes
@@ -46,6 +49,17 @@ def _atr_ok(atr: float) -> bool:
 
 
 class AIRunner:
+    """Orchestrates the AI account.
+
+    Concurrency contract: agent decisions are serialized by one lock. `on_tick` never awaits an
+    LLM call: it runs the broker, event handling and tick history inline, then dispatches emergency
+    and re-entry decisions as background tasks (skipped when a decision is already running);
+    `drain()` awaits them (tests, shutdown). `on_hour_close` / `on_5m_close` await their decision
+    inline and wait for the lock, so the caller should run them as background tasks. After every
+    LLM call the latest tick price is used, and the trade is re-checked and the broker mutated
+    with no await in between.
+    """
+
     def __init__(self, session_factory, broker: PaperBroker, entry_agent, position_manager,
                  notifier: Notifier, hub: EventHub, market: MarketView, env):
         self.session_factory = session_factory
@@ -57,8 +71,10 @@ class AIRunner:
         self.market = market
         self.env = env
         self._ticks: list[tuple[int, float]] = []
+        self._last_tick: tuple[int, float] | None = None  # (ts, price)
         self._last_emergency: tuple[int, int] | None = None  # (trade_id, ts)
         self._busy = asyncio.Lock()  # one agent decision at a time
+        self._tasks: set[asyncio.Task] = set()
         with session_factory() as s:
             self._pending = get_state(s, "pending_reentry")
 
@@ -72,54 +88,90 @@ class AIRunner:
         async with self._busy:
             t = self.broker.active_trade()
             if t is not None and t.status == "OPEN":
-                await self._manage(t, HOUR_CLOSE, price, now)
+                await self._manage(t.id, HOUR_CLOSE, price, now)
             elif t is None:
                 await self._try_entry("FIRST", HOUR_CLOSE, price, now)
 
     async def on_tick(self, price: float, now: int) -> None:
+        self._last_tick = (now, price)
         events = self.broker.on_tick(price, now)
         if events:
             await self._handle_events(events)
         self._ticks.append((now, price))
         self._ticks = [(ts, p) for ts, p in self._ticks if ts >= now - TICK_WINDOW]
+        if self._busy.locked():
+            return
         t = self.broker.active_trade()
         if t is not None and t.status == "OPEN":
             if adverse_move(t.side, self._ticks, price, self.market.atr1h()):
-                await self._emergency(t, EMERGENCY_MOVE, price, now)
+                self._dispatch_emergency(t, EMERGENCY_MOVE, price, now)
             elif near_sl(t.side, t.fill_price, t.sl_current, price):
-                await self._emergency(t, EMERGENCY_NEAR_SL, price, now)
+                self._dispatch_emergency(t, EMERGENCY_NEAR_SL, price, now)
         elif t is None and self._pending is not None and not self._pending["used"]:
-            await self._maybe_reentry(price, now)
+            pr = self._pending
+            with self.session_factory() as s:
+                window = load_settings(s).reentry_window_minutes
+            if stop_hunt(pr["side"], pr["sl_price"], pr["ts"], price, now, window):
+                self._set_pending(pr | {"used": True})
+                self._spawn(self._locked(self._try_entry("REENTRY", STOP_HUNT, price, now, sl_event=pr)))
 
     async def on_5m_close(self, c5_closed: list[Candle], now: int, price: float) -> None:
         t = self.broker.active_trade()
-        if t is not None and t.status == "OPEN" and volume_spike(c5_closed):
-            await self._emergency(t, EMERGENCY_VOLUME, price, now)
-
-    async def _emergency(self, t: Trade, trigger: str, price: float, now: int) -> None:
-        last = self._last_emergency[1] if self._last_emergency and self._last_emergency[0] == t.id else None
-        if self._busy.locked() or not emergency_allowed(last, now):
+        if t is None or t.status != "OPEN" or not volume_spike(c5_closed) or not self._emergency_ok(t.id, now):
             return
-        self._last_emergency = (t.id, now)
         async with self._busy:
-            await self._manage(t, trigger, price, now)
+            await self._manage(t.id, EMERGENCY_VOLUME, price, now)
 
-    async def _maybe_reentry(self, price: float, now: int) -> None:
-        pr = self._pending
-        with self.session_factory() as s:
-            window = load_settings(s).reentry_window_minutes
-        if self._busy.locked() or not stop_hunt(pr["side"], pr["sl_price"], pr["ts"], price, now, window):
+    async def drain(self) -> None:
+        """Await background decisions dispatched by on_tick."""
+        while self._tasks:
+            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+
+    def _emergency_ok(self, trade_id: int, now: int) -> bool:
+        """Emergency min gap per open trade; records the call when allowed."""
+        last = self._last_emergency
+        if self._busy.locked() or not emergency_allowed(last[1] if last and last[0] == trade_id else None, now):
+            return False
+        self._last_emergency = (trade_id, now)
+        return True
+
+    def _dispatch_emergency(self, t: Trade, trigger: str, price: float, now: int) -> None:
+        if self._emergency_ok(t.id, now):
+            self._spawn(self._locked(self._manage(t.id, trigger, price, now)))
+
+    async def _locked(self, coro) -> None:
+        if self._busy.locked():  # another decision started before this task ran
+            coro.close()
             return
-        self._set_pending(pr | {"used": True})
         async with self._busy:
-            await self._try_entry("REENTRY", STOP_HUNT, price, now, sl_event=pr)
+            await coro
+
+    def _spawn(self, coro) -> None:
+        task = asyncio.create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._task_done)
+
+    def _task_done(self, task: asyncio.Task) -> None:
+        self._tasks.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            log.error("AI decision task failed", exc_info=task.exception())
+
+    def _latest(self, now: int, price: float) -> tuple[int, float]:
+        """Freshest (ts, price): the last tick if it is not older than the trigger."""
+        if self._last_tick is not None and self._last_tick[0] >= now:
+            return self._last_tick
+        return now, price
 
     # ---- Entry Agent -----------------------------------------------------
     async def _try_entry(self, category: str, trigger: str, price: float, now: int,
                          sl_event: dict | None = None) -> None:
         with self.session_factory() as s:
             settings = load_settings(s)
-        if not settings.bot_enabled or await self._brake(category, now) is not None:
+        if not settings.bot_enabled:
+            return
+        reason, new = self._brake(category, now)
+        if reason is not None:
+            await self._brake_notice(reason, new, now)
             return
         mode = "REENTRY" if category == "REENTRY" else "ENTRY"
         d, did = await self.entry_agent.decide(
@@ -132,6 +184,7 @@ class AIRunner:
         self._activity("Entry Agent", f"{d.action} - {d.reason}", now)
         if d.action == "NO_TRADE":
             return
+        now, price = self._latest(now, price)
         trade, reason = await self._open(d, category, did, price, now)
         if trade is None:
             self.entry_agent.mark(did, "REJECTED", reason)
@@ -141,45 +194,60 @@ class AIRunner:
 
     async def _open(self, d, category: str, decision_id: int, price: float,
                     now: int) -> tuple[Trade | None, str | None]:
-        """Brakes + Risk Guard, then broker.open. Returns (trade, None) or (None, reason)."""
+        """Brakes + Risk Guard, then broker.open with no await in between; notifies afterwards.
+        Returns (trade, None) or (None, reason)."""
         with self.session_factory() as s:
             settings = load_settings(s)
             balance = s.get(Account, ACCOUNT).balance
-        reason = "bot_disabled" if not settings.bot_enabled else await self._brake(category, now)
-        if reason is not None:
-            return None, reason
+        reason, new_brake = (("bot_disabled", False) if not settings.bot_enabled
+                             else self._brake(category, now))
         atr = self.market.atr1h()
-        if not _atr_ok(atr):
-            return None, "atr_unavailable"
-        g = check_entry(EntryProposal(d.action, d.entry, d.stop_loss, d.take_profit), price, atr, balance,
-                        settings, self.market.mmr, self.env.liq_buffer_pct)
-        if not g.ok:
-            return None, g.reason
-        t = self.broker.open(g.order, category, settings.max_hold_hours, now, ai_reason=d.reason,
-                             decision_id=decision_id, price=price)
+        if reason is None and not _atr_ok(atr):
+            reason = "atr_unavailable"
+        if reason is None:
+            g = check_entry(EntryProposal(d.action, d.entry, d.stop_loss, d.take_profit), price, atr, balance,
+                            settings, self.market.mmr, self.env.liq_buffer_pct)
+            reason = g.reason
+        if reason is None:
+            try:
+                t = self.broker.open(g.order, category, settings.max_hold_hours, now, ai_reason=d.reason,
+                                     decision_id=decision_id, price=price)
+            except RuntimeError:
+                reason = "trade_active"
+        if reason is not None:
+            await self._brake_notice(reason, new_brake, now)
+            return None, reason
+        if self._pending is not None and not self._pending["used"]:
+            self._set_pending(self._pending | {"used": True})
         await self._say("Entry Agent", fmt_order(t), now, trade_id=t.id)
         if t.status == "OPEN":
             await self._say("Paper Broker", fmt_filled(t), now, trade_id=t.id)
         self._publish_position()
         return t, None
 
-    async def _brake(self, category: str, now: int) -> str | None:
-        """Daily Brake check; Telegram once per reason per WIB day (remembered in bot_state)."""
+    def _brake(self, category: str, now: int) -> tuple[str | None, bool]:
+        """Daily Brake check -> (reason, first time today). Remembered in bot_state per WIB day."""
         with self.session_factory() as s:
             reason = brakes_block(load_day_state(s, ACCOUNT, now), load_settings(s), now, category)
             if reason is None:
-                return None
+                return None, False
             day = wib_day_start(now)
             sent = get_state(s, "brakes_notified") or {}
             reasons = sent.get("reasons", []) if sent.get("day") == day else []
             if reason in reasons:
-                return reason
+                return reason, False
             set_state(s, "brakes_notified", {"day": day, "reasons": reasons + [reason]})
-        await self._say("Daily Brake", fmt_brakes(reason), now, level="warn")
-        return reason
+            return reason, True
+
+    async def _brake_notice(self, reason: str, new: bool, now: int) -> None:
+        if new:
+            await self._say("Daily Brake", fmt_brakes(reason), now, level="warn")
 
     # ---- Position Manager ------------------------------------------------
-    async def _manage(self, t: Trade, trigger: str, price: float, now: int) -> None:
+    async def _manage(self, trade_id: int, trigger: str, price: float, now: int) -> None:
+        t = self.broker.active_trade()
+        if t is None or t.id != trade_id or t.status != "OPEN":
+            return
         with self.session_factory() as s:
             settings = load_settings(s)
         d, did = await self.position_manager.decide(
@@ -190,50 +258,55 @@ class AIRunner:
         if d.action == "HOLD":
             self._activity("Position Manager", fmt_manage(t, d, trigger), now, trade_id=t.id)
             return
-        cur = self.broker.active_trade()
-        if cur is None or cur.id != t.id or cur.status != "OPEN":
-            reason = "trade_closed"
-        else:
-            reason = await self._apply(cur, d, did, trigger, price, now)
+        now, price = self._latest(now, price)
+        reason, ev = self._apply(t.id, d, did, trigger, price, now)
         if reason is not None:
             self.position_manager.mark(did, "REJECTED", reason)
             await self._rejected("Position Manager", d, reason, now, t.id)
             return
         self.position_manager.mark(did, "ACCEPTED")
         self._counterfactual(t.id, d.action, now)
+        await self._say("Position Manager", fmt_manage(t, d, "diterima"), now, trade_id=t.id)
+        if d.action == "RELEASE_TP":
+            await self._say("Position Manager", fmt_tp_released(self.broker.active_trade()), now, trade_id=t.id)
+        await self._handle_events([ev])
         if d.action == "CLOSE_NOW" and d.reverse is not None:
             await self._flip(d, did, price, now)
 
-    async def _apply(self, t: Trade, d, did: int, trigger: str, price: float, now: int) -> str | None:
-        """Execute an accepted-shape Position Manager action; returns a rejection reason or None."""
+    def _apply(self, trade_id: int, d, did: int, trigger: str, price: float,
+               now: int) -> tuple[str | None, BrokerEvent | None]:
+        """Re-check the trade, guard and mutate the broker synchronously (no await).
+        Returns (rejection reason, None) or (None, broker event)."""
+        t = self.broker.active_trade()
+        if t is None or t.id != trade_id or t.status != "OPEN":
+            return "trade_closed", None
         atr = self.market.atr1h()
         entry = t.fill_price
         if d.action == "PARTIAL_CLOSE" and t.partial_done:
-            return "partial_done"
+            return "partial_done", None
         if d.action == "TIGHTEN_SL":
             if not _atr_ok(atr):
-                return "atr_unavailable"
+                return "atr_unavailable", None
             reason = check_tighten_sl(t.side, entry, t.sl_initial, t.sl_current, d.new_stop_loss, price, atr,
                                       emergency=trigger != HOUR_CLOSE)
             if reason is not None:
-                return reason
+                return reason, None
         if d.action == "RELEASE_TP":
             reason = check_release_tp(t.side, entry, t.sl_initial, price, t.trail_active)
             if reason is not None:
-                return reason
-        await self._say("Position Manager", fmt_manage(t, d, "diterima"), now, trade_id=t.id)
-        if d.action == "CLOSE_NOW":
-            ev = self.broker.close(t.id, price, now, decision_id=did)
-        elif d.action == "PARTIAL_CLOSE":
-            ev = self.broker.partial_close(t.id, price, now, decision_id=did)
-        elif d.action == "TIGHTEN_SL":
-            ev = self.broker.set_sl(t.id, d.new_stop_loss, now, actor="Position Manager", decision_id=did)
-        else:
+                return reason, None
+        try:
+            if d.action == "CLOSE_NOW":
+                return None, self.broker.close(t.id, price, now, decision_id=did)
+            if d.action == "PARTIAL_CLOSE":
+                return None, self.broker.partial_close(t.id, price, now, decision_id=did)
+            if d.action == "TIGHTEN_SL":
+                return None, self.broker.set_sl(t.id, d.new_stop_loss, now, actor="Position Manager",
+                                                decision_id=did)
             new_sl = release_lock_sl(t.side, entry, t.sl_initial, t.sl_current)
-            ev = self.broker.release_tp(t.id, new_sl, price, now, decision_id=did)
-            await self._say("Position Manager", fmt_tp_released(self.broker.active_trade()), now, trade_id=t.id)
-        await self._handle_events([ev])
-        return None
+            return None, self.broker.release_tp(t.id, new_sl, price, now, decision_id=did)
+        except ValueError:  # closed underneath us
+            return "trade_closed", None
 
     async def _flip(self, d, did: int, price: float, now: int) -> None:
         trade, reason = await self._open(d.reverse, "FLIP", did, price, now)
