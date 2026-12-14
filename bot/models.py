@@ -91,7 +91,7 @@ class AIDecision(Base):
     raw_response: Mapped[str] = mapped_column(Text)
     parsed: Mapped[str | None] = mapped_column(Text, nullable=True)
     action: Mapped[str] = mapped_column(String(32))
-    status: Mapped[str] = mapped_column(String(12))  # ACCEPTED|REJECTED|FAILED|NO_ACTION
+    status: Mapped[str] = mapped_column(String(12))  # PENDING|ACCEPTED|REJECTED|FAILED|NO_ACTION
     guard_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
     prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)

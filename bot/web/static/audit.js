@@ -10,7 +10,7 @@ const ACTION_LABEL = {
   HOLD: "TAHAN", TIGHTEN_SL: "PERKETAT SL", PARTIAL_CLOSE: "TUTUP 50%", RELEASE_TP: "LEPAS TP",
   CLOSE_NOW: "TUTUP", NO_TRADE: "NO_TRADE", LONG: "LONG", SHORT: "SHORT",
 };
-const STATUS_LABEL = { ACCEPTED: "diterima", REJECTED: "ditolak Risk Guard", FAILED: "gagal", NO_ACTION: "tanpa aksi" };
+const STATUS_LABEL = { PENDING: "menunggu Risk Guard", ACCEPTED: "diterima", REJECTED: "ditolak Risk Guard", FAILED: "gagal", NO_ACTION: "tanpa aksi" };
 const ND_STATUS = { NO_ACTION: "NO_TRADE", REJECTED: "Ditolak", FAILED: "Gagal" };
 const SHORT_TF_MAX = 12 * 3600;  // trades up to 12 hours get 5m candles, longer ones 15m
 

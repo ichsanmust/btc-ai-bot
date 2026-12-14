@@ -53,7 +53,7 @@ async def test_agent_logs_tokens_and_agent_name(session_factory, session):
     row = session.get(AIDecision, did)
     assert (row.agent, row.role, row.trigger, row.model) == ("Entry Agent", "REENTRY", "SL_HIT", "model-x")
     assert (row.prompt_tokens, row.completion_tokens, row.latency_ms) == (10, 5, 7)
-    assert row.status == "ACCEPTED" and row.action == "LONG" and row.raw_response == GOOD
+    assert row.status == "PENDING" and row.action == "LONG" and row.raw_response == GOOD  # guard decides
     assert json.loads(row.parsed)["stop_loss"] == 99 and "Entry Agent" in row.prompt
 
     ea.mark(did, "REJECTED", "R:R rendah")
@@ -69,3 +69,12 @@ async def test_agent_logs_tokens_and_agent_name(session_factory, session):
     _, did3 = await pm.decide({}, {}, {}, "ROUTINE", "m", trade_id=9)
     r3 = session.get(AIDecision, did3)
     assert (r3.agent, r3.role, r3.status, r3.trade_id) == ("Position Manager", "MANAGE", "NO_ACTION", 9)
+
+
+async def test_actionable_decisions_logged_pending_until_marked(session_factory, session):
+    pm = PositionManager(FakeLLM([json.dumps({"action": "CLOSE_NOW", "reason": "x"})]), session_factory)
+    d, did = await pm.decide({}, {}, {}, "ROUTINE", "m", trade_id=4)
+    assert d.action == "CLOSE_NOW" and session.get(AIDecision, did).status == "PENDING"
+    pm.mark(did, "ACCEPTED")
+    session.expire_all()
+    assert session.get(AIDecision, did).status == "ACCEPTED"

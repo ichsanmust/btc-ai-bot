@@ -59,7 +59,8 @@ class _Agent:
             action, status, parsed = "FAILED", "FAILED", None
         else:
             action = d.action
-            status = "NO_ACTION" if action in ("NO_TRADE", "HOLD") else "ACCEPTED"
+            # actionable decisions wait for Risk Guard: the runner's mark() sets ACCEPTED / REJECTED
+            status = "NO_ACTION" if action in ("NO_TRADE", "HOLD") else "PENDING"
             parsed = json.dumps(d.model_dump(), ensure_ascii=False)
         with self.session_factory() as s:
             row = AIDecision(
