@@ -18,8 +18,9 @@ def make_feed(handler):
 
 
 def test_parse_klines_ms_and_sorted():
-    cs = parse_klines(payload([180000, 60000, 120]))
-    assert [c.time for c in cs] == [60, 120, 180]
+    cs = parse_klines(payload([1_700_000_120_000, 1_700_000_000_000, 1_700_000_060_000])["data"])
+    assert [c.time for c in cs] == [1_700_000_000, 1_700_000_060, 1_700_000_120]
+    assert [c.time for c in parse_klines(payload([1_700_000_060, 1_700_000_000])["data"])] == [1_700_000_000, 1_700_000_060]
     assert cs[0].volume == 10.0 and cs[0].high == 2.0
 
 
