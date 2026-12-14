@@ -83,7 +83,13 @@ sudo -u btcbot .venv/bin/pip install --upgrade pip
 sudo -u btcbot .venv/bin/pip install -r requirements.txt
 ```
 
-Buat `/opt/btc-ai-bot/.env` (mulai dari `.env.example`):
+Salin contoh lalu edit `/opt/btc-ai-bot/.env`:
+
+```bash
+sudo -u btcbot cp /opt/btc-ai-bot/.env.example /opt/btc-ai-bot/.env
+```
+
+Isi dengan nilai berikut:
 
 ```env
 DATABASE_URL=mysql+pymysql://btc_user:GANTI_PASSWORD_KUAT@127.0.0.1:3306/btc_ai_bot?charset=utf8mb4
@@ -162,7 +168,7 @@ Caddy meneruskan header `Host` dan WebSocket secara otomatis.
 sudo apt install -y nginx certbot python3-certbot-nginx
 ```
 
-`/etc/nginx/sites-available/btc-ai-bot`:
+`/etc/nginx/sites-available/btc-ai-bot` (blok 443/HTTPS ditambahkan otomatis oleh `certbot --nginx` di langkah akhir):
 
 ```nginx
 server {
@@ -241,8 +247,20 @@ sudo mkdir -p /opt/backups/btc-ai-bot
 sudo crontab -e
 ```
 
+Simpan kredensial di file opsi yang hanya bisa dibaca root (jangan taruh password di baris perintah cron, karena terlihat di `ps` dan di crontab):
+
+```bash
+sudo tee /root/.btc-backup.cnf >/dev/null <<'CNF'
+[client]
+host=127.0.0.1
+user=btc_user
+password=GANTI_PASSWORD_KUAT
+CNF
+sudo chmod 600 /root/.btc-backup.cnf
+```
+
 ```cron
-0 3 * * * mysqldump -h 127.0.0.1 -u btc_user -p'GANTI_PASSWORD_KUAT' btc_ai_bot | gzip > /opt/backups/btc-ai-bot/btc_$(date +\%F).sql.gz && find /opt/backups/btc-ai-bot -name "*.sql.gz" -mtime +14 -delete
+0 3 * * * mysqldump --defaults-extra-file=/root/.btc-backup.cnf --single-transaction btc_ai_bot | gzip > /opt/backups/btc-ai-bot/btc_$(date +\%F).sql.gz && find /opt/backups/btc-ai-bot -name "*.sql.gz" -mtime +14 -delete
 ```
 
 Backup jam 03:00, simpan 14 hari. Sebaiknya salin berkala ke luar VPS.
