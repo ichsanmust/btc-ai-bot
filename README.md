@@ -68,6 +68,10 @@ R = PnL bersih (sudah dikurangi fee dan funding) dibagi `risk_usdt` awal trade. 
 
 Bot dinilai dari pertanyaan: apakah AI lebih baik daripada T1 Baseline, dan apakah manajemen posisi AI lebih baik daripada menahan posisi sampai SL/TP awal? Performance Tracker menghitung R aktual vs R jika ditahan untuk setiap trade yang dimanipulasi Position Manager. Pembanding T1 (backtest lama): PF 1.24, winrate 32%, sekitar 4.6 trade/bulan, avgR +0.165. Beri waktu cukup (minggu-bulan) dan jumlah trade memadai sebelum menyimpulkan; hasil paper tetap bukan jaminan hasil nyata.
 
+## Jalan terus di Mac (lokal)
+
+Lihat [`docs/deploy-local.md`](docs/deploy-local.md): `scripts/local.sh` menyiapkan `.env`, database MySQL, dan layanan launchd (auto-start, auto-restart, `caffeinate`).
+
 ## Deploy ke VPS
 
 Lihat [`docs/deploy-vps.md`](docs/deploy-vps.md). File contoh ada di `deploy/` (`btc-ai-bot.service`, `Caddyfile.example`).
