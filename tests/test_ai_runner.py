@@ -423,3 +423,25 @@ async def test_broker_mutation_happens_before_notification_await(rig, session_fa
     with session_factory() as s:
         assert s.get(Trade, t.id).exit_reason == "AI_CLOSE"
         assert s.get(Counterfactual, t.id).first_action == "CLOSE_NOW"
+
+
+async def test_release_tp_notice_survives_sl_during_notification(rig, session_factory):
+    runner, broker, ea, pm, notifier, hub, market = rig
+    t = await open_long(runner, ea)
+    orig = notifier.send
+
+    async def send_with_trail_tick(text):  # the locked SL is hit during the Telegram await
+        await orig(text)
+        if "diterima" in text:
+            await runner.on_tick(100_500, T0 + 3601)
+
+    notifier.send = send_with_trail_tick
+    pm.answers.append(manage("RELEASE_TP"))
+    await runner.on_hour_close(T0 + 3600, 101_200)
+    lock = t.fill_price + (t.fill_price - t.sl_initial)
+    assert f"[PAPER] Position Manager: TP dilepas, trailing aktif, SL {lock:.1f}" in notifier.sent
+    assert pm.marks[1001] == ("ACCEPTED", None)
+    with session_factory() as s:
+        assert s.get(Trade, t.id).exit_reason == "TRAIL"
+    assert any(k == "activity" and d["text"].startswith("TP_RELEASED") for k, d in hub.msgs)
+    assert ("position", {"account": "AI", "trade": None}) in hub.msgs

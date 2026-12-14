@@ -196,6 +196,7 @@ class AIRunner:
                     now: int) -> tuple[Trade | None, str | None]:
         """Brakes + Risk Guard, then broker.open with no await in between; notifies afterwards.
         Returns (trade, None) or (None, reason)."""
+        now, price = self._latest(now, price)
         with self.session_factory() as s:
             settings = load_settings(s)
             balance = s.get(Account, ACCOUNT).balance
@@ -219,10 +220,11 @@ class AIRunner:
             return None, reason
         if self._pending is not None and not self._pending["used"]:
             self._set_pending(self._pending | {"used": True})
-        await self._say("Entry Agent", fmt_order(t), now, trade_id=t.id)
+        msgs = [("Entry Agent", fmt_order(t), now, t.id, True)]
         if t.status == "OPEN":
-            await self._say("Paper Broker", fmt_filled(t), now, trade_id=t.id)
+            msgs.append(("Paper Broker", fmt_filled(t), now, t.id, True))
         self._publish_position()
+        await self._emit(msgs)
         return t, None
 
     def _brake(self, category: str, now: int) -> tuple[str | None, bool]:
@@ -264,12 +266,15 @@ class AIRunner:
             self.position_manager.mark(did, "REJECTED", reason)
             await self._rejected("Position Manager", d, reason, now, t.id)
             return
+        # Build every message from a snapshot before the first await: a tick may close the trade later.
+        msgs = [("Position Manager", fmt_manage(t, d, "diterima"), now, t.id, True)]
+        if d.action == "RELEASE_TP":
+            msgs.append(("Position Manager", fmt_tp_released(self.broker.active_trade()), now, t.id, True))
+        msgs += self._event_msgs([ev])
         self.position_manager.mark(did, "ACCEPTED")
         self._counterfactual(t.id, d.action, now)
-        await self._say("Position Manager", fmt_manage(t, d, "diterima"), now, trade_id=t.id)
-        if d.action == "RELEASE_TP":
-            await self._say("Position Manager", fmt_tp_released(self.broker.active_trade()), now, trade_id=t.id)
-        await self._handle_events([ev])
+        self._publish_position()
+        await self._emit(msgs)
         if d.action == "CLOSE_NOW" and d.reverse is not None:
             await self._flip(d, did, price, now)
 
@@ -322,22 +327,35 @@ class AIRunner:
 
     # ---- broker events ---------------------------------------------------
     async def _handle_events(self, events: list[BrokerEvent]) -> None:
+        msgs = self._event_msgs(events)
+        self._publish_position()
+        await self._emit(msgs)
+
+    def _event_msgs(self, events: list[BrokerEvent]) -> list[tuple]:
+        """Synchronous: build (actor, text, ts, trade_id, telegram) per event; record pending_reentry."""
+        msgs = []
         for ev in events:
             with self.session_factory() as s:
                 t = s.get(Trade, ev.trade_id)
                 balance = s.get(Account, ACCOUNT).balance
             if ev.kind == "FILLED":
-                await self._say(ev.actor, fmt_filled(t), ev.ts, trade_id=t.id)
+                msgs.append((ev.actor, fmt_filled(t), ev.ts, t.id, True))
             elif ev.kind == "EXPIRED":
-                await self._say(ev.actor, fmt_expired(t), ev.ts, trade_id=t.id)
+                msgs.append((ev.actor, fmt_expired(t), ev.ts, t.id, True))
             elif ev.kind in CLOSE_KINDS:
-                await self._say(ev.actor, fmt_closed(t, balance=balance), ev.ts, trade_id=t.id)
+                msgs.append((ev.actor, fmt_closed(t, balance=balance), ev.ts, t.id, True))
                 if ev.kind == "SL":
                     self._set_pending({"trade_id": t.id, "side": t.side, "sl_price": t.sl_current,
                                        "ts": ev.ts, "used": False})
             else:
-                self._activity(ev.actor, f"{ev.kind} @ {ev.price:.1f}", ev.ts, trade_id=t.id)
-        self._publish_position()
+                msgs.append((ev.actor, f"{ev.kind} @ {ev.price:.1f}", ev.ts, t.id, False))
+        return msgs
+
+    async def _emit(self, msgs: list[tuple]) -> None:
+        for actor, text, ts, trade_id, telegram in msgs:
+            if telegram:
+                await self.notifier.send(text)
+            self._activity(actor, text, ts, trade_id=trade_id)
 
     def _set_pending(self, value: dict) -> None:
         self._pending = value
