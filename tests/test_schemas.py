@@ -35,3 +35,24 @@ def test_tighten_requires_new_sl():
 
 def test_release_tp_action_parses():
     assert ManageDecision.model_validate({"action": "RELEASE_TP", "reason": "x"}).action == "RELEASE_TP"
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf"), "NaN", "Infinity"])
+@pytest.mark.parametrize("field", ["entry", "stop_loss", "take_profit"])
+def test_entry_rejects_non_finite(field, bad):
+    data = {"action": "LONG", "entry": 100_000, "stop_loss": 99_500, "take_profit": 101_500, "reason": "x"}
+    data[field] = bad
+    with pytest.raises(ValidationError):
+        EntryDecision.model_validate(data)
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf"), "NaN", "Infinity"])
+def test_manage_rejects_non_finite_new_sl(bad):
+    with pytest.raises(ValidationError):
+        ManageDecision.model_validate({"action": "TIGHTEN_SL", "new_stop_loss": bad, "reason": "x"})
+
+
+def test_manage_rejects_non_finite_in_reverse():
+    rev = {"action": "SHORT", "entry": 100, "stop_loss": float("nan"), "take_profit": 98, "reason": "r"}
+    with pytest.raises(ValidationError):
+        ManageDecision.model_validate({"action": "CLOSE_NOW", "reverse": rev, "reason": "x"})

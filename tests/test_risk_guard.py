@@ -72,3 +72,32 @@ def test_release_tp_rules():
     assert check_release_tp("LONG", 100_000, 99_000, 101_600, True) == "already_released"
     assert release_lock_sl("LONG", 100_000, 99_000, 99_000) == 101_000
     assert release_lock_sl("SHORT", 100_000, 101_000, 99_500) == 99_000
+
+
+NAN, INF = float("nan"), float("inf")
+
+
+@pytest.mark.parametrize("entry,sl,tp", [
+    (NAN, 99_500, 101_400), (100_000, NAN, 101_400), (100_000, 99_500, NAN),
+    (INF, 99_500, 101_400), (100_000, -INF, 101_400), (100_000, 99_500, INF),
+])
+def test_entry_rejects_non_finite(entry, sl, tp):
+    r = check_entry(EntryProposal("LONG", entry, sl, tp), 100_000, 500, 1000, S, 0.004, 0.2)
+    assert not r.ok and r.reason == "invalid_number"
+
+
+@pytest.mark.parametrize("price,atr", [(NAN, 500), (100_000, NAN), (INF, 500)])
+def test_entry_rejects_non_finite_market(price, atr):
+    r = check_entry(EntryProposal("LONG", 100_000, 99_500, 101_400), price, atr, 1000, S, 0.004, 0.2)
+    assert not r.ok and r.reason == "invalid_number"
+
+
+@pytest.mark.parametrize("new_sl", [NAN, INF, -INF])
+def test_tighten_rejects_non_finite(new_sl):
+    assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, new_sl, 101_500, 500, True) == "invalid_number"
+    assert check_tighten_sl("SHORT", 100_000, 101_000, 101_000, new_sl, 98_500, 500, True) == "invalid_number"
+
+
+@pytest.mark.parametrize("price", [NAN, INF])
+def test_release_tp_rejects_non_finite(price):
+    assert check_release_tp("LONG", 100_000, 99_000, price, False) == "invalid_number"

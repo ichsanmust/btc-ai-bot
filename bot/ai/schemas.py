@@ -1,7 +1,7 @@
 import json
 from typing import Literal
 
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 
 def parse_json_object(text: str) -> dict:
@@ -44,6 +44,8 @@ def _num(v):
 
 
 class EntryDecision(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     action: Literal["LONG", "SHORT", "NO_TRADE"]
     entry: float | None = None
     stop_loss: float | None = None
@@ -71,6 +73,8 @@ class EntryDecision(BaseModel):
 
 
 class ManageDecision(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     action: Literal["HOLD", "CLOSE_NOW", "PARTIAL_CLOSE", "TIGHTEN_SL", "RELEASE_TP"]
     new_stop_loss: float | None = None
     reverse: EntryDecision | None = None

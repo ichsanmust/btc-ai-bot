@@ -1,6 +1,7 @@
 """Risk Guard: hard rules checked before any paper order or SL/TP change."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from bot.position_sizer import SizedOrder, size_order
@@ -26,6 +27,10 @@ def _reject(reason: str) -> GuardResult:
     return GuardResult(False, reason)
 
 
+def _finite(*xs: float) -> bool:
+    return all(math.isfinite(x) for x in xs)
+
+
 def check_entry(
     p: EntryProposal,
     price: float,
@@ -35,6 +40,8 @@ def check_entry(
     mmr: float,
     liq_buffer_pct: float,
 ) -> GuardResult:
+    if not _finite(p.entry, p.stop_loss, p.take_profit, price, atr1h):
+        return _reject("invalid_number")
     long = p.side == "LONG"
     market = abs(p.entry - price) <= 0.1 * atr1h
     order_type = "MARKET" if market else "LIMIT"
@@ -78,6 +85,8 @@ def check_tighten_sl(
     atr1h: float,
     emergency: bool,
 ) -> str | None:
+    if not _finite(entry, sl_initial, sl_current, new_sl, price, atr1h):
+        return "invalid_number"
     long = side == "LONG"
     if (new_sl <= sl_current) if long else (new_sl >= sl_current):
         return "not_tighter"
@@ -93,6 +102,8 @@ def check_tighten_sl(
 def check_release_tp(
     side: str, entry: float, sl_initial: float, price: float, trail_active: bool
 ) -> str | None:
+    if not _finite(entry, sl_initial, price):
+        return "invalid_number"
     if trail_active:
         return "already_released"
     if _r_multiple(side, entry, sl_initial, price) < 1.5:
