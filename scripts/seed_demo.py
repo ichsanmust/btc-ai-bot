@@ -4,7 +4,8 @@ a counterfactual and a T1 stop arm, in the database named by DATABASE_URL.
     DATABASE_URL=sqlite:///data/demo.db DEMO_PASSWORD=... .venv/bin/python scripts/seed_demo.py
 
 The password comes from DEMO_PASSWORD or an interactive prompt; it is never stored in the repo.
-Refuses to run on a database that already has trades. The open AI trade is real to the bot: once the
+Refuses to run unless DATABASE_URL is SQLite with "demo" in its path (or --yes is given), and on a
+database that already has trades. The open AI trade is real to the bot: once the
 app runs, the Paper Broker manages it like any other position (SL/TP, time stop).
 """
 from __future__ import annotations
@@ -41,6 +42,12 @@ def live_price(base_url: str) -> float | None:
     except Exception as e:  # offline is fine: fall back to --price
         print(f"ticker unavailable ({type(e).__name__}); using --price", file=sys.stderr)
         return None
+
+
+def is_demo_db(url: str) -> bool:
+    """SQLite file whose path mentions "demo"; anything else needs --yes."""
+    scheme, _, path = url.partition("://")
+    return scheme.split("+")[0] == "sqlite" and "demo" in path.lower()
 
 
 def decision(s, ts, agent, action, status, reason, trade_id=None, guard_reason=None, trigger="demo") -> AIDecision:
@@ -153,10 +160,15 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--username", default=os.environ.get("DEMO_USERNAME", "demo"))
     ap.add_argument("--price", type=float, default=None, help="BTC price to build levels around (default: live)")
+    ap.add_argument("--yes", action="store_true", help="seed even if DATABASE_URL is not a SQLite demo db")
     args = ap.parse_args(argv)
 
-    pw = os.environ.get("DEMO_PASSWORD") or getpass.getpass(f"Password for {args.username}: ")
     env = get_env()
+    if not args.yes and not is_demo_db(env.database_url):
+        print(f"DATABASE_URL ({env.database_url.split('://')[0]}) is not a SQLite db with 'demo' in its path; "
+              "refusing to seed (pass --yes to override)", file=sys.stderr)
+        return 1
+    pw = os.environ.get("DEMO_PASSWORD") or getpass.getpass(f"Password for {args.username}: ")
     run_migrations(env.database_url)
     engine = make_engine(env.database_url)
     try:
