@@ -158,7 +158,7 @@ Untuk entry, re-entry, dan balik arah:
 - R:R (ke TP) ≥ `min_rr` (default 1.5).
 - Position Sizer: risk = `risk_per_trade_pct` (default 1%) × equity; qty = risk ÷ jarak SL. Risk **tidak pernah** dinaikkan untuk re-entry.
 - Leverage (isolated): terendah yang cukup untuk margin ≤ equity, maks `max_leverage` (default 20), dan harga likuidasi di belakang SL + bantalan 0.2%. Tidak mungkin → tolak.
-- Maks 1 posisi (atau 1 order pending) per akun.
+- Maks 1 posisi (atau 1 order pending) per akun. Untuk T1, sepasang level stop beli/jual berlaku sebagai satu-batal-yang-lain dan bukan order pending di broker.
 - Daily Brake (hari = 00:00–24:00 **WIB**):
   - maks `max_entries_per_day` entry (default **5**; FIRST, REENTRY, FLIP semua dihitung, termasuk limit yang kedaluwarsa);
   - berhenti setelah `max_losing_streak` rugi berturut-turut hari itu (default **3**; rugi = R bersih < 0, posisi dengan partial dihitung satu trade);
@@ -254,7 +254,7 @@ Semua halaman di belakang login kecuali `/login` dan `/api/health`. Data awal le
 - Bot aktif (on/off) — off = tidak ada entry baru; posisi terbuka tetap dikelola.
 - Risk per trade % (1), maks entry/hari (5), maks rugi berturut (3), maks rugi harian % (5), min R:R (1.5), maks lama posisi jam (24), cooldown setelah SL menit (120), jendela re-entry menit (120), maks leverage (20), equity awal paper (1000).
 - Model LLM (nama model NanoGPT).
-- Tombol "Mulai periode paper baru" (hanya bila tidak ada posisi/order; saldo kembali ke modal awal, histori tetap).
+- Tombol "Mulai periode paper baru": satu periode bersama untuk akun AI dan T1. Hanya bisa dipakai bila **kedua akun** tidak punya posisi terbuka atau order pending (level stop T1 yang sedang terpasang bukan order dan tetap berlaku). Saldo kedua akun kembali ke modal awal; histori tetap dan bisa difilter per periode. Bila T1 sedang memegang posisi, tombol nonaktif dengan keterangan alasannya.
 - Ganti password.
 
 ### 6.11 Tampilan (pilihan pemilik: palet A "Terminal klasik")
@@ -296,7 +296,7 @@ Mengikuti aturan panduan VPS project lama (`docs/vps_deployment_guide.md`), dise
 
 **Usulan saya yang diterima atau tidak dibantah:** timeframe keputusan 1h dengan konteks 4h/1D; maks 1 posisi; risk 1%; R:R min 1.5; SL 0.5–3×ATR; leverage dibatasi likuidasi; batas 24 jam; pembanding T1 seperti aslinya (4h); tindakan Position Manager terbatas dengan guardrail anti-BEP; counterfactual; folder project `experiment/btc-ai-bot`; Lightweight Charts tersimpan lokal; aturan VPS dari panduan lama.
 
-**Keputusan saya (bisa dikoreksi):** angka pemicu darurat (1×ATR/15 menit, volume 3×, 20% ke SL, jeda 15 menit); market vs limit (0.1×ATR), kedaluwarsa limit 4 jam; syarat lepas TP (≥ +1.5R, kunci +1R, trailing 1.5×ATR 1h tiap close 1h); hari rem = WIB, level pasar = UTC; rem hanya memblokir entry baru; definisi rugi untuk streak; fail-safe LLM; fee default; equity awal 1.000 USDT; T1 lewat broker yang sama (paritas sinyal) dan mulai dari nol; counterfactual per trade sejak tindakan pertama; rahasia di `.env`; sesi login 7 hari, kunci 5 menit setelah 5 gagal; Telegram satu arah.
+**Keputusan saya (bisa dikoreksi):** angka pemicu darurat (1×ATR/15 menit, volume 3×, 20% ke SL, jeda 15 menit); market vs limit (0.1×ATR), kedaluwarsa limit 4 jam; syarat lepas TP (≥ +1.5R, kunci +1R, trailing 1.5×ATR 1h tiap close 1h); hari rem = WIB, level pasar = UTC; rem hanya memblokir entry baru; definisi rugi untuk streak; fail-safe LLM; fee default; equity awal 1.000 USDT; T1 lewat broker yang sama (paritas sinyal) dan mulai dari nol; counterfactual per trade sejak tindakan pertama; periode paper bersama AI+T1, hanya bisa dimulai saat kedua akun flat; rahasia di `.env`; sesi login 7 hari, kunci 5 menit setelah 5 gagal; Telegram satu arah.
 
 ## 8. Diserahkan ke builder
 
