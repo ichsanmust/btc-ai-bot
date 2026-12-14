@@ -106,7 +106,7 @@ def parse_kline_message(payload: dict) -> tuple[str, Candle] | None:
         return None
     vol = d.get("q")
     if vol is None:
-        vol = d.get("vol", d.get("a", 0.0))
+        vol = d.get("vol", 0.0)
     return d["interval"], Candle(_sec(d["t"]), float(d["o"]), float(d["h"]), float(d["l"]),
                                  float(d["c"]), float(vol or 0.0))
 
@@ -126,12 +126,14 @@ class FeedStream:
         await self._on_price(price, ts)
 
     async def _poll_loop(self) -> None:
+        """REST fallback: runs for the stream's lifetime, polls only while the WS is down."""
         while True:
-            try:
-                t = await self._rest.ticker()
-                await self._price(t.price, t.ts)
-            except MexcError as e:
-                log.warning("REST ticker poll failed: %s", e)
+            if not self.connected:
+                try:
+                    t = await self._rest.ticker()
+                    await self._price(t.price, t.ts)
+                except Exception as e:
+                    log.warning("REST ticker poll failed: %s", e)
             await asyncio.sleep(self._poll)
 
     async def _ping_loop(self, ws) -> None:
@@ -139,13 +141,13 @@ class FeedStream:
             await asyncio.sleep(15)
             await ws.send(json.dumps({"method": "ping"}))
 
-    async def _session(self, poller: asyncio.Task) -> None:
+    async def _session(self) -> None:
         async with websockets.connect(self._url, ping_interval=None) as ws:
             await ws.send(json.dumps({"method": "sub.ticker", "param": {"symbol": SYMBOL}}))
             for iv in WS_INTERVALS:
                 await ws.send(json.dumps({"method": "sub.kline", "param": {"symbol": SYMBOL, "interval": iv}}))
             self.connected = True
-            poller.cancel()  # WS is live: stop REST polling
+            self._backoff = 1.0
             ping = asyncio.create_task(self._ping_loop(ws))
             try:
                 async for raw in ws:
@@ -161,19 +163,19 @@ class FeedStream:
                 ping.cancel()
 
     async def run(self) -> None:
-        backoff = 1.0
-        while True:
-            # while disconnected, REST polling keeps prices flowing
-            poller = asyncio.create_task(self._poll_loop())
-            try:
-                await self._session(poller)
-                backoff = 1.0
-            except asyncio.CancelledError:
-                raise
-            except Exception as e:
-                log.warning("Market Feed WS dropped: %s", e)
-            finally:
-                self.connected = False
-                poller.cancel()
-            await asyncio.sleep(backoff)
-            backoff = min(backoff * 2, 30.0)
+        self._backoff = 1.0
+        poller = asyncio.create_task(self._poll_loop())
+        try:
+            while True:
+                try:
+                    await self._session()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    log.warning("Market Feed WS dropped: %s", e)
+                finally:
+                    self.connected = False
+                await asyncio.sleep(self._backoff)
+                self._backoff = min(self._backoff * 2, 30.0)
+        finally:
+            poller.cancel()

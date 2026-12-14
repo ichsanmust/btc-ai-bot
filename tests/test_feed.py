@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -102,3 +104,119 @@ def test_parse_kline_message():
     msg["data"]["vol"] = 9
     assert parse_kline_message(msg)[1].volume == 9.0
     assert parse_kline_message({"channel": "push.ticker", "data": {}}) is None
+
+
+# ---- FeedStream (fake connect, no network) ----
+import asyncio  # noqa: E402
+
+from bot.market.feed import FeedStream  # noqa: E402
+from bot.market.types import Ticker  # noqa: E402
+
+
+class FakeRest:
+    async def ticker(self):
+        return Ticker(price=50.0, fair_price=50.0, funding_rate=0, hold_vol=0, ts=123)
+
+
+class FakeWS:
+    def __init__(self, msgs):
+        self.msgs, self.sent = msgs, []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def send(self, data):
+        self.sent.append(data)
+
+    def __aiter__(self):
+        return self._gen()
+
+    async def _gen(self):
+        for m in self.msgs:
+            yield m
+        raise ConnectionError("dropped")
+
+
+def run_stream(monkeypatch, connects, stop_after):
+    """Run FeedStream.run with scripted connects; returns (prices, backoffs)."""
+    real_sleep = asyncio.sleep
+    backoffs, prices, klines = [], [], []
+
+    async def fake_sleep(d):
+        if d not in (0.25, 15):
+            backoffs.append(d)
+            if len(backoffs) >= stop_after:
+                raise asyncio.CancelledError
+        await real_sleep(0)
+
+    script = iter(connects)
+
+    def fake_connect(url, **kw):
+        item = next(script)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    monkeypatch.setattr("bot.market.feed.asyncio.sleep", fake_sleep)
+    monkeypatch.setattr("bot.market.feed.websockets.connect", fake_connect)
+
+    async def on_price(p, ts):
+        prices.append((p, ts))
+
+    async def on_kline(iv, c):
+        klines.append((iv, c))
+
+    stream = FeedStream("ws://x", FakeRest(), on_price, on_kline, poll_seconds=0.25)
+
+    async def go():
+        try:
+            await stream.run()
+        except asyncio.CancelledError:
+            pass
+
+    return stream, go, prices, klines, backoffs
+
+
+async def test_rest_fallback_runs_during_backoff(monkeypatch):
+    stream, go, prices, _, backoffs = run_stream(
+        monkeypatch, [OSError("down")] * 3, stop_after=3)
+    await go()
+    assert backoffs == [1.0, 2.0, 4.0]
+    assert (50.0, 123) in prices
+    assert stream.last_tick_ts == 123 and stream.connected is False
+
+
+async def test_backoff_resets_after_successful_connect(monkeypatch):
+    tick = {"channel": "push.ticker", "data": {"lastPrice": 77}, "ts": 1_700_000_000_000}
+    kl = {"channel": "push.kline", "data": {"interval": "Min1", "t": 60, "o": 1, "h": 1, "l": 1, "c": 1, "q": 1}}
+    ws = FakeWS([json.dumps(tick), "not json", json.dumps(kl)])
+    stream, go, prices, klines, backoffs = run_stream(
+        monkeypatch, [OSError("x"), OSError("x"), ws, OSError("x")], stop_after=4)
+    await go()
+    assert backoffs == [1.0, 2.0, 1.0, 2.0]
+    assert (77.0, 1_700_000_000) in prices and klines[0][0] == "Min1"
+    assert json.loads(ws.sent[0])["method"] == "sub.ticker" and len(ws.sent) == 6
+
+
+async def test_poll_loop_survives_callback_errors(monkeypatch):
+    real_sleep = asyncio.sleep
+    n = {"c": 0}
+
+    async def on_price(p, ts):
+        n["c"] += 1
+        if n["c"] == 1:
+            raise ValueError("boom")
+
+    async def fast(d):
+        await real_sleep(0)
+
+    monkeypatch.setattr("bot.market.feed.asyncio.sleep", fast)
+    stream = FeedStream("ws://x", FakeRest(), on_price, None, poll_seconds=0.25)
+    t = asyncio.create_task(stream._poll_loop())
+    for _ in range(10):
+        await real_sleep(0)
+    t.cancel()
+    assert n["c"] >= 2
