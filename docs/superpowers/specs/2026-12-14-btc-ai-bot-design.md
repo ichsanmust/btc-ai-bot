@@ -200,6 +200,12 @@ R = PnL bersih (setelah fee & funding) ÷ risk awal USDT.
 ├ Keputusan AI terakhir (termasuk yang ditolak penjaga) ───────────────┤
 └──────────────────────────────────────────────────────────────────────┘
 ```
+**Tampilan (permintaan pemilik): modern, dark mode, bukan "AI slop".** Artinya:
+- Latar gelap netral (bukan hitam pekat, bukan biru-ungu), satu warna aksen saja; hijau/merah hanya untuk PnL/R dan arah LONG/SHORT.
+- Tanpa gradien warna-warni, glassmorphism, glow, emoji sebagai ikon, kartu bersudut besar berbayang tebal, atau hero/banner dekoratif.
+- Padat data seperti terminal trading: tipografi rapi (sans-serif untuk teks, angka tabular/monospace untuk harga dan R), hierarki jelas, spasi konsisten, tabel dengan garis tipis.
+- Halaman Setting mengikuti gaya yang sama.
+
 Kurva equity sederhana boleh ditambahkan bila murah. Halaman memuat ulang data berkala (polling); tidak wajib WebSocket ke browser.
 
 ### 6.10 Halaman Setting (simple)
