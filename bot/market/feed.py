@@ -1,0 +1,179 @@
+"""Market Feed: public MEXC futures data (REST + WebSocket). No keys, no private API."""
+import asyncio
+import json
+import logging
+import time
+from typing import Awaitable, Callable
+
+import httpx
+import websockets
+
+from bot.market.types import Candle, Funding, Ticker
+
+log = logging.getLogger(__name__)
+
+SYMBOL = "BTC_USDT"
+TF = {"1m": "Min1", "5m": "Min5", "15m": "Min15", "1h": "Min60", "4h": "Hour4", "1d": "Day1"}
+STEP = {"Min1": 60, "Min5": 300, "Min15": 900, "Min60": 3600, "Hour4": 14400, "Day1": 86400}
+KLINE_CHUNK = 1000  # candles per request (MEXC allows up to 2000)
+RETRIES = 3
+WS_INTERVALS = ("Min1", "Min5", "Min15", "Min60", "Hour4")
+
+
+class MexcError(Exception):
+    pass
+
+
+def _sec(t: float) -> int:
+    t = int(t)
+    return t // 1000 if t > 10_000_000_000 else t
+
+
+def parse_klines(data: dict) -> list[Candle]:
+    cols = [data[k] for k in ("time", "open", "high", "low", "close", "vol")]
+    out = [Candle(_sec(t), float(o), float(h), float(l), float(c), float(v)) for t, o, h, l, c, v in zip(*cols)]
+    return sorted(out, key=lambda c: c.time)
+
+
+def closed_only(candles: list[Candle], step: int, now: int) -> list[Candle]:
+    return [c for c in candles if c.time + step <= now]
+
+
+class MarketFeed:
+    def __init__(self, base_url: str, http: httpx.AsyncClient | None = None):
+        self._base = base_url.rstrip("/")
+        self._http = http or httpx.AsyncClient(timeout=10)
+
+    async def _get(self, path: str, params: dict | None = None) -> dict:
+        last: Exception | None = None
+        for attempt in range(RETRIES):
+            try:
+                r = await self._http.get(self._base + path, params=params)
+                r.raise_for_status()
+                body = r.json()
+                if body.get("success") is not True:
+                    raise MexcError(f"MEXC {path}: success != true ({body.get('code')})")
+                return body["data"]
+            except (httpx.HTTPError, ValueError, KeyError, MexcError) as e:
+                last = e
+                if attempt < RETRIES - 1:
+                    await asyncio.sleep(0.5 * 2 ** attempt)
+        raise MexcError(f"MEXC {path} failed: {last}") from last
+
+    async def klines(self, interval: str, start: int, end: int) -> list[Candle]:
+        step = STEP[interval]
+        seen: dict[int, Candle] = {}
+        s = start
+        while s <= end:
+            e = min(end, s + (KLINE_CHUNK - 1) * step)
+            data = await self._get(f"/api/v1/contract/kline/{SYMBOL}",
+                                   {"interval": interval, "start": s, "end": e})
+            for c in parse_klines(data):
+                seen[c.time] = c
+            s = e + step
+        return [seen[t] for t in sorted(seen)]
+
+    async def ticker(self) -> Ticker:
+        d = await self._get("/api/v1/contract/ticker", {"symbol": SYMBOL})
+        return Ticker(price=float(d["lastPrice"]), fair_price=float(d.get("fairPrice") or d["lastPrice"]),
+                      funding_rate=float(d.get("fundingRate") or 0), hold_vol=float(d.get("holdVol") or 0),
+                      ts=int(time.time()))
+
+    async def funding(self) -> Funding:
+        d = await self._get(f"/api/v1/contract/funding_rate/{SYMBOL}")
+        return Funding(rate=float(d["fundingRate"]), next_settle_ts=_sec(d["nextSettleTime"]))
+
+    async def maintenance_margin_rate(self) -> float:
+        d = await self._get("/api/v1/contract/detail", {"symbol": SYMBOL})
+        return float(d["maintenanceMarginRate"])
+
+
+def parse_ticker_message(payload: dict) -> tuple[float, int] | None:
+    if not isinstance(payload, dict) or payload.get("channel") != "push.ticker":
+        return None
+    data = payload.get("data")
+    if not isinstance(data, dict) or data.get("lastPrice") is None:
+        return None
+    ts = payload.get("ts") or data.get("timestamp")
+    return float(data["lastPrice"]), _sec(ts) if ts else int(time.time())
+
+
+def parse_kline_message(payload: dict) -> tuple[str, Candle] | None:
+    if not isinstance(payload, dict) or payload.get("channel") != "push.kline":
+        return None
+    d = payload.get("data")
+    if not isinstance(d, dict) or "interval" not in d or "t" not in d:
+        return None
+    vol = d.get("q")
+    if vol is None:
+        vol = d.get("vol", d.get("a", 0.0))
+    return d["interval"], Candle(_sec(d["t"]), float(d["o"]), float(d["h"]), float(d["l"]),
+                                 float(d["c"]), float(vol or 0.0))
+
+
+class FeedStream:
+    def __init__(self, ws_url: str, rest: MarketFeed,
+                 on_price: Callable[[float, int], Awaitable[None]],
+                 on_kline: Callable[[str, Candle], Awaitable[None]], poll_seconds: float = 5):
+        self._url, self._rest = ws_url, rest
+        self._on_price, self._on_kline = on_price, on_kline
+        self._poll = poll_seconds
+        self.connected = False
+        self.last_tick_ts = 0
+
+    async def _price(self, price: float, ts: int) -> None:
+        self.last_tick_ts = ts
+        await self._on_price(price, ts)
+
+    async def _poll_loop(self) -> None:
+        while True:
+            try:
+                t = await self._rest.ticker()
+                await self._price(t.price, t.ts)
+            except MexcError as e:
+                log.warning("REST ticker poll failed: %s", e)
+            await asyncio.sleep(self._poll)
+
+    async def _ping_loop(self, ws) -> None:
+        while True:
+            await asyncio.sleep(15)
+            await ws.send(json.dumps({"method": "ping"}))
+
+    async def _session(self, poller: asyncio.Task) -> None:
+        async with websockets.connect(self._url, ping_interval=None) as ws:
+            await ws.send(json.dumps({"method": "sub.ticker", "param": {"symbol": SYMBOL}}))
+            for iv in WS_INTERVALS:
+                await ws.send(json.dumps({"method": "sub.kline", "param": {"symbol": SYMBOL, "interval": iv}}))
+            self.connected = True
+            poller.cancel()  # WS is live: stop REST polling
+            ping = asyncio.create_task(self._ping_loop(ws))
+            try:
+                async for raw in ws:
+                    try:
+                        msg = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if (t := parse_ticker_message(msg)) is not None:
+                        await self._price(*t)
+                    elif (k := parse_kline_message(msg)) is not None:
+                        await self._on_kline(*k)
+            finally:
+                ping.cancel()
+
+    async def run(self) -> None:
+        backoff = 1.0
+        while True:
+            # while disconnected, REST polling keeps prices flowing
+            poller = asyncio.create_task(self._poll_loop())
+            try:
+                await self._session(poller)
+                backoff = 1.0
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                log.warning("Market Feed WS dropped: %s", e)
+            finally:
+                self.connected = False
+                poller.cancel()
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 30.0)
