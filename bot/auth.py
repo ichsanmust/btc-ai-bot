@@ -3,7 +3,9 @@ import base64
 import hashlib
 import hmac
 import secrets
+import threading
 import time
+from functools import lru_cache
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
@@ -56,8 +58,20 @@ def verify_password(pw: str, stored: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
-# Used to burn the same CPU time for unknown usernames.
-_DUMMY_HASH = hash_password("dummy-password-for-timing")
+@lru_cache
+def _dummy_hash() -> str:
+    """Burns the same CPU time for unknown usernames (computed on first use)."""
+    return hash_password("dummy-password-for-timing")
+
+
+def _token_key(token: str) -> str:
+    """Sessions are stored by sha256(token); the plaintext only lives in the cookie."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+# login() does read-verify-write around a slow PBKDF2; serialize it so parallel
+# guesses cannot share one failed_count. The app runs a single worker (spec 6.14).
+_LOGIN_LOCK = threading.Lock()
 
 
 def _check_length(pw: str) -> None:
@@ -89,9 +103,17 @@ def set_password(session: Session, username: str, pw: str, now: int) -> None:
 
 
 def login(session: Session, username: str, pw: str, now: int) -> str:
+    """Returns the plaintext session token. Holds a process-wide lock for its whole
+    duration (~0.3s of PBKDF2), so the HTTP route calling it MUST be a sync `def`
+    (run in the threadpool), never `async def`, or it would block the event loop."""
+    with _LOGIN_LOCK:
+        return _login(session, username, pw, now)
+
+
+def _login(session: Session, username: str, pw: str, now: int) -> str:
     user = session.scalar(select(User).where(User.username == username))
     if user is None:
-        verify_password(pw, _DUMMY_HASH)
+        verify_password(pw, _dummy_hash())
         raise LoginFailed()
     if user.locked_until is not None:
         if user.locked_until > now:
@@ -106,8 +128,9 @@ def login(session: Session, username: str, pw: str, now: int) -> str:
         raise LoginFailed()
     user.failed_count = 0
     user.locked_until = None
+    session.execute(delete(UserSession).where(UserSession.expires_ts <= now))
     token = secrets.token_urlsafe(32)
-    session.add(UserSession(token=token, user_id=user.id, created_ts=now,
+    session.add(UserSession(token=_token_key(token), user_id=user.id, created_ts=now,
                             expires_ts=now + SESSION_SECONDS))
     session.commit()
     return token
@@ -116,24 +139,26 @@ def login(session: Session, username: str, pw: str, now: int) -> str:
 def user_for_token(session: Session, token: str | None, now: int) -> User | None:
     if not token:
         return None
-    row = session.get(UserSession, token)
+    row = session.get(UserSession, _token_key(token))
     if row is None or row.expires_ts <= now:
         return None
     return session.get(User, row.user_id)
 
 
 def logout(session: Session, token: str) -> None:
-    session.execute(delete(UserSession).where(UserSession.token == token))
+    session.execute(delete(UserSession).where(UserSession.token == _token_key(token)))
     session.commit()
 
 
 def change_password(session: Session, user: User, old: str, new: str, now: int,
                     keep_token: str | None) -> None:
+    # `user` may be detached (its request session closed): re-fetch and mutate ours.
+    user = session.get(User, user.id)
     if not verify_password(old, user.password_hash):
         raise LoginFailed()
     _check_length(new)
     user.password_hash = hash_password(new)
-    _drop_sessions(session, user.id, keep_token)
+    _drop_sessions(session, user.id, _token_key(keep_token) if keep_token else None)
     session.commit()
 
 

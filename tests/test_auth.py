@@ -63,6 +63,54 @@ def test_session_expiry(session):
     assert user_for_token(session, None, NOW) is None
 
 
+def test_concurrent_wrong_guesses_lock_out(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    engine = make_engine(f"sqlite:///{tmp_path}/c.db", connect_args={"timeout": 30})
+    init_db(engine, NOW)
+    session_factory = make_session_factory(engine)
+    with session_factory() as s:
+        set_password(s, "owner", PW, NOW)
+
+    def attempt(_):
+        with session_factory() as s:
+            try:
+                login(s, "owner", "wrong-password-x", NOW)
+            except (LoginFailed, LoginLocked) as e:
+                return type(e)
+
+    with ThreadPoolExecutor(8) as ex:
+        results = list(ex.map(attempt, range(8)))
+    assert results.count(LoginFailed) == 5 and results.count(LoginLocked) == 3
+    with session_factory() as s:
+        user = s.scalar(select(User))
+        assert user.failed_count >= 5 and user.locked_until == NOW + 300
+
+
+def test_token_stored_hashed_and_expired_purged(session):
+    import hashlib
+    set_password(session, "owner", PW, NOW)
+    old = login(session, "owner", PW, NOW)
+    token = login(session, "owner", PW, NOW + 8 * 86400)
+    rows = session.scalars(select(UserSession)).all()
+    assert [r.token for r in rows] == [hashlib.sha256(token.encode()).hexdigest()]
+    assert token not in rows[0].token and len(rows[0].token) == 64
+    assert user_for_token(session, old, NOW) is None
+
+
+def test_change_password_detached_user(session_factory):
+    with session_factory() as s:
+        set_password(s, "owner", PW, NOW)
+        token = login(s, "owner", PW, NOW)
+        user = user_for_token(s, token, NOW)
+    # `user` is detached now (its session closed), as returned by require_user
+    with session_factory() as s:
+        change_password(s, user, PW, "new-password-123", NOW, token)
+    with session_factory() as s:
+        assert login(s, "owner", "new-password-123", NOW)
+        with pytest.raises(LoginFailed):
+            login(s, "owner", PW, NOW)
+
+
 def test_logout_deletes_session(session):
     set_password(session, "owner", PW, NOW)
     token = login(session, "owner", PW, NOW)
@@ -152,6 +200,7 @@ def test_post_rejects_foreign_origin(client):
     assert client.post("/api/act", headers=ok).status_code == 200
     assert client.post("/api/act", headers={"Origin": "http://evil.example"}).status_code == 403
     assert client.post("/api/act", headers={"Origin": "null"}).status_code == 403
+    assert client.post("/api/act", headers={"Origin": "http://testserver:8080"}).status_code == 403
     # Referer fallback when Origin is absent
     assert client.post("/api/act", headers={"Referer": "http://testserver/settings"}).status_code == 200
     assert client.post("/api/act", headers={"Referer": "http://evil.example/x"}).status_code == 403
