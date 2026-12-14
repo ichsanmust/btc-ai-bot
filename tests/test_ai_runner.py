@@ -1,0 +1,317 @@
+import math
+
+import pytest
+
+from bot.ai.schemas import EntryDecision, ManageDecision
+from bot.broker import FeeConfig, PaperBroker
+from bot.config import Env
+from bot.engine.ai_runner import AIRunner
+from bot.market.types import Candle
+from bot.models import Counterfactual, Trade
+from bot.settings_store import get_state, save_settings
+from tests.conftest import NOW
+
+T0 = NOW + 3 * 3600  # 00:40 WIB: the whole test fits in one WIB day
+PRICE = 100_000.0
+ATR = 500.0
+
+
+def long_entry(entry=PRICE, sl=99_300.0, tp=101_400.0):
+    return EntryDecision(action="LONG", entry=entry, stop_loss=sl, take_profit=tp, reason="tren naik")
+
+
+def state(runner, key):
+    with runner.session_factory() as s:
+        return get_state(s, key)
+
+
+def manage(action, **kw):
+    return ManageDecision(action=action, reason="uji", **kw)
+
+
+class FakeAgent:
+    """Entry Agent stand-in: scheduled answers (None = failed call), records calls and marks."""
+
+    def __init__(self):
+        self.answers: list = []
+        self.calls: list[dict] = []
+        self.marks: dict[int, tuple[str, str | None]] = {}
+        self.consecutive_failures = 0
+
+    async def decide(self, *args, **kw):
+        self.calls.append(kw)
+        d = self.answers.pop(0) if self.answers else None
+        self.consecutive_failures = self.consecutive_failures + 1 if d is None else 0
+        return d, len(self.calls)
+
+    def mark(self, decision_id, status, guard_reason=None):
+        self.marks[decision_id] = (status, guard_reason)
+
+
+class FakePM(FakeAgent):
+    async def decide(self, *args, **kw):
+        self.calls.append(kw)
+        d = self.answers.pop(0) if self.answers else manage("HOLD")
+        if d is None:
+            self.consecutive_failures += 1
+            d = manage("HOLD")
+        else:
+            self.consecutive_failures = 0
+        return d, 1000 + len(self.calls)
+
+
+class FakeMarket:
+    mmr = 0.004
+
+    def __init__(self):
+        self.atr = ATR
+
+    async def context(self, now):
+        return {"now": now}
+
+    def atr1h(self):
+        return self.atr
+
+
+class RecNotifier:
+    def __init__(self):
+        self.sent: list[str] = []
+
+    async def send(self, text):
+        self.sent.append(text)
+
+
+class RecHub:
+    def __init__(self):
+        self.msgs: list[tuple[str, dict]] = []
+
+    def publish(self, type, data):
+        self.msgs.append((type, data))
+
+
+@pytest.fixture
+def rig(session_factory):
+    broker = PaperBroker("AI", session_factory, FeeConfig(0.02, 0.0, 0.02))
+    ea, pm = FakeAgent(), FakePM()
+    notifier, hub, market = RecNotifier(), RecHub(), FakeMarket()
+    env = Env(_env_file=None, llm_model="env-model", liq_buffer_pct=0.2)
+    runner = AIRunner(session_factory, broker, ea, pm, notifier, hub, market, env)
+    return runner, broker, ea, pm, notifier, hub, market
+
+
+async def open_long(runner, ea, now=T0, price=PRICE):
+    ea.answers.append(long_entry(entry=price, sl=price - 700, tp=price + 1400))
+    await runner.on_hour_close(now, price)
+    t = runner.broker.active_trade()
+    assert t is not None and t.status == "OPEN"
+    return t
+
+
+async def test_hour_close_opens_first_entry(rig, session_factory):
+    runner, broker, ea, pm, notifier, hub, market = rig
+    with session_factory() as s:
+        save_settings(s, {"llm_model": "set-model"})
+    ea.answers.append(long_entry())
+    await runner.on_hour_close(T0, PRICE)
+    call = ea.calls[-1]
+    assert (call["mode"], call["trigger"], call["model"]) == ("ENTRY", "HOUR_CLOSE", "set-model")
+    assert set(call["status"]) == {"equity", "entries_today", "losing_streak", "realized_today_usdt",
+                                   "last_trades"}
+    t = broker.active_trade()
+    assert (t.category, t.side, t.order_type, t.status) == ("FIRST", "LONG", "MARKET", "OPEN")
+    assert t.entry_decision_id == 1 and ea.marks[1] == ("ACCEPTED", None)
+    assert any("order LONG MARKET" in m for m in notifier.sent)
+    assert any("LONG terisi" in m for m in notifier.sent)
+    assert pm.calls == []
+
+
+async def test_bot_disabled_skips_entry_but_manages(rig, session_factory):
+    runner, broker, ea, pm, *_ = rig
+    await open_long(runner, ea)
+    with session_factory() as s:
+        save_settings(s, {"bot_enabled": False})
+    await runner.on_hour_close(T0 + 3600, PRICE)
+    assert len(pm.calls) == 1 and pm.calls[0]["trigger"] == "HOUR_CLOSE"
+    assert pm.calls[0]["model"] == "env-model"
+    broker.close(broker.active_trade().id, PRICE, T0 + 3700)
+    await runner.on_hour_close(T0 + 7200, PRICE)
+    assert len(ea.calls) == 1 and broker.active_trade() is None
+
+
+async def test_guard_rejection_logged_and_notified(rig):
+    runner, broker, ea, pm, notifier, hub, market = rig
+    ea.answers.append(long_entry(sl=PRICE - 100))  # 0.2x ATR
+    await runner.on_hour_close(T0, PRICE)
+    assert broker.active_trade() is None
+    assert ea.marks[1] == ("REJECTED", "sl_too_close")
+    assert "[PAPER] Risk Guard menolak Entry Agent: sl_too_close" in notifier.sent
+
+    market.atr = math.nan
+    ea.answers.append(long_entry())
+    await runner.on_hour_close(T0 + 3600, PRICE)
+    assert broker.active_trade() is None and ea.marks[2][0] == "REJECTED"
+
+
+async def test_brakes_block_after_three_losses(rig):
+    runner, broker, ea, pm, notifier, *_ = rig
+    for i in range(3):
+        t = await open_long(runner, ea, now=T0 + i * 3600)
+        broker.close(t.id, PRICE - 300, T0 + i * 3600 + 60)
+    await runner.on_hour_close(T0 + 3 * 3600, PRICE)
+    await runner.on_hour_close(T0 + 4 * 3600, PRICE)
+    assert len(ea.calls) == 3 and broker.active_trade() is None
+    brakes = [m for m in notifier.sent if "Daily Brake" in m]
+    assert brakes == ["[PAPER] Daily Brake: aktif - losing_streak"]
+    assert state(runner, "brakes_notified")["reasons"] == ["losing_streak"]
+
+
+async def test_close_now_with_reverse_opens_flip(rig):
+    runner, broker, ea, pm, notifier, *_ = rig
+    first = await open_long(runner, ea)
+    rev = EntryDecision(action="SHORT", entry=99_000, stop_loss=99_700, take_profit=97_600, reason="balik")
+    pm.answers.append(manage("CLOSE_NOW", reverse=rev))
+    await runner.on_hour_close(T0 + 3600, 99_000)
+    with runner.session_factory() as s:
+        assert s.get(Trade, first.id).exit_reason == "AI_CLOSE"
+    t = broker.active_trade()
+    assert (t.side, t.category, t.status, t.entry_decision_id) == ("SHORT", "FLIP", "OPEN", 1001)
+    assert pm.marks[1001] == ("ACCEPTED", None)
+    assert len(ea.calls) == 1
+    assert any("TUTUP SEKARANG" in m for m in notifier.sent)
+    assert any("LONG ditutup, alasan keluar AI_CLOSE" in m and "saldo" in m for m in notifier.sent)
+
+
+def spike_candles(now):
+    base = [Candle(now - (21 - i) * 300, PRICE, PRICE, PRICE, PRICE, 10.0) for i in range(20)]
+    return base + [Candle(now - 300, PRICE, PRICE, PRICE, PRICE, 100.0)]
+
+
+async def test_tighten_bep_zone_rejected_on_routine_allowed_on_emergency(rig):
+    runner, broker, ea, pm, notifier, *_ = rig
+    t = await open_long(runner, ea)
+    pm.answers += [manage("TIGHTEN_SL", new_stop_loss=100_100), manage("TIGHTEN_SL", new_stop_loss=100_100)]
+    await runner.on_hour_close(T0 + 3600, 100_600)
+    assert pm.marks[1001] == ("REJECTED", "bep_zone")
+    assert broker.active_trade().sl_current == t.sl_current
+    assert "[PAPER] Risk Guard menolak Position Manager: bep_zone" in notifier.sent
+
+    await runner.on_5m_close(spike_candles(T0 + 3900), T0 + 3900, 100_600)
+    assert pm.calls[-1]["trigger"] == "EMERGENCY_VOLUME"
+    assert pm.marks[1002] == ("ACCEPTED", None)
+    assert broker.active_trade().sl_current == 100_100
+
+
+async def test_release_tp_locks_one_r_and_trailing_moves_on_hour_close(rig):
+    runner, broker, ea, pm, notifier, hub, market = rig
+    t = await open_long(runner, ea)
+    risk = t.fill_price - t.sl_initial
+    pm.answers.append(manage("RELEASE_TP"))
+    await runner.on_hour_close(T0 + 3600, 101_200)
+    t = broker.active_trade()
+    assert t.tp is None and t.trail_active and t.sl_current == pytest.approx(t.fill_price + risk)
+    assert any("TP dilepas" in m for m in notifier.sent)
+
+    await runner.on_tick(102_000, T0 + 3700)
+    market.atr = math.nan
+    await runner.on_hour_close(T0 + 7200, 102_000)
+    assert broker.active_trade().sl_current == pytest.approx(t.fill_price + risk)  # skipped
+    market.atr = ATR
+    await runner.on_hour_close(T0 + 10_800, 102_000)
+    assert broker.active_trade().sl_current == pytest.approx(102_000 - 1.5 * ATR)
+    assert any(d.get("actor") == "Trailing Stop" for k, d in hub.msgs if k == "activity")
+
+    await runner.on_tick(101_200, T0 + 10_900)
+    assert broker.active_trade() is None
+    assert state(runner, "pending_reentry") is None
+
+
+async def test_stop_hunt_triggers_single_reentry(rig):
+    runner, broker, ea, pm, notifier, *_ = rig
+    t = await open_long(runner, ea)
+    await runner.on_tick(99_250, T0 + 600)  # through SL 99_300
+    assert broker.active_trade() is None
+    pr = state(runner, "pending_reentry")
+    assert pr == {"trade_id": t.id, "side": "LONG", "sl_price": 99_300, "ts": T0 + 600, "used": False}
+    assert any("alasan keluar SL" in m and "saldo" in m for m in notifier.sent)
+
+    await runner.on_tick(99_280, T0 + 700)  # still below SL: no stop hunt
+    assert len(ea.calls) == 1
+    ea.answers.append(long_entry(entry=99_400, sl=98_700, tp=100_800))
+    await runner.on_tick(99_400, T0 + 800)
+    call = ea.calls[-1]
+    assert (call["mode"], call["trigger"]) == ("REENTRY", "STOP_HUNT")
+    assert call["sl_event"]["sl_price"] == 99_300
+    re = broker.active_trade()
+    assert (re.category, re.side) == ("REENTRY", "LONG")
+    assert state(runner, "pending_reentry")["used"] is True
+
+    broker.close(re.id, 99_400, T0 + 900)
+    await runner.on_tick(99_500, T0 + 1000)
+    assert len(ea.calls) == 2
+
+
+async def test_emergency_min_gap_15_minutes(rig):
+    runner, broker, ea, pm, *_ = rig
+    await open_long(runner, ea)
+    await runner.on_tick(100_000, T0 + 10)
+    assert pm.calls == []
+    await runner.on_tick(99_400, T0 + 20)  # near SL (and adverse move)
+    assert len(pm.calls) == 1 and pm.calls[0]["trigger"].startswith("EMERGENCY")
+    await runner.on_tick(99_400, T0 + 300)
+    assert len(pm.calls) == 1
+    await runner.on_hour_close(T0 + 600, 99_400)  # routine call is not gated
+    assert len(pm.calls) == 2 and pm.calls[1]["trigger"] == "HOUR_CLOSE"
+    await runner.on_tick(99_400, T0 + 20 + 899)
+    assert len(pm.calls) == 2
+    await runner.on_tick(99_400, T0 + 20 + 900)
+    assert len(pm.calls) == 3
+
+
+async def test_adverse_move_uses_only_last_15_minutes(rig):
+    runner, broker, ea, pm, *_ = rig
+    await open_long(runner, ea)
+    await runner.on_tick(101_000, T0 + 10)
+    await runner.on_tick(100_400, T0 + 20 + 900)  # 600 below a 15-min-old high: pruned
+    assert pm.calls == []
+
+
+async def test_counterfactual_row_created_on_first_action(rig, session_factory):
+    runner, broker, ea, pm, *_ = rig
+    t = await open_long(runner, ea)
+    pm.answers += [manage("HOLD"), manage("PARTIAL_CLOSE"), manage("PARTIAL_CLOSE"),
+                   manage("TIGHTEN_SL", new_stop_loss=100_400)]
+    await runner.on_hour_close(T0 + 3600, 100_500)
+    with session_factory() as s:
+        assert s.get(Counterfactual, t.id) is None
+    await runner.on_hour_close(T0 + 7200, 100_500)
+    await runner.on_hour_close(T0 + 10_800, 100_500)
+    assert pm.marks[1003] == ("REJECTED", "partial_done")
+    await runner.on_hour_close(T0 + 14_400, 101_200)
+    assert pm.marks[1004] == ("ACCEPTED", None)
+    with session_factory() as s:
+        rows = s.query(Counterfactual).all()
+        assert [(r.trade_id, r.first_action, r.first_action_ts) for r in rows] == \
+            [(t.id, "PARTIAL_CLOSE", T0 + 7200)]
+
+
+async def test_events_published_to_hub(rig):
+    runner, broker, ea, pm, notifier, hub, market = rig
+    t = await open_long(runner, ea)
+    positions = [d for k, d in hub.msgs if k == "position"]
+    assert positions[-1]["account"] == "AI" and positions[-1]["trade"]["id"] == t.id
+    actors = {d["actor"] for k, d in hub.msgs if k == "activity"}
+    assert {"Entry Agent", "Paper Broker"} <= actors
+    hub.msgs.clear()
+    await runner.on_tick(99_250, T0 + 600)
+    acts = [d for k, d in hub.msgs if k == "activity"]
+    assert any("alasan keluar SL" in d["text"] and d["trade_id"] == t.id for d in acts)
+    assert ("position", {"account": "AI", "trade": None}) in hub.msgs
+
+
+async def test_error_notified_once_when_failures_reach_three(rig):
+    runner, broker, ea, pm, notifier, *_ = rig
+    for i in range(5):
+        ea.answers.append(None)
+        await runner.on_hour_close(T0 + i * 3600, PRICE)
+    errors = [m for m in notifier.sent if m.startswith("[PAPER] Error")]
+    assert len(errors) == 1 and "Entry Agent" in errors[0]
