@@ -40,13 +40,15 @@ def compute_stats(rs: list[float]) -> Stats:
 
 
 def simulate_hold(side: str, fill_price: float, qty: float, risk_usdt: float, sl: float, tp: float,
-                  start_ts: int, deadline_ts: int, candles_1m: list[Candle], fees: FeeConfig) -> float | None:
-    """R if the position had simply been left alone from start_ts (SL first on ties, no funding)."""
+                  start_ts: int, deadline_ts: int, candles_1m: list[Candle], fees: FeeConfig,
+                  order_type: str) -> float | None:
+    """R if the position had simply been left alone from start_ts (SL first on ties, no funding).
+    The 1m candle containing start_ts counts; the entry fee is maker for a LIMIT fill, else taker."""
     d = 1 if side == "LONG" else -1
     slip = fees.slippage_pct / 100
-    entry_fee = qty * fill_price * fees.taker_pct / 100
+    entry_fee = qty * fill_price * (fees.maker_pct if order_type == "LIMIT" else fees.taker_pct) / 100
     for c in sorted(candles_1m, key=lambda x: x.time):
-        if c.time < start_ts:
+        if c.time + 60 <= start_ts:
             continue
         worst, best = (c.low, c.high) if d == 1 else (c.high, c.low)
         if d * (worst - sl) <= 0:
@@ -70,9 +72,9 @@ async def resolve_counterfactuals(session: Session, fetch_1m: Callable[[int, int
     for cf, t in rows:
         if t.deadline_ts is None or t.fill_price is None:
             continue
-        candles = await fetch_1m(cf.first_action_ts, min(now, t.deadline_ts + 60))
+        candles = await fetch_1m(cf.first_action_ts - cf.first_action_ts % 60, min(now, t.deadline_ts + 60))
         hold_r = simulate_hold(t.side, t.fill_price, t.qty, t.risk_usdt, t.sl_initial, t.tp_initial,
-                               cf.first_action_ts, t.deadline_ts, candles, fees)
+                               cf.first_action_ts, t.deadline_ts, candles, fees, t.order_type)
         if hold_r is None:
             continue
         cf.actual_r = t.r_multiple

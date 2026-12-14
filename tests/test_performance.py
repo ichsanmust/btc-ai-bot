@@ -111,7 +111,7 @@ def c(t, o, h, l, cl):
 
 def hold(candles, **kw):
     args = dict(side="LONG", fill_price=100_000.0, qty=0.01, risk_usdt=10.0, sl=99_000.0, tp=102_000.0,
-                start_ts=NOW, deadline_ts=NOW + 3600, candles_1m=candles, fees=FEES)
+                start_ts=NOW, deadline_ts=NOW + 3600, candles_1m=candles, fees=FEES, order_type="MARKET")
     args.update(kw)
     return simulate_hold(**args)
 
@@ -136,6 +136,22 @@ def test_simulate_hold_tp_sl_deadline():
     assert hold(cs[:10]) is None
 
 
+def test_simulate_hold_limit_entry_pays_maker():
+    assert hold([c(NOW, 100_000, 102_500, 99_900, 102_000)], order_type="LIMIT") == pytest.approx(2.0)
+    entry_fee = 0.01 * 100_000 * 0.0002
+    assert hold([c(NOW, 100_000, 102_500, 99_900, 102_000)], order_type="MARKET") == pytest.approx(
+        (20.0 - entry_fee) / 10.0)
+
+
+def test_simulate_hold_includes_start_minute_candle():
+    sl_exit = 99_000 * (1 - 0.0002)
+    r_sl = ((sl_exit - 100_000) * 0.01 - 0.01 * 100_000 * 0.0002 - 0.01 * sl_exit * 0.0002) / 10.0
+    # start mid-minute: that minute's candle counts, and a same-candle SL/TP tie still resolves to SL
+    assert hold([c(NOW, 100_000, 102_500, 98_900, 100_000)], start_ts=NOW + 30) == pytest.approx(r_sl)
+    assert hold([c(NOW, 100_000, 102_500, 99_900, 102_000)], start_ts=NOW + 59) is not None
+    assert hold([c(NOW, 100_000, 102_500, 99_900, 102_000)], start_ts=NOW + 60) is None
+
+
 def test_simulate_hold_short():
     r = hold([c(NOW, 100_000, 100_100, 97_900, 98_000)], side="SHORT", sl=101_000.0, tp=98_000.0)
     assert r == pytest.approx((20.0 - 0.01 * 100_000 * 0.0002) / 10.0)
@@ -155,7 +171,8 @@ async def test_resolve_counterfactual_waits_for_data(session):
         return data
 
     assert await resolve_counterfactuals(session, fetch, FEES, NOW + 10) == 0
-    assert all(a == t.filled_ts + 600 for a, _ in calls) and len(calls) == 1
+    start = t.filled_ts + 600
+    assert start % 60 and all(a == start - start % 60 for a, _ in calls) and len(calls) == 1  # minute floor
     assert session.get(Counterfactual, t.id).resolved is False
 
     data.extend([c(t.filled_ts + 600, 100_000, 102_500, 99_900, 102_000)])
