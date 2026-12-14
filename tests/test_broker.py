@@ -164,6 +164,14 @@ def test_replay_candle_limit_fill_and_trail_best(broker, session_factory):
     assert reload(session_factory, t.id).trail_best == 100_900
 
 
+def test_replay_candle_pending_ignores_candles_before_creation(broker, session_factory):
+    t = broker.open(order(order_type="LIMIT"), "FIRST", 24, NOW + 30)
+    assert broker.replay_candle(candle(NOW - 60, 100_100, 100_200, 99_000, 100_100)) == []
+    assert reload(session_factory, t.id).status == "PENDING"
+    ev = broker.replay_candle(candle(NOW, 100_100, 100_200, 99_990, 100_100))  # contains creation minute
+    assert [e.kind for e in ev] == ["FILLED"]
+
+
 def test_only_one_active_trade(broker):
     broker.open(order(), "FIRST", 24, NOW)
     with pytest.raises(RuntimeError):

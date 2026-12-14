@@ -235,6 +235,8 @@ class PaperBroker:
                 return []
             events: list[BrokerEvent] = []
             if t.status == "PENDING":
+                if end <= t.created_ts:  # candle ended before the order existed
+                    return []
                 touched = c.low <= t.entry_price if t.side == "LONG" else c.high >= t.entry_price
                 if touched and c.time < t.expires_ts:
                     events.append(self._fill(s, t, t.entry_price, self.fees.maker_pct, c.time))
