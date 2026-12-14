@@ -1,0 +1,315 @@
+"""BotRunner: the process-level loop driving both paper accounts live (market data, timers, restart
+recovery, funding, feed health) plus LiveMarketView, the Market Context source for the AI account."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+import time
+from dataclasses import asdict
+
+from sqlalchemy import text
+
+from bot.broker import BrokerEvent, PaperBroker
+from bot.engine.ai_runner import CLOSE_KINDS, AIRunner
+from bot.engine.t1_baseline import T1Baseline
+from bot.events import EventHub, activity
+from bot.market.context import build_market_context
+from bot.market.feed import STEP, TF, FeedStream, MarketFeed, closed_only
+from bot.market.indicators import atr_simple
+from bot.market.types import Candle, Funding
+from bot.models import Account, EquitySnapshot, OISnapshot, Trade
+from bot.notifier import Notifier, fmt_closed, fmt_error, fmt_expired, fmt_filled
+from bot.performance import resolve_counterfactuals
+from bot.settings_store import get_state, set_state
+from bot.timeutil import next_boundary
+
+log = logging.getLogger(__name__)
+
+H = 3600
+N_1H, N_4H, N_1D = 260, 260, 30  # candles requested: >= 250 / 250 / 20 closed
+N_5M = 30  # volume_spike needs 21 closed 5m candles
+OI_EVERY = 300
+OI_WINDOW = 4 * H
+FEED_STALE_S = 60
+TICK_STATE_EVERY = 10
+DOWN = "saat bot mati"
+_TF_NAME = {v: k for k, v in TF.items()}
+
+
+def _now() -> int:
+    return int(time.time())
+
+
+async def _sleep(seconds: float) -> None:
+    await asyncio.sleep(seconds)
+
+
+class LiveMarketView:
+    """MarketView over the live Market Feed: closed candles only; ATR14(1h) cached from the last fetch."""
+
+    def __init__(self, feed: MarketFeed, session_factory):
+        self.feed = feed
+        self.session_factory = session_factory
+        self.mmr = math.nan  # set by BotRunner
+        self._atr = math.nan
+
+    async def _closed(self, interval: str, n: int, now: int) -> list[Candle]:
+        step = STEP[interval]
+        return closed_only(await self.feed.klines(interval, now - n * step, now), step, now)
+
+    async def context(self, now: int) -> dict:
+        c1h = await self._closed("Min60", N_1H, now)
+        c4h = await self._closed("Hour4", N_4H, now)
+        c1d = await self._closed("Day1", N_1D, now)
+        ticker = await self.feed.ticker()
+        funding = await self.feed.funding()
+        with self.session_factory() as s:
+            # 4 hours back plus one snapshot interval, so the 4h OI change has a base point.
+            rows = (s.query(OISnapshot).filter(OISnapshot.ts >= now - OI_WINDOW - OI_EVERY + 1)
+                    .order_by(OISnapshot.ts).all())
+            oi = [(r.ts, r.hold_vol) for r in rows]
+        atr = atr_simple(c1h, 14)
+        self._atr = atr[-1] if atr and atr[-1] is not None else math.nan
+        return build_market_context(c1h, c4h, c1d, ticker.price, now, funding, oi)
+
+    def atr1h(self) -> float:
+        return self._atr
+
+
+class BotRunner:
+    def __init__(self, env, session_factory, feed: MarketFeed, market: LiveMarketView, ai: AIRunner,
+                 t1: T1Baseline, ai_broker: PaperBroker, t1_broker: PaperBroker, notifier: Notifier,
+                 hub: EventHub):
+        self.env = env
+        self.session_factory = session_factory
+        self.feed = feed
+        self.market = market
+        self.ai = ai
+        self.t1 = t1
+        self.ai_broker = ai_broker
+        self.t1_broker = t1_broker
+        self.notifier = notifier
+        self.hub = hub
+        self.market.mmr = env.mmr_fallback
+        self.stream = FeedStream(env.mexc_ws_url, feed, self.on_price, self.on_kline)
+        self.price: float | None = None
+        self.started_at: int | None = None
+        self.loops_ok = False
+        self.drain_timeout = 10.0
+        self._loops: list[asyncio.Task] = []
+        self._tasks: set[asyncio.Task] = set()  # background AI decisions (hour / 5m close)
+        self._funding: Funding | None = None
+        self._feed_down = False
+        self._state_ts = 0
+        self._pub_ts = 0
+        self._stopping = False
+
+    # ---- lifecycle -------------------------------------------------------
+    async def start(self) -> None:
+        now = _now()
+        self.started_at = now
+        try:
+            self.market.mmr = await self.feed.maintenance_margin_rate()
+        except Exception as e:
+            log.warning("MMR unavailable, fallback %.4f: %s", self.env.mmr_fallback, e)
+        try:
+            await self.recover(now)
+        except Exception:
+            log.exception("recovery failed")
+            await self.notifier.send(fmt_error("pemulihan candle 1m gagal"))
+        try:
+            await self._four_hour_step(now)
+        except Exception:
+            log.exception("initial T1 arm failed")
+        specs = [("1h", H, self._hour_step, 5), ("4h", 4 * H, self._four_hour_step, 5),
+                 ("5m", 300, self._five_min_step, 5), ("funding", 60, self._funding_step, 1),
+                 ("feed", 5, self._feed_step, 0), ("oi", OI_EVERY, self._oi_step, 5),
+                 ("equity", H, self._equity_step, 10), ("counterfactual", H, self._counterfactual_step, 60)]
+        self._loops = [asyncio.create_task(self.stream.run())]
+        self._loops += [asyncio.create_task(self._every(*spec)) for spec in specs]
+        for task in self._loops:
+            task.add_done_callback(self._loop_done)
+        self.loops_ok = True
+
+    async def stop(self) -> None:
+        self._stopping = True
+        for task in self._loops:
+            task.cancel()
+        await asyncio.gather(*self._loops, return_exceptions=True)
+        self.loops_ok = False
+        try:
+            await asyncio.wait_for(self._drain_all(), self.drain_timeout)
+        except asyncio.TimeoutError:
+            log.warning("AI decisions still running at shutdown; cancelled")
+        for task in list(self._tasks):
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+
+    async def _drain_all(self) -> None:
+        await self._drain_tasks()
+        await self.ai.drain()
+
+    async def _drain_tasks(self) -> None:
+        while self._tasks:
+            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+
+    def _loop_done(self, task: asyncio.Task) -> None:
+        if not self._stopping:
+            self.loops_ok = False
+            log.error("bot loop stopped: %s", task.exception() if not task.cancelled() else "cancelled")
+
+    def _spawn(self, coro, name: str) -> None:
+        task = asyncio.create_task(coro, name=name)
+        self._tasks.add(task)
+        task.add_done_callback(self._task_done)
+
+    def _task_done(self, task: asyncio.Task) -> None:
+        self._tasks.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            log.error("%s failed", task.get_name(), exc_info=task.exception())
+
+    async def _every(self, name: str, step: int, fn, delay: int = 5) -> None:
+        """Run fn at each step boundary (+delay). Exceptions are logged; the loop never dies."""
+        while True:
+            now = _now()
+            await _sleep(next_boundary(now, step, delay) - now)
+            try:
+                await fn(_now())
+            except Exception:
+                log.exception("%s loop failed", name)
+
+    # ---- market data -----------------------------------------------------
+    async def on_price(self, price: float, now: int) -> None:
+        self.price = price
+        if now - self._state_ts >= TICK_STATE_EVERY:
+            self._state_ts = now
+            with self.session_factory() as s:
+                set_state(s, "last_tick_ts", now)
+        for name, handler in (("AI", self.ai.on_tick), ("T1", self.t1.on_tick)):
+            try:
+                await handler(price, now)
+            except Exception:
+                log.exception("%s on_tick failed", name)
+        if now >= self._pub_ts + 1:
+            self._pub_ts = now
+            self.hub.publish("tick", {"price": price, "ts": now})
+
+    async def on_kline(self, interval: str, candle: Candle) -> None:
+        self.hub.publish("kline", {"tf": _TF_NAME.get(interval, interval), "candle": asdict(candle)})
+
+    # ---- recovery --------------------------------------------------------
+    async def recover(self, now: int) -> None:
+        """Replay closed 1m candles since the last tick through both brokers (exits, fills, expiry,
+        time stop). AI triggers are not replayed."""
+        with self.session_factory() as s:
+            last = get_state(s, "last_tick_ts")
+        if not last:
+            return
+        candles = closed_only(await self.feed.klines("Min1", last // 60 * 60, now), 60, now)
+        msgs: list[tuple[str, str, int, int]] = []
+        for c in candles:
+            msgs += self._recovery_msgs("Paper Broker", self.ai_broker.replay_candle(c))
+            msgs += self._recovery_msgs("T1 Baseline", self.t1.replay_candle(c))
+        log.info("recovery: %d 1m candles replayed, %d events", len(candles), len(msgs))
+        for actor, text_, ts, trade_id in msgs:
+            await self.notifier.send(text_)
+            self.hub.publish("activity", activity(actor, text_, ts, trade_id=trade_id))
+
+    def _recovery_msgs(self, actor: str, events: list[BrokerEvent]) -> list[tuple[str, str, int, int]]:
+        """Synchronous snapshot of each event's message, marked as happening while the bot was down."""
+        out = []
+        for ev in events:
+            with self.session_factory() as s:
+                t = s.get(Trade, ev.trade_id)
+                balance = s.get(Account, t.account).balance
+            if ev.kind == "FILLED":
+                msg = fmt_filled(t)
+            elif ev.kind == "EXPIRED":
+                msg = fmt_expired(t)
+            elif ev.kind in CLOSE_KINDS:
+                msg = fmt_closed(t, balance=balance)
+            else:
+                msg = f"{ev.kind} @ {ev.price:.1f}"
+            out.append((actor, f"{msg} ({DOWN})", ev.ts, t.id))
+        return out
+
+    # ---- timed steps -----------------------------------------------------
+    async def _hour_step(self, now: int) -> None:
+        if self.price is not None:
+            self._spawn(self.ai.on_hour_close(now, self.price), "AI hour close")
+
+    async def _four_hour_step(self, now: int) -> None:
+        c4h = closed_only(await self.feed.klines("Hour4", now - N_4H * 4 * H, now), 4 * H, now)
+        self.t1.on_4h_close(c4h, now)
+
+    async def _five_min_step(self, now: int) -> None:
+        if self.price is None:
+            return
+        c5 = closed_only(await self.feed.klines("Min5", now - N_5M * 300, now), 300, now)
+        self._spawn(self.ai.on_5m_close(c5, now, self.price), "AI 5m close")
+
+    async def _funding_step(self, now: int) -> None:
+        """Apply funding once per settlement (remembered in bot_state), then load the next schedule."""
+        if self._funding is None:
+            self._funding = await self.feed.funding()
+        f = self._funding
+        if now < f.next_settle_ts or self.price is None:
+            return
+        with self.session_factory() as s:
+            done = get_state(s, "funding_settled_ts") or 0
+            if f.next_settle_ts > done:
+                self.ai_broker.apply_funding(f.rate, self.price, now)
+                self.t1_broker.apply_funding(f.rate, self.price, now)
+                set_state(s, "funding_settled_ts", f.next_settle_ts)
+                log.info("funding %.6f applied at %d", f.rate, f.next_settle_ts)
+        self._funding = await self.feed.funding()
+
+    async def _feed_step(self, now: int) -> None:
+        last = max(self.stream.last_tick_ts, self.started_at or 0)
+        stale = now - last > FEED_STALE_S
+        if stale == self._feed_down:
+            return
+        self._feed_down = stale
+        msg = "Data feed putus > 1 menit" if stale else "Data feed pulih"
+        log.warning("Market Feed: %s", msg)
+        self.hub.publish("status", self.health())
+        await self.notifier.send(fmt_error(msg))
+
+    async def _oi_step(self, now: int) -> None:
+        t = await self.feed.ticker()
+        with self.session_factory() as s:
+            s.merge(OISnapshot(ts=now, hold_vol=t.hold_vol, price=t.price))
+            s.commit()
+
+    async def _equity_step(self, now: int) -> None:
+        if self.price is None:
+            return
+        with self.session_factory() as s:
+            for broker in (self.ai_broker, self.t1_broker):
+                t = broker.active_trade()
+                unreal = broker.unrealized_r(t, self.price) * t.risk_usdt if t is not None else 0.0
+                s.add(EquitySnapshot(ts=now, account=broker.account,
+                                     balance=s.get(Account, broker.account).balance, unrealized=unreal))
+            s.commit()
+
+    async def _counterfactual_step(self, now: int) -> None:
+        async def fetch_1m(start: int, end: int) -> list[Candle]:
+            return closed_only(await self.feed.klines("Min1", start, end), 60, now)
+
+        with self.session_factory() as s:
+            await resolve_counterfactuals(s, fetch_1m, self.ai_broker.fees, now)
+
+    # ---- health ------------------------------------------------------------
+    def health(self) -> dict:
+        try:
+            with self.session_factory() as s:
+                s.execute(text("SELECT 1"))
+            db = True
+        except Exception:
+            db = False
+        last = self.stream.last_tick_ts
+        age = _now() - last if last else None
+        ok = db and self.loops_ok and age is not None and age <= FEED_STALE_S
+        return {"status": "ok" if ok else "degraded", "db": db, "feed_connected": self.stream.connected,
+                "last_tick_age_s": age, "loops_ok": self.loops_ok}
