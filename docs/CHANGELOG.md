@@ -47,7 +47,7 @@ Perubahan kode baru aktif di VPS setelah `git pull` dan restart service (lihat [
   - `tests/test_risk_guard.py`: test memakai dua sinyal asli tersebut (harus lolos) dan satu sinyal R:R sekitar 1.46 (harus tetap ditolak).
 - Dampak ke trading: sinyal yang R:R-nya pas di batas tidak lagi ditolak, dan TP dari AI akan sedikit lebih jauh (R:R sekitar 1.6).
 - Verifikasi: `.venv/bin/pytest`, 281 test lolos. Setelah deploy, pantau Audit: `rr_too_low` seharusnya hanya muncul untuk R:R yang jelas di bawah 1.49.
-- Status deploy: belum di-deploy ke VPS saat dicatat.
+- Status deploy: aktif di lokal (Mac) sejak 2026-12-15 06:49 WIB. VPS sedang down, belum di-deploy.
 - Rollback: `git revert d011732`.
 
 ### Dokumen deploy
