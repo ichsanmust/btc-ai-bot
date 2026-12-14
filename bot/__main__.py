@@ -3,6 +3,7 @@ import logging
 
 import uvicorn
 from fastapi import FastAPI
+from sqlalchemy.orm import Session
 
 from bot.ai.agents import EntryAgent, PositionManager
 from bot.ai.llm import LLMClient
@@ -16,17 +17,30 @@ from bot.events import EventHub
 from bot.market.feed import MarketFeed
 from bot.models import User
 from bot.notifier import Notifier
+from bot.settings_store import load_settings
 from bot.web.app import create_app
 
 log = logging.getLogger("bot")
+
+
+def startup_warnings(env: Env, s: Session) -> list[str]:
+    """Configuration gaps worth a log line at startup. Names settings only, never their values."""
+    out = []
+    if s.query(User).count() == 0:
+        out.append("belum ada user login: jalankan python -m bot.cli set-password --username <nama>")
+    if not env.nanogpt_api_key:
+        out.append("NANOGPT_API_KEY kosong: panggilan AI akan gagal")
+    if not (load_settings(s).llm_model or env.llm_model):
+        out.append("LLM_MODEL kosong (env dan Setting): panggilan AI akan gagal")
+    return out
 
 
 def build_app(env: Env) -> FastAPI:
     run_migrations(env.database_url)
     sf = make_session_factory(make_engine(env.database_url))
     with sf() as s:
-        if s.query(User).count() == 0:
-            log.warning("belum ada user login: jalankan python -m bot.cli set-password --username <nama>")
+        for msg in startup_warnings(env, s):
+            log.warning(msg)
     hub = EventHub()
     feed = MarketFeed(env.mexc_base_url)
     fees = FeeConfig(env.taker_fee_pct, env.maker_fee_pct, env.slippage_pct)
