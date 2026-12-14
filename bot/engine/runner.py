@@ -29,6 +29,7 @@ log = logging.getLogger(__name__)
 H = 3600
 N_1H, N_4H, N_1D = 260, 260, 30  # candles requested: >= 250 / 250 / 20 closed
 N_5M = 30  # volume_spike needs 21 closed 5m candles
+N_ATR = 30  # ATR14(1h) needs 15 closed 1h candles
 OI_EVERY = 300
 OI_WINDOW = 4 * H
 FEED_STALE_S = 60
@@ -45,6 +46,12 @@ async def _sleep(seconds: float) -> None:
     await asyncio.sleep(seconds)
 
 
+def _before_fill(broker: PaperBroker, c: Candle) -> bool:
+    """1m candle that ended before the open trade filled: its prices must not hit SL/TP or trail."""
+    t = broker.active_trade()
+    return t is not None and t.status == "OPEN" and c.time + 60 <= t.filled_ts
+
+
 class LiveMarketView:
     """MarketView over the live Market Feed: closed candles only; ATR14(1h) cached from the last fetch."""
 
@@ -58,6 +65,14 @@ class LiveMarketView:
         step = STEP[interval]
         return closed_only(await self.feed.klines(interval, now - n * step, now), step, now)
 
+    def _cache_atr(self, c1h: list[Candle]) -> None:
+        atr = atr_simple(c1h, 14)
+        self._atr = atr[-1] if atr and atr[-1] is not None else math.nan
+
+    async def refresh_atr(self, now: int) -> None:
+        """Refresh the cached ATR14(1h) from closed 1h candles (no full context fetch)."""
+        self._cache_atr(await self._closed("Min60", N_ATR, now))
+
     async def context(self, now: int) -> dict:
         c1h = await self._closed("Min60", N_1H, now)
         c4h = await self._closed("Hour4", N_4H, now)
@@ -69,8 +84,7 @@ class LiveMarketView:
             rows = (s.query(OISnapshot).filter(OISnapshot.ts >= now - OI_WINDOW - OI_EVERY + 1)
                     .order_by(OISnapshot.ts).all())
             oi = [(r.ts, r.hold_vol) for r in rows]
-        atr = atr_simple(c1h, 14)
-        self._atr = atr[-1] if atr and atr[-1] is not None else math.nan
+        self._cache_atr(c1h)
         return build_market_context(c1h, c4h, c1d, ticker.price, now, funding, oi)
 
     def atr1h(self) -> float:
@@ -113,6 +127,10 @@ class BotRunner:
             self.market.mmr = await self.feed.maintenance_margin_rate()
         except Exception as e:
             log.warning("MMR unavailable, fallback %.4f: %s", self.env.mmr_fallback, e)
+        try:
+            await self.market.refresh_atr(now)
+        except Exception:
+            log.exception("ATR warm-up failed")
         try:
             await self.recover(now)
         except Exception:
@@ -184,8 +202,11 @@ class BotRunner:
         self.price = price
         if now - self._state_ts >= TICK_STATE_EVERY:
             self._state_ts = now
-            with self.session_factory() as s:
-                set_state(s, "last_tick_ts", now)
+            try:
+                with self.session_factory() as s:
+                    set_state(s, "last_tick_ts", now)
+            except Exception:
+                log.exception("last_tick_ts write failed")
         for name, handler in (("AI", self.ai.on_tick), ("T1", self.t1.on_tick)):
             try:
                 await handler(price, now)
@@ -209,8 +230,10 @@ class BotRunner:
         candles = closed_only(await self.feed.klines("Min1", last // 60 * 60, now), 60, now)
         msgs: list[tuple[str, str, int, int]] = []
         for c in candles:
-            msgs += self._recovery_msgs("Paper Broker", self.ai_broker.replay_candle(c))
-            msgs += self._recovery_msgs("T1 Baseline", self.t1.replay_candle(c))
+            if not _before_fill(self.ai_broker, c):
+                msgs += self._recovery_msgs("Paper Broker", self.ai_broker.replay_candle(c))
+            if not _before_fill(self.t1_broker, c):
+                msgs += self._recovery_msgs("T1 Baseline", self.t1.replay_candle(c))
         log.info("recovery: %d 1m candles replayed, %d events", len(candles), len(msgs))
         for actor, text_, ts, trade_id in msgs:
             await self.notifier.send(text_)
@@ -237,7 +260,14 @@ class BotRunner:
     # ---- timed steps -----------------------------------------------------
     async def _hour_step(self, now: int) -> None:
         if self.price is not None:
-            self._spawn(self.ai.on_hour_close(now, self.price), "AI hour close")
+            self._spawn(self._hour_close(now, self.price), "AI hour close")
+
+    async def _hour_close(self, now: int, price: float) -> None:
+        try:
+            await self.market.refresh_atr(now)
+        except Exception:
+            log.exception("ATR refresh failed")
+        await self.ai.on_hour_close(now, price)
 
     async def _four_hour_step(self, now: int) -> None:
         c4h = closed_only(await self.feed.klines("Hour4", now - N_4H * 4 * H, now), 4 * H, now)

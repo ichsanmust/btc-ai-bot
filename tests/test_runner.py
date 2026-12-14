@@ -9,6 +9,7 @@ from bot.engine import runner as runner_mod
 from bot.engine.ai_runner import AIRunner
 from bot.engine.runner import BotRunner, LiveMarketView
 from bot.engine.t1_baseline import T1Baseline
+from bot.market.feed import closed_only
 from bot.market.indicators import atr_simple
 from bot.market.types import Candle, Funding, Ticker
 from bot.models import OISnapshot, Trade
@@ -290,3 +291,74 @@ async def test_slow_hour_close_does_not_block_ticks(session_factory):
     r.drain_timeout = 0.05  # the hung decision is cancelled on shutdown
     await asyncio.wait_for(r.stop(), 2)
     assert not r._tasks
+
+
+def hour_candles(feed, now):
+    feed.candles["Min60"] = [Candle(t, PRICE, PRICE + 100 + (t // 3600) % 5, PRICE - 100, PRICE, 1)
+                             for t in range(now // 3600 * 3600 - 40 * 3600, now, 3600)]
+    return closed_only(feed.candles["Min60"], 3600, now)
+
+
+async def test_start_warms_atr_before_loops(session_factory, monkeypatch):
+    r, feed, *_ = make_runner(session_factory)
+    now = T0 + 1800
+    closed = hour_candles(feed, now)
+    monkeypatch.setattr(runner_mod, "_now", lambda: now)
+
+    async def no_stream():
+        await asyncio.Event().wait()
+
+    r.stream.run = no_stream
+    await r.start()
+    try:
+        assert r.market.atr1h() == pytest.approx(atr_simple(closed, 14)[-1])
+        assert r.market.mmr == feed.mmr and r.loops_ok
+    finally:
+        await r.stop()
+
+
+async def test_hour_step_refreshes_atr_before_hour_close(session_factory):
+    r, feed, *_ = make_runner(session_factory)
+    seen = []
+
+    async def on_hour_close(now, price):
+        seen.append(r.market.atr1h())
+
+    r.ai.on_hour_close = on_hour_close
+    r.price = PRICE
+    now = T0 // 3600 * 3600 + 5
+    closed = hour_candles(feed, now)
+    await r._hour_step(now)
+    await r._drain_tasks()
+    assert seen == [pytest.approx(atr_simple(closed, 14)[-1])]
+
+    async def broken(*a):
+        raise RuntimeError("MEXC down")
+
+    feed.klines = broken
+    await r._hour_step(now + 3600)
+    await r._drain_tasks()
+    assert len(seen) == 2  # the decision still runs, with the previous ATR
+
+
+async def test_recovery_skips_candles_before_fill(session_factory):
+    r, feed, notifier, _ = make_runner(session_factory)
+    t = r.ai_broker.open(order(), "FIRST", 24, T0 + 182)  # filled after the stale last tick
+    set_last_tick(session_factory, T0 + 175)
+    feed.candles["Min1"] = [Candle(T0 + 120, PRICE, 101_500, 99_000, PRICE, 1)] + flat("Min1", T0 + 180, T0 + 600)
+    await r.recover(T0 + 600)
+    t = reload(session_factory, t.id)
+    assert t.status == "OPEN" and t.trail_best is None and notifier.sent == []
+
+
+async def test_tick_reaches_brokers_when_state_write_fails(session_factory, monkeypatch):
+    r, *_ = make_runner(session_factory)
+    t1 = r.t1_broker.open(order(), "T1", 168, T0)
+
+    def fail(*a):
+        raise RuntimeError("db gone")
+
+    monkeypatch.setattr(runner_mod, "set_state", fail)
+    await r.on_price(99_400.0, T0 + 20)
+    assert r.ai.calls == [("tick", 99_400.0, T0 + 20)]
+    assert reload(session_factory, t1.id).exit_reason == "SL"
