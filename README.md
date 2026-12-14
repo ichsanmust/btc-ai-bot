@@ -10,6 +10,7 @@ Bot **paper trading** BTC_USDT intraday (MEXC Futures, data publik). Dua peran A
 - **Kode:** Market Feed, Market Context, Trigger Watcher, Risk Guard, Position Sizer, Daily Brake, Trailing Stop, Paper Broker, T1 Baseline, Performance Tracker, Notifier.
 
 Desain lengkap: `docs/superpowers/specs/2026-12-14-btc-ai-bot-design.md`.
+Riwayat update dan perbaikan: [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
 ## Persiapan lokal
 
