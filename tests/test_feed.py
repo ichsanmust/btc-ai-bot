@@ -220,3 +220,22 @@ async def test_poll_loop_survives_callback_errors(monkeypatch):
         await real_sleep(0)
     t.cancel()
     assert n["c"] >= 2
+
+
+async def test_wss_connect_uses_certifi_ssl_context(monkeypatch):
+    import ssl
+
+    seen = []
+
+    def fake_connect(url, **kw):
+        seen.append((url, kw.get("ssl")))
+        raise OSError("stop")
+
+    monkeypatch.setattr("bot.market.feed.websockets.connect", fake_connect)
+    for url in ("wss://contract.mexc.com/edge", "ws://x"):
+        try:
+            await FeedStream(url, FakeRest(), None, None)._session()
+        except OSError:
+            pass
+    assert isinstance(seen[0][1], ssl.SSLContext) and seen[0][1].verify_mode == ssl.CERT_REQUIRED
+    assert seen[1][1] is None

@@ -2,9 +2,11 @@
 import asyncio
 import json
 import logging
+import ssl
 import time
 from typing import Awaitable, Callable
 
+import certifi
 import httpx
 import websockets
 
@@ -142,7 +144,9 @@ class FeedStream:
             await ws.send(json.dumps({"method": "ping"}))
 
     async def _session(self) -> None:
-        async with websockets.connect(self._url, ping_interval=None) as ws:
+        # certifi CA bundle, like httpx: python.org builds on macOS have no system CAs for the default context
+        tls = ssl.create_default_context(cafile=certifi.where()) if self._url.startswith("wss://") else None
+        async with websockets.connect(self._url, ping_interval=None, ssl=tls) as ws:
             await ws.send(json.dumps({"method": "sub.ticker", "param": {"symbol": SYMBOL}}))
             for iv in WS_INTERVALS:
                 await ws.send(json.dumps({"method": "sub.kline", "param": {"symbol": SYMBOL, "interval": iv}}))

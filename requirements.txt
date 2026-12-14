@@ -1,6 +1,7 @@
 fastapi
 uvicorn[standard]
 httpx
+certifi
 websockets
 sqlalchemy>=2
 pymysql
