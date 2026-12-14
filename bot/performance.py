@@ -1,0 +1,154 @@
+"""Performance Tracker: R statistics and the "AI managed vs held" counterfactual."""
+from collections.abc import Awaitable, Callable
+from dataclasses import asdict, dataclass
+
+from sqlalchemy.orm import Session
+
+from bot.broker import FeeConfig
+from bot.market.types import Candle
+from bot.models import AIDecision, Counterfactual, PaperPeriod, Trade
+
+T1_EXPECTED = {"pf": 1.24, "win_rate": 32.2, "trades_per_month": 4.6, "avg_r": 0.165}
+TARGET_TRADES = 50
+TARGET_PF = 1.2
+ACTIONS = ("CLOSE_NOW", "PARTIAL_CLOSE", "TIGHTEN_SL", "RELEASE_TP")
+
+
+@dataclass
+class Stats:
+    trades: int
+    win_rate: float
+    total_r: float
+    avg_r: float
+    pf: float | None
+    max_dd_r: float
+
+
+def compute_stats(rs: list[float]) -> Stats:
+    n = len(rs)
+    if n == 0:
+        return Stats(0, 0.0, 0.0, 0.0, None, 0.0)
+    gain = sum(r for r in rs if r > 0)
+    loss = -sum(r for r in rs if r < 0)
+    cum = peak = max_dd = 0.0
+    for r in rs:
+        cum += r
+        peak = max(peak, cum)
+        max_dd = min(max_dd, cum - peak)
+    return Stats(n, 100.0 * sum(1 for r in rs if r > 0) / n, cum, cum / n,
+                 gain / loss if loss > 0 else None, max_dd)
+
+
+def simulate_hold(side: str, fill_price: float, qty: float, risk_usdt: float, sl: float, tp: float,
+                  start_ts: int, deadline_ts: int, candles_1m: list[Candle], fees: FeeConfig) -> float | None:
+    """R if the position had simply been left alone from start_ts (SL first on ties, no funding)."""
+    d = 1 if side == "LONG" else -1
+    slip = fees.slippage_pct / 100
+    entry_fee = qty * fill_price * fees.taker_pct / 100
+    for c in sorted(candles_1m, key=lambda x: x.time):
+        if c.time < start_ts:
+            continue
+        worst, best = (c.low, c.high) if d == 1 else (c.high, c.low)
+        if d * (worst - sl) <= 0:
+            exit_p, fee_pct = sl * (1 - d * slip), fees.taker_pct
+        elif d * (best - tp) >= 0:
+            exit_p, fee_pct = tp, fees.maker_pct
+        elif c.time + 60 >= deadline_ts:
+            exit_p, fee_pct = c.close * (1 - d * slip), fees.taker_pct
+        else:
+            continue
+        net = d * (exit_p - fill_price) * qty - entry_fee - qty * exit_p * fee_pct / 100
+        return net / risk_usdt
+    return None
+
+
+async def resolve_counterfactuals(session: Session, fetch_1m: Callable[[int, int], Awaitable[list[Candle]]],
+                                  fees: FeeConfig, now: int) -> int:
+    rows = (session.query(Counterfactual, Trade).join(Trade, Trade.id == Counterfactual.trade_id)
+            .filter(Counterfactual.resolved.is_(False), Trade.status == "CLOSED").all())
+    done = 0
+    for cf, t in rows:
+        if t.deadline_ts is None or t.fill_price is None:
+            continue
+        candles = await fetch_1m(cf.first_action_ts, min(now, t.deadline_ts + 60))
+        hold_r = simulate_hold(t.side, t.fill_price, t.qty, t.risk_usdt, t.sl_initial, t.tp_initial,
+                               cf.first_action_ts, t.deadline_ts, candles, fees)
+        if hold_r is None:
+            continue
+        cf.actual_r = t.r_multiple
+        cf.hold_r = hold_r
+        cf.resolved = True
+        done += 1
+    session.commit()
+    return done
+
+
+def _closed(session: Session, period_id: int | None) -> list[Trade]:
+    q = session.query(Trade).filter(Trade.status == "CLOSED", Trade.r_multiple.isnot(None))
+    if period_id is not None:
+        q = q.filter(Trade.period_id == period_id)
+    return q.order_by(Trade.closed_ts, Trade.id).all()
+
+
+def _curve(trades: list[Trade]) -> list[list[float]]:
+    cum, out = 0.0, []
+    for t in trades:
+        cum += t.r_multiple
+        out.append([t.closed_ts, cum])
+    return out
+
+
+def _delta(rows: list[Counterfactual]) -> dict:
+    actual = sum(r.actual_r for r in rows)
+    hold = sum(r.hold_r for r in rows)
+    return {"trades": len(rows), "actual_r": actual, "hold_r": hold, "delta_r": actual - hold}
+
+
+def _manage_vs_hold(session: Session, period_id: int | None) -> dict:
+    q = (session.query(Counterfactual).join(Trade, Trade.id == Counterfactual.trade_id)
+         .filter(Counterfactual.resolved.is_(True)))
+    if period_id is not None:
+        q = q.filter(Trade.period_id == period_id)
+    rows = q.all()
+    return {"total": _delta(rows),
+            "by_action": {a: _delta([r for r in rows if r.first_action == a]) for a in ACTIONS}}
+
+
+def _llm(session: Session, period_id: int | None, ai_closed: int) -> dict:
+    q = session.query(AIDecision)
+    if period_id is not None:
+        start = session.get(PaperPeriod, period_id).started_ts
+        nxt = (session.query(PaperPeriod.started_ts).filter(PaperPeriod.id > period_id)
+               .order_by(PaperPeriod.id).first())
+        q = q.filter(AIDecision.ts >= start)
+        if nxt is not None:
+            q = q.filter(AIDecision.ts < nxt[0])
+    rows = q.all()
+    prompt = sum(r.prompt_tokens or 0 for r in rows)
+    completion = sum(r.completion_tokens or 0 for r in rows)
+    return {"calls": len(rows), "prompt_tokens": prompt, "completion_tokens": completion,
+            "tokens_per_closed_trade": (prompt + completion) / ai_closed if ai_closed else None}
+
+
+def performance_summary(session: Session, period_id: int | None) -> dict:
+    trades = _closed(session, period_id)
+    ai = [t for t in trades if t.account == "AI"]
+    t1 = [t for t in trades if t.account == "T1"]
+
+    def stats(ts: list[Trade]) -> dict:
+        return asdict(compute_stats([t.r_multiple for t in ts]))
+
+    st = {"AI": stats(ai),
+          **{f"AI_{c}": stats([t for t in ai if t.category == c]) for c in ("FIRST", "REENTRY", "FLIP")},
+          "T1": stats(t1)}
+    ai_pf, t1_pf = st["AI"]["pf"], st["T1"]["pf"]
+    return {
+        "stats": st,
+        "equity_curve": {"AI": _curve(ai), "T1": _curve(t1)},
+        "manage_vs_hold": _manage_vs_hold(session, period_id),
+        "llm": _llm(session, period_id, len(ai)),
+        "progress": {"ai_trades": len(ai), "target_trades": TARGET_TRADES, "ai_pf": ai_pf,
+                     "target_pf": TARGET_PF,
+                     "beats_t1": None if ai_pf is None or t1_pf is None else ai_pf > t1_pf},
+        "t1_expected": T1_EXPECTED,
+    }

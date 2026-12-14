@@ -1,0 +1,165 @@
+import pytest
+
+from bot.broker import FeeConfig
+from bot.market.types import Candle
+from bot.models import AIDecision, Counterfactual, PaperPeriod, Trade
+from bot.performance import compute_stats, performance_summary, resolve_counterfactuals, simulate_hold
+
+NOW = 1_797_000_000
+FEES = FeeConfig(taker_pct=0.02, maker_pct=0.0, slippage_pct=0.02)
+
+
+def add_trade(s, r, account="AI", category="FIRST", period_id=1, closed_ts=NOW, status="CLOSED", **kw):
+    t = Trade(
+        period_id=period_id, account=account, category=category, side="LONG", order_type="MARKET",
+        status=status, entry_price=100_000.0, fill_price=100_000.0, sl_initial=99_000.0, sl_current=99_000.0,
+        tp_initial=102_000.0, tp=102_000.0, qty=0.01, qty_open=0.0, leverage=2, liq_price=50_000.0,
+        risk_usdt=10.0, max_hold_hours=24, created_ts=closed_ts - 100, filled_ts=closed_ts - 100,
+        deadline_ts=closed_ts - 100 + 86400, closed_ts=closed_ts, r_multiple=r,
+        realized_pnl_usdt=0.0 if r is None else r * 10.0, **kw,
+    )
+    s.add(t)
+    s.commit()
+    return t
+
+
+def test_compute_stats_basic():
+    st = compute_stats([2, -1, -1, 3])
+    assert st.trades == 4
+    assert st.win_rate == pytest.approx(50.0)
+    assert st.total_r == pytest.approx(3)
+    assert st.avg_r == pytest.approx(0.75)
+    assert st.pf == pytest.approx(2.5)
+    assert st.max_dd_r == pytest.approx(-2)
+
+
+def test_compute_stats_edge_cases():
+    empty = compute_stats([])
+    assert empty.trades == 0 and empty.pf is None and empty.max_dd_r == 0
+    assert compute_stats([1, 2]).pf is None
+
+
+def test_summary_split_by_category_and_period(session):
+    session.add(PaperPeriod(started_ts=NOW))
+    session.commit()
+    add_trade(session, 2.0, category="FIRST")
+    add_trade(session, -1.0, category="REENTRY")
+    add_trade(session, 1.0, category="FLIP")
+    add_trade(session, 0.5, account="T1", category="T1")
+    add_trade(session, 9.0, period_id=2, closed_ts=NOW + 10)
+    add_trade(session, None, status="OPEN", closed_ts=NOW)  # open trade ignored
+    p1 = performance_summary(session, 1)
+    assert p1["stats"]["AI"]["trades"] == 3 and p1["stats"]["AI"]["total_r"] == pytest.approx(2.0)
+    assert p1["stats"]["AI_FIRST"]["trades"] == 1
+    assert p1["stats"]["AI_REENTRY"]["total_r"] == pytest.approx(-1.0)
+    assert p1["stats"]["AI_FLIP"]["trades"] == 1
+    assert p1["stats"]["T1"]["trades"] == 1
+    assert p1["t1_expected"]["pf"] == 1.24
+    allp = performance_summary(session, None)
+    assert allp["stats"]["AI"]["trades"] == 4
+    assert allp["progress"]["ai_trades"] == 4 and allp["progress"]["target_trades"] == 50
+    assert allp["progress"]["target_pf"] == 1.2
+
+
+def test_equity_curve_cumulative(session):
+    add_trade(session, 1.0, closed_ts=NOW + 100)
+    add_trade(session, -2.0, closed_ts=NOW + 50)
+    add_trade(session, 0.5, account="T1", category="T1", closed_ts=NOW + 10)
+    out = performance_summary(session, None)["equity_curve"]
+    assert out["AI"] == [[NOW + 50, -2.0], [NOW + 100, -1.0]]
+    assert out["T1"] == [[NOW + 10, 0.5]]
+
+
+def test_beats_t1_and_llm(session):
+    add_trade(session, 2.0)
+    add_trade(session, -1.0)
+    add_trade(session, 1.0, account="T1", category="T1")
+    add_trade(session, -1.0, account="T1", category="T1")
+    session.add(AIDecision(ts=NOW, role="ENTRY", agent="Entry Agent", trigger="x", model="m", prompt="", raw_response="",
+                           action="LONG", status="ACCEPTED", prompt_tokens=100, completion_tokens=50))
+    session.add(AIDecision(ts=NOW, role="MANAGE", agent="Position Manager", trigger="x", model="m", prompt="",
+                           raw_response="", action="HOLD", status="NO_ACTION", prompt_tokens=None, completion_tokens=None))
+    session.commit()
+    out = performance_summary(session, None)
+    assert out["progress"]["ai_pf"] == pytest.approx(2.0)
+    assert out["progress"]["beats_t1"] is True
+    assert out["llm"] == {"calls": 2, "prompt_tokens": 100, "completion_tokens": 50, "tokens_per_closed_trade": 75.0}
+
+
+def test_manage_vs_hold_by_action(session):
+    for i, (action, actual, hold, resolved) in enumerate([
+        ("CLOSE_NOW", 0.5, -1.0, True), ("CLOSE_NOW", 1.0, 2.0, True),
+        ("TIGHTEN_SL", 0.2, 0.0, True), ("PARTIAL_CLOSE", 1.0, None, False),
+    ], start=1):
+        t = add_trade(session, actual)
+        session.add(Counterfactual(trade_id=t.id, first_action=action, first_action_ts=NOW, actual_r=actual,
+                                   hold_r=hold, resolved=resolved))
+    session.commit()
+    m = performance_summary(session, None)["manage_vs_hold"]
+    assert m["total"] == {"trades": 3, "actual_r": pytest.approx(1.7), "hold_r": pytest.approx(1.0),
+                          "delta_r": pytest.approx(0.7)}
+    assert m["by_action"]["CLOSE_NOW"]["trades"] == 2
+    assert m["by_action"]["CLOSE_NOW"]["delta_r"] == pytest.approx(0.5)  # actual 1.5 - hold 1.0
+    assert m["by_action"]["TIGHTEN_SL"]["delta_r"] == pytest.approx(0.2)
+    assert m["by_action"]["PARTIAL_CLOSE"]["trades"] == 0
+    assert m["by_action"]["RELEASE_TP"]["trades"] == 0
+
+
+def c(t, o, h, l, cl):
+    return Candle(time=t, open=o, high=h, low=l, close=cl, volume=1.0)
+
+
+def hold(candles, **kw):
+    args = dict(side="LONG", fill_price=100_000.0, qty=0.01, risk_usdt=10.0, sl=99_000.0, tp=102_000.0,
+                start_ts=NOW, deadline_ts=NOW + 3600, candles_1m=candles, fees=FEES)
+    args.update(kw)
+    return simulate_hold(**args)
+
+
+def test_simulate_hold_tp_sl_deadline():
+    entry_fee = 0.01 * 100_000 * 0.0002
+    # TP: maker exit at tp (0 fee), gross 20, minus entry taker fee
+    r_tp = hold([c(NOW, 100_000, 102_500, 99_900, 102_000)])
+    assert r_tp == pytest.approx((20.0 - entry_fee) / 10.0)
+    # SL: slipped exit, taker fee
+    sl_exit = 99_000 * (1 - 0.0002)
+    r_sl = hold([c(NOW, 100_000, 100_500, 98_900, 99_000)])
+    assert r_sl == pytest.approx(((sl_exit - 100_000) * 0.01 - entry_fee - 0.01 * sl_exit * 0.0002) / 10.0)
+    # both in same candle: SL wins
+    assert hold([c(NOW, 100_000, 102_500, 98_900, 100_000)]) == pytest.approx(r_sl)
+    # deadline: close of the candle that reaches the deadline, slipped
+    cs = [c(NOW + 60 * i, 100_000, 100_100, 99_900, 100_050) for i in range(60)]
+    exit_p = 100_050 * (1 - 0.0002)
+    assert hold(cs) == pytest.approx(((exit_p - 100_000) * 0.01 - entry_fee - 0.01 * exit_p * 0.0002) / 10.0)
+    # candles before start_ts ignored; not finished -> None
+    assert hold([c(NOW - 60, 100_000, 103_000, 90_000, 100_000)]) is None
+    assert hold(cs[:10]) is None
+
+
+def test_simulate_hold_short():
+    r = hold([c(NOW, 100_000, 100_100, 97_900, 98_000)], side="SHORT", sl=101_000.0, tp=98_000.0)
+    assert r == pytest.approx((20.0 - 0.01 * 100_000 * 0.0002) / 10.0)
+
+
+async def test_resolve_counterfactual_waits_for_data(session):
+    t = add_trade(session, 0.4)
+    session.add(Counterfactual(trade_id=t.id, first_action="CLOSE_NOW", first_action_ts=t.filled_ts + 600))
+    open_t = add_trade(session, None, status="OPEN")
+    session.add(Counterfactual(trade_id=open_t.id, first_action="CLOSE_NOW", first_action_ts=NOW))
+    session.commit()
+    calls = []
+    data: list[Candle] = []
+
+    async def fetch(a, b):
+        calls.append((a, b))
+        return data
+
+    assert await resolve_counterfactuals(session, fetch, FEES, NOW + 10) == 0
+    assert all(a == t.filled_ts + 600 for a, _ in calls) and len(calls) == 1
+    assert session.get(Counterfactual, t.id).resolved is False
+
+    data.extend([c(t.filled_ts + 600, 100_000, 102_500, 99_900, 102_000)])
+    assert await resolve_counterfactuals(session, fetch, FEES, NOW + 10) == 1
+    cf = session.get(Counterfactual, t.id)
+    assert cf.resolved and cf.actual_r == pytest.approx(0.4) and cf.hold_r == pytest.approx((20 - 0.2) / 10)
+    assert session.get(Counterfactual, open_t.id).resolved is False
