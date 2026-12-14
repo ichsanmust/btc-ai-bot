@@ -20,6 +20,8 @@ STEP = {"Min1": 60, "Min5": 300, "Min15": 900, "Min60": 3600, "Hour4": 14400, "D
 KLINE_CHUNK = 1000  # candles per request (MEXC allows up to 2000)
 RETRIES = 3
 WS_INTERVALS = ("Min1", "Min5", "Min15", "Min60", "Hour4")
+RECV_TIMEOUT_S = 30  # no frame for this long -> treat the socket as half-open and reconnect
+WS_SILENT_S = 15  # no WS tick for this long -> REST poll even while "connected"
 
 
 class MexcError(Exception):
@@ -122,15 +124,16 @@ class FeedStream:
         self._poll = poll_seconds
         self.connected = False
         self.last_tick_ts = 0
+        self.ws_tick_at = 0.0  # wall-clock time of the last WS ticker message
 
     async def _price(self, price: float, ts: int) -> None:
         self.last_tick_ts = ts
         await self._on_price(price, ts)
 
     async def _poll_loop(self) -> None:
-        """REST fallback: runs for the stream's lifetime, polls only while the WS is down."""
+        """REST fallback: runs for the stream's lifetime, polls while the WS is down or silent."""
         while True:
-            if not self.connected:
+            if not self.connected or time.time() - self.ws_tick_at > WS_SILENT_S:
                 try:
                     t = await self._rest.ticker()
                     await self._price(t.price, t.ts)
@@ -154,12 +157,15 @@ class FeedStream:
             self._backoff = 1.0
             ping = asyncio.create_task(self._ping_loop(ws))
             try:
-                async for raw in ws:
+                while True:
+                    # wait_for raises TimeoutError on a silent (half-open) socket -> run() reconnects
+                    raw = await asyncio.wait_for(ws.recv(), RECV_TIMEOUT_S)
                     try:
                         msg = json.loads(raw)
                     except ValueError:
                         continue
                     if (t := parse_ticker_message(msg)) is not None:
+                        self.ws_tick_at = time.time()
                         await self._price(*t)
                     elif (k := parse_kline_message(msg)) is not None:
                         await self._on_kline(*k)

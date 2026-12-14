@@ -131,13 +131,20 @@ class FakeWS:
     async def send(self, data):
         self.sent.append(data)
 
-    def __aiter__(self):
-        return self._gen()
-
-    async def _gen(self):
-        for m in self.msgs:
-            yield m
+    async def recv(self):
+        if self.msgs:
+            return self.msgs.pop(0)
         raise ConnectionError("dropped")
+
+
+class SilentWS(FakeWS):
+    """Half-open socket: accepts sends, never delivers a frame."""
+
+    def __init__(self):
+        super().__init__([])
+
+    async def recv(self):
+        await asyncio.Event().wait()
 
 
 def run_stream(monkeypatch, connects, stop_after):
@@ -239,3 +246,42 @@ async def test_wss_connect_uses_certifi_ssl_context(monkeypatch):
             pass
     assert isinstance(seen[0][1], ssl.SSLContext) and seen[0][1].verify_mode == ssl.CERT_REQUIRED
     assert seen[1][1] is None
+
+
+async def test_silent_ws_times_out_and_reconnects(monkeypatch):
+    monkeypatch.setattr("bot.market.feed.RECV_TIMEOUT_S", 0.01)
+    stream, go, _, _, backoffs = run_stream(monkeypatch, [SilentWS(), OSError("x")], stop_after=2)
+    await asyncio.wait_for(go(), 2)
+    assert backoffs == [1.0, 2.0]  # the silent session ended (timeout) -> reconnect attempted
+    assert stream.connected is False
+
+
+async def _poll_once(monkeypatch, stream):
+    real_sleep = asyncio.sleep
+
+    async def fast(d):
+        await real_sleep(0)
+
+    monkeypatch.setattr("bot.market.feed.asyncio.sleep", fast)
+    t = asyncio.create_task(stream._poll_loop())
+    for _ in range(5):
+        await real_sleep(0)
+    t.cancel()
+
+
+async def test_poll_loop_polls_when_connected_ws_is_silent(monkeypatch):
+    import time
+
+    prices = []
+
+    async def on_price(p, ts):
+        prices.append(p)
+
+    stream = FeedStream("ws://x", FakeRest(), on_price, None, poll_seconds=0.25)
+    stream.connected = True
+    stream.ws_tick_at = time.time()  # fresh WS tick -> no REST poll
+    await _poll_once(monkeypatch, stream)
+    assert prices == []
+    stream.ws_tick_at = time.time() - 20  # connected but silent > 15s -> REST poll
+    await _poll_once(monkeypatch, stream)
+    assert 50.0 in prices
