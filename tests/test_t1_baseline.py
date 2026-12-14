@@ -159,3 +159,16 @@ def test_t1_replay_candle_applies_exits_to_open_trade(rig, session_factory):
     assert [e.kind for e in ev] == ["SL"] and broker.active_trade() is None
     with session_factory() as s:
         assert s.get(Trade, t.id).status == "CLOSED"
+
+
+async def test_t1_tick_without_event_does_not_publish(rig):
+    t1, broker, notifier, hub = rig
+    t1.on_4h_close(c4h(), NOW)
+    arm = t1.armed()
+    await t1.on_tick(arm.hi - 1, NOW + 1)  # flat, no breakout
+    assert [t for t, _ in hub.msgs if t == "position"] == []
+    await t1.on_tick(arm.hi + 5, NOW + 2)  # fill -> publish
+    assert hub.last_position()["trade"]["id"] == broker.active_trade().id
+    n = len(hub.msgs)
+    await t1.on_tick(arm.hi + 6, NOW + 3)  # open, nothing happens
+    assert len(hub.msgs) == n

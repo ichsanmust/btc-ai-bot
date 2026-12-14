@@ -20,6 +20,7 @@ const view = {
   state: null,
   price: null,
   rBase: { AI: null, T1: null },  // {r0, p0, dir, qty, risk}: R is linear in price
+  posId: { AI: null, T1: null },  // last seen active trade id per account
 };
 const chart = createCandleChart($("chart"), { step: STEP[view.tf] });
 
@@ -28,6 +29,17 @@ function debounce(fn, ms) {
   return () => {
     clearTimeout(t);
     t = setTimeout(fn, ms);
+  };
+}
+
+// Leading-edge throttle: runs at once, then ignores calls for `ms` (a per-tick caller cannot starve it).
+function throttle(fn, ms) {
+  let last = -Infinity;
+  return () => {
+    const t = Date.now();
+    if (t - last < ms) return;
+    last = t;
+    fn();
   };
 }
 
@@ -211,6 +223,7 @@ function applyState(state) {
   view.state = state;
   if (state.price != null) view.price = state.price;
   const { AI, T1 } = state.positions;
+  view.posId = { AI: AI ? AI.id : null, T1: T1 ? T1.id : null };
   setBase("AI", AI, AI && AI.unrealized_r, state.price);
   setBase("T1", T1, T1 && T1.unrealized_r, state.price);
   renderAI(AI);
@@ -226,7 +239,7 @@ async function loadState() {
     console.warn("state:", e.message);
   }
 }
-const refreshState = debounce(loadState, 2000);
+const refreshState = throttle(loadState, 2000);
 
 // ---- activity and summary -----------------------------------------------------------
 function activityRow(a) {
@@ -290,11 +303,23 @@ async function loadSummary() {
         el("td", {})))));
 }
 
+let summaryDue = false;
 const refreshAfterTrade = debounce(() => {
   loadState();
-  loadSummary();
   loadMarkers();
+  if (summaryDue) {
+    summaryDue = false;
+    loadSummary();
+  }
 }, 500);
+
+function onPosition({ account, trade }) {
+  const prev = view.posId[account];
+  const cur = trade ? trade.id : null;
+  view.posId[account] = cur;
+  if (cur == null || (prev != null && prev !== cur)) summaryDue = true;  // a trade closed (or expired)
+  refreshAfterTrade();
+}
 
 // ---- wiring -------------------------------------------------------------------------
 $("tf").addEventListener("click", (ev) => {
@@ -327,7 +352,7 @@ function onMessage({ type, data }) {
       refreshMarkers();
       break;
     case "position":
-      refreshAfterTrade();
+      onPosition(data);
       break;
     default:
       break;

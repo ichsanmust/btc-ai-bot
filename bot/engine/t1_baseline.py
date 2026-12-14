@@ -75,7 +75,8 @@ class T1Baseline:
             side = "LONG" if price >= self._arm.hi else "SHORT" if price <= self._arm.lo else None
             if side is not None:
                 msgs += self._fill(side, price, now)
-        self._publish_position()
+        if msgs:  # every fill/exit/skip yields a message; quiet ticks publish nothing
+            self._publish_position()
         for text, ts, trade_id, telegram in msgs:
             if telegram:
                 await self.notifier.send(text)
