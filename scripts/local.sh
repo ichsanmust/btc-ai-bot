@@ -14,8 +14,22 @@ DOMAIN="gui/$(id -u)"
 
 env_get() { grep -E "^$1=" "$ROOT/.env" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
 
+# Python >= 3.11: $PYTHON bila diisi, selain itu python3.13/3.12/3.11/python3 pertama yang cukup baru.
+find_python() {
+  local c
+  for c in ${PYTHON:-} python3.13 python3.12 python3.11 python3; do
+    command -v "$c" >/dev/null 2>&1 || continue
+    if "$c" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'; then echo "$c"; return; fi
+  done
+  return 1
+}
+
 cmd_venv() {
-  [ -x "$PY" ] || python3 -m venv "$ROOT/.venv"
+  if [ ! -x "$PY" ]; then
+    local pybin
+    pybin="$(find_python)" || { echo "Butuh Python 3.11+ (python3 bawaan macOS 3.9 terlalu lama). Pasang dari python.org atau 'brew install python@3.12', lalu ulangi (atau PYTHON=/path/python3.12 scripts/local.sh venv)."; exit 1; }
+    "$pybin" -m venv "$ROOT/.venv"
+  fi
   "$PY" -m pip install -q -r "$ROOT/requirements.txt"
   echo "venv siap: $PY"
 }

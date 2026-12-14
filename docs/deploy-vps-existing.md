@@ -28,6 +28,7 @@ Untuk VPS kosong, pakai [`deploy-vps.md`](deploy-vps.md).
 4. **Rahasia:** password DB dibuat acak dan langsung ditulis ke `.env`; jangan dicetak ke terminal atau ke chat. `NANOGPT_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` diisi pemilik sendiri di `.env`. Password login dashboard diketik pemilik sendiri (Tahap 4).
 5. **Paper saja:** tidak ada API key MEXC di mana pun.
 6. Jalankan **Tahap 0** dulu dan laporkan hasilnya ke pemilik. Berhenti dan tanyakan bila ada kondisi "STOP" di Tahap 0.
+7. **Jalankan setiap blok kode sebagai satu perintah** (satu panggilan shell): variabel seperti `DB_PW` dan `PW` tidak terbawa ke blok berikutnya. Jangan memakai perintah yang tidak pernah selesai (`journalctl -f`, `tail -f`) atau interaktif (`crontab -e`, `nano`).
 
 **Tanyakan ke pemilik sebelum eksekusi:**
 
@@ -234,10 +235,12 @@ sudo bash -c "umask 077; printf '[client]\nhost=127.0.0.1\nuser=btc_user\npasswo
 unset PW
 ```
 
-Tambahkan **satu baris baru** di crontab root (`sudo crontab -e`), jangan hapus baris backup scanner:
+Tambahkan **satu baris baru** di crontab root secara non-interaktif; baris backup scanner tetap utuh:
 
-```cron
-30 3 * * * bash -o pipefail -c 'mysqldump --defaults-extra-file=/root/.btc-backup.cnf --single-transaction btc_ai_bot | gzip > /opt/backups/btc-ai-bot/btc_$(date +\%F).sql.gz && find /opt/backups/btc-ai-bot -name "*.sql.gz" -mtime +14 -delete'
+```bash
+LINE='30 3 * * * bash -o pipefail -c '"'"'mysqldump --defaults-extra-file=/root/.btc-backup.cnf --single-transaction btc_ai_bot | gzip > /opt/backups/btc-ai-bot/btc_$(date +\%F).sql.gz && find /opt/backups/btc-ai-bot -name "*.sql.gz" -mtime +14 -delete'"'"''
+( sudo crontab -l 2>/dev/null | grep -v 'btc_ai_bot' ; echo "$LINE" ) | sudo crontab -
+sudo crontab -l
 ```
 
 Jam 03:30 (setengah jam setelah backup scanner jam 03:00), simpan 14 hari.
