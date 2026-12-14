@@ -1,15 +1,15 @@
 # Panduan Deploy VPS: BTC AI Bot (Ubuntu 22.04 / 24.04)
 
-Panduan bertahap dari VPS kosong sampai bot berjalan 24/7 (MySQL, WebSocket, HTTPS, systemd). Bot ini **paper trading saja**: tidak ada order sungguhan dan **tidak ada API key MEXC** di mana pun.
+Panduan bertahap dari **VPS baru (kosong)** sampai bot berjalan 24/7 (MySQL, WebSocket, HTTPS, systemd). Pilihan sudah ditetapkan: reverse proxy **Caddy**, tanpa domain, HTTPS gratis lewat **`<IP_VPS>.sslip.io`** (mis. IP `203.0.113.10` → `https://203.0.113.10.sslip.io`). Bot ini **paper trading saja**: tidak ada order sungguhan dan **tidak ada API key MEXC** di mana pun.
 
 ---
 
 ## Instruksi untuk AI Agent (tanyakan dulu sebelum eksekusi)
 
-Jangan menjalankan instalasi, membuat user database, atau mengarang password/domain sebelum menanyakan hal berikut kepada pemilik dan mendapat konfirmasi:
+Jangan menjalankan instalasi, membuat user database, atau mengarang password/IP sebelum menanyakan hal berikut kepada pemilik dan mendapat konfirmasi:
 
-1. URL repository Git dan branch (atau apakah kode sudah ada di VPS), direktori instalasi (default `/opt/btc-ai-bot`), user Linux (default `btcbot`).
-2. Domain dan reverse proxy: **Caddy** (disarankan) atau **Nginx + Certbot**; atau belum punya domain (pakai `<IP>.sslip.io`).
+1. IP publik VPS (dipakai untuk alamat `<IP_VPS>.sslip.io`). Repository: `https://github.com/ichsanmust/btc-ai-bot` branch `main`; bila repo private, cara clone (deploy key SSH atau token, disiapkan pemilik). Direktori instalasi (default `/opt/btc-ai-bot`), user Linux (default `btcbot`).
+2. Reverse proxy **sudah ditetapkan: Caddy + sslip.io** (tanpa domain). Jangan memasang Nginx atau Certbot.
 3. MySQL: sudah terpasang atau baru; nama database (default `btc_ai_bot`), user (default `btc_user`), password (pemilik yang menentukan; hindari karakter `@ # / ? %` agar `DATABASE_URL` aman).
 4. Username dan password login dashboard (password kuat, ditentukan pemilik).
 5. Apakah firewall `ufw` boleh diaktifkan (izinkan SSH dulu agar tidak terkunci) dan apakah backup MySQL harian dipasang.
@@ -21,7 +21,7 @@ Jangan menjalankan instalasi, membuat user database, atau mengarang password/dom
 ## Aturan Arsitektur (wajib)
 
 1. **Satu worker.** Bot menjalankan loop in-memory (`BotRunner`); `python -m bot` sudah memakai `workers=1`. Jangan menjalankan lebih dari satu proses.
-2. **Bind lokal saja.** App listen di `127.0.0.1:8000` di belakang reverse proxy. Jangan buka port 8000 atau 3306 ke publik. Uvicorn memakai `proxy_headers` dengan `forwarded_allow_ips=127.0.0.1`.
+2. **Bind lokal saja.** App listen di `127.0.0.1:8000` di belakang Caddy. Jangan buka port 8000 atau 3306 ke publik. Uvicorn memakai `proxy_headers` dengan `forwarded_allow_ips=127.0.0.1`.
 3. **Rahasia hanya di `.env`** (chmod 600): `DATABASE_URL`, `NANOGPT_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`. Tidak ditulis ke DB, log, atau respons API. **Jangan pernah** menaruh API key MEXC.
 4. **`COOKIE_SECURE=true`** di VPS yang diakses lewat HTTPS. Cookie login baru bertanda `Secure` bila nilai ini `true`; bila `false` di balik HTTPS, cookie kurang terlindungi.
 5. **Region VPS:** Singapura / Tokyo / Hong Kong (dekat MEXC). Di sana `contract.mexc.com` bawaan seharusnya langsung bekerja, tidak perlu mirror `.fm`.
@@ -76,7 +76,8 @@ Skema dibuat oleh migrasi Alembic (Tahap 3); tidak ada file SQL untuk diimpor.
 
 ```bash
 sudo mkdir -p /opt/btc-ai-bot && sudo chown btcbot:btcbot /opt/btc-ai-bot
-sudo -u btcbot git clone <URL_REPO_ANDA> /opt/btc-ai-bot
+sudo -u btcbot git clone https://github.com/ichsanmust/btc-ai-bot.git /opt/btc-ai-bot
+# Repo private? clone dengan deploy key SSH (git@github.com:ichsanmust/btc-ai-bot.git) atau token GitHub milik pemilik.
 cd /opt/btc-ai-bot
 sudo -u btcbot python3 -m venv .venv
 sudo -u btcbot .venv/bin/pip install --upgrade pip
@@ -143,74 +144,41 @@ Respons berisi `status` (`ok` bila DB, feed, dan loop sehat), `db`, `feed_connec
 
 ---
 
-## Tahap 5: Reverse Proxy HTTPS + WebSocket (pilih satu)
+## Tahap 5: Caddy + HTTPS Gratis via sslip.io
 
-Arahkan DNS A-record domain ke IP publik VPS terlebih dahulu.
-
-### Opsi A: Caddy (disarankan)
+Tanpa domain: `<IP_VPS>.sslip.io` otomatis mengarah ke IP VPS tanpa setting DNS, dan Caddy mengambil sertifikat Let's Encrypt sendiri. Port 80 dan 443 harus terbuka (sudah di Tahap 1) agar sertifikat bisa diterbitkan.
 
 ```bash
 sudo apt install -y debian-keyring debian-archive-keyring apt-transport-https
 curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
 curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
 sudo apt update && sudo apt install -y caddy
-sudo cp /opt/btc-ai-bot/deploy/Caddyfile.example /etc/caddy/Caddyfile
-# edit domain di /etc/caddy/Caddyfile, lalu:
+```
+
+Pasang Caddyfile dengan IP publik VPS (ganti `203.0.113.10`):
+
+```bash
+IP_VPS=203.0.113.10
+sed "s/203.0.113.10/$IP_VPS/" /opt/btc-ai-bot/deploy/Caddyfile.example | sudo tee /etc/caddy/Caddyfile
+sudo caddy validate --config /etc/caddy/Caddyfile
 sudo systemctl enable --now caddy
 sudo systemctl reload caddy
 ```
 
-Caddy meneruskan header `Host` dan WebSocket secara otomatis.
+Hasilnya `/etc/caddy/Caddyfile`:
 
-### Opsi B: Nginx + Certbot
-
-```bash
-sudo apt install -y nginx certbot python3-certbot-nginx
-```
-
-`/etc/nginx/sites-available/btc-ai-bot` (blok 443/HTTPS ditambahkan otomatis oleh `certbot --nginx` di langkah akhir):
-
-```nginx
-server {
-    listen 80;
-    server_name btc.domainanda.com;
-
-    location /ws {
-        proxy_pass http://127.0.0.1:8000;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 3600s;
-        proxy_send_timeout 3600s;
-    }
-
-    location / {
-        proxy_pass http://127.0.0.1:8000;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 180s;
-    }
+```caddy
+203.0.113.10.sslip.io {
+    encode gzip
+    reverse_proxy 127.0.0.1:8000
 }
 ```
 
-> **Penting:** `proxy_set_header Host $host;` wajib ada. Tanpa header `Host`, pengecekan `Origin` menolak setiap POST (login, simpan Setting) dengan 403. Header `Upgrade` dan `Connection` wajib untuk `/ws`.
+Caddy meneruskan header `Host` dan WebSocket (`/ws`) secara otomatis, jadi tidak ada konfigurasi tambahan. Dashboard: `https://<IP_VPS>.sslip.io`. Sertifikat pertama bisa butuh beberapa puluh detik; pantau dengan `sudo journalctl -u caddy -f`.
 
-```bash
-sudo ln -sf /etc/nginx/sites-available/btc-ai-bot /etc/nginx/sites-enabled/btc-ai-bot
-sudo nginx -t && sudo systemctl reload nginx
-sudo certbot --nginx -d btc.domainanda.com
-```
+> Jangan akses lewat `http://<IP_VPS>` langsung: password login lewat tanpa enkripsi, dan dengan `COOKIE_SECURE=true` cookie login tidak terkirim lewat HTTP.
 
-### Opsi C: Belum punya domain
-
-Pakai `<IP_VPS>.sslip.io` dengan Caddy (HTTPS gratis, tanpa setting DNS): lihat contoh kedua di `deploy/Caddyfile.example`. Akses HTTP langsung lewat IP tidak disarankan karena password login lewat jaringan tanpa enkripsi dan `COOKIE_SECURE=true` akan membuat cookie tidak terkirim.
+> Bila kelak punya domain: arahkan A-record ke IP VPS, ganti baris `<IP_VPS>.sslip.io` di Caddyfile dengan nama domain, lalu `sudo systemctl reload caddy`.
 
 ---
 
@@ -222,7 +190,7 @@ curl -s http://127.0.0.1:8000/api/health
 curl -sI https://contract.mexc.com/api/v1/contract/ping | head -n 5
 ```
 
-Lalu buka `https://<domain>`, login, dan pastikan chart Dashboard bergerak. Pada awal berjalan, tanpa `NANOGPT_API_KEY` bot tetap menjalankan feed, chart, dan T1 Baseline.
+Lalu buka `https://<IP_VPS>.sslip.io`, login, dan pastikan chart Dashboard bergerak. Pada awal berjalan, tanpa `NANOGPT_API_KEY` bot tetap menjalankan feed, chart, dan T1 Baseline.
 
 ---
 
@@ -271,8 +239,9 @@ Backup jam 03:00, simpan 14 hari. `pipefail` membuat dump yang gagal menghentika
 
 | Gejala | Penyebab umum | Solusi |
 | :--- | :--- | :--- |
-| Login / simpan Setting dibalas 403 | Nginx tidak meneruskan header `Host` | Tambahkan `proxy_set_header Host $host;`, reload Nginx. |
-| Chart tidak bergerak, `/ws` gagal | Header `Upgrade` / `Connection` belum ada di Nginx | Pakai blok `location /ws` seperti di atas. |
+| Browser: sertifikat tidak valid / situs tidak bisa dibuka | Caddy belum dapat sertifikat (port 80/443 tertutup, IP salah di Caddyfile) | `sudo ufw status` (80 dan 443 harus ALLOW); cek IP di `/etc/caddy/Caddyfile`; `sudo journalctl -u caddy -n 50`. |
+| `502 Bad Gateway` | Bot tidak jalan di `127.0.0.1:8000` | `sudo systemctl status btc-ai-bot`; `curl -s http://127.0.0.1:8000/api/health`. |
+| Login / simpan Setting dibalas 403 | Membuka lewat alamat lain (mis. IP langsung) sehingga `Origin` tidak cocok | Selalu buka lewat `https://<IP_VPS>.sslip.io`. |
 | Login berhasil tapi langsung keluar lagi | `COOKIE_SECURE=true` tetapi akses lewat HTTP | Akses lewat HTTPS, atau (hanya lokal) set `false`. |
 | Feed tidak tersambung / TLS handshake gagal | ISP/region memblokir `contract.mexc.com` | Di VPS Singapura/Tokyo/HK biasanya aman. Bila perlu, pakai mirror `MEXC_BASE_URL=https://contract.mexc.fm` dan `MEXC_WS_URL=wss://contract.mexc.fm/edge`. |
 | `status: degraded` terus | Feed putus atau loop mati | Lihat `journalctl -u btc-ai-bot -f`; cek koneksi keluar ke MEXC. |
