@@ -7,6 +7,9 @@ from dataclasses import dataclass
 from bot.position_sizer import SizedOrder, size_order
 from bot.settings_store import BotSettings
 
+# Slack under min_rr so float error and TP rounding at the limit don't reject a valid setup.
+RR_TOLERANCE = 0.01
+
 
 @dataclass
 class EntryProposal:
@@ -58,7 +61,7 @@ def check_entry(
         return _reject("sl_too_close")
     if sl_dist > 3 * atr1h:
         return _reject("sl_too_far")
-    if abs(p.take_profit - entry) / sl_dist < s.min_rr:
+    if abs(p.take_profit - entry) / sl_dist < s.min_rr - RR_TOLERANCE:
         return _reject("rr_too_low")
     order = size_order(
         p.side, order_type, entry, p.stop_loss, p.take_profit,

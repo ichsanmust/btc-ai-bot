@@ -46,6 +46,17 @@ def test_rr_too_low():
     assert check_entry(EntryProposal("LONG", 100_000, 99_500, 100_600), 100_000, 500, 1000, S, 0.004, 0.2).reason == "rr_too_low"
 
 
+@pytest.mark.parametrize("entry,sl,tp", [(46795.1, 47184.26, 46211.36), (46719.0, 47110.0, 46133.0)])
+def test_rr_at_limit_passes_despite_rounding(entry, sl, tp):
+    # real SHORT signals rejected on 15 Dec: R:R 1.4999999 and 1.4987 against min 1.5
+    assert check_entry(EntryProposal("SHORT", entry, sl, tp), entry, 300, 1000, S, 0.004, 0.2).ok
+
+
+def test_rr_clearly_below_limit_still_rejected():
+    r = check_entry(EntryProposal("SHORT", 46719.0, 47110.0, 46150.0), 46719.0, 300, 1000, S, 0.004, 0.2)
+    assert r.reason == "rr_too_low"
+
+
 def test_leverage_impossible_reason():
     s = BotSettings(max_leverage=1)
     r = check_entry(EntryProposal("LONG", 100_000, 99_500, 101_400), 100_000, 500, 1000, s, 0.004, 0.2)

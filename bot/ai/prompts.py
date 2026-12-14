@@ -11,6 +11,8 @@ _RULES = (
     "Aturan kode yang tidak bisa dilewati (jawaban yang melanggar akan dibuang): "
     "Risk Guard mewajibkan SL dan TP di sisi yang benar, jarak SL antara 0.5x dan 3x ATR14 1h, "
     "dan R:R ke TP minimal sesuai batas min R:R. "
+    "Jangan pasang TP pas di batas: targetkan R:R minimal min_rr + 0.1, karena order market "
+    "memakai harga live yang bisa bergeser dari entry yang kamu tulis. "
     "Entry dalam 0.1x ATR dari harga sekarang dieksekusi market di harga sekarang; selain itu order limit. "
     "Angka live ada di `risk_rules` pada Status bot: min_rr, atr14_1h, sl_dist_min/sl_dist_max "
     "(jarak SL dalam USDT), market_band, tighten_min_dist. "
