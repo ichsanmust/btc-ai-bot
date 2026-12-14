@@ -1,39 +1,57 @@
 import json
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 
+_THINK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+
+
+def _balanced_end(text: str, start: int) -> int | None:
+    """Index of the '}' closing the '{' at `start`, or None."""
+    depth, in_str, esc = 0, False, False
+    for i in range(start, len(text)):
+        ch = text[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+    return None
+
+
 def parse_json_object(text: str) -> dict:
-    """First balanced {...} object in text (tolerates prose and ``` fences)."""
+    """Last top-level {...} object in text (tolerates prose, ``` fences and <think> blocks)."""
+    text = _THINK.sub("", text)
+    found = None
     start = text.find("{")
     while start != -1:
-        depth, in_str, esc = 0, False, False
-        for i in range(start, len(text)):
-            ch = text[i]
-            if in_str:
-                if esc:
-                    esc = False
-                elif ch == "\\":
-                    esc = True
-                elif ch == '"':
-                    in_str = False
-            elif ch == '"':
-                in_str = True
-            elif ch == "{":
-                depth += 1
-            elif ch == "}":
-                depth -= 1
-                if depth == 0:
-                    try:
-                        obj = json.loads(text[start:i + 1])
-                    except ValueError:
-                        break
-                    if isinstance(obj, dict):
-                        return obj
-                    break
-        start = text.find("{", start + 1)
-    raise ValueError("no JSON object found")
+        end = _balanced_end(text, start)
+        obj = None
+        if end is not None:
+            try:
+                obj = json.loads(text[start:end + 1])
+            except ValueError:
+                pass
+        if isinstance(obj, dict):
+            found = obj
+            start = text.find("{", end + 1)  # skip its nested objects
+        else:
+            start = text.find("{", start + 1)
+    if found is None:
+        raise ValueError("no JSON object found")
+    return found
 
 
 def _num(v):

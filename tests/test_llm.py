@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -50,3 +52,21 @@ def test_parse_json_with_prose_and_fence():
 def test_parse_json_raises_without_object():
     with pytest.raises(ValueError):
         parse_json_object("tidak ada json")
+
+
+def test_parse_json_ignores_think_block_and_prefers_last_object():
+    text = ('<THINK>maybe {"action": "LONG", "entry": 1, "stop_loss": 0.5, "take_profit": 2}?\n'
+            'no.</think>\nFinal: {"action": "NO_TRADE", "reason": "x"}')
+    assert parse_json_object(text) == {"action": "NO_TRADE", "reason": "x"}
+
+
+def test_parse_json_prefers_last_top_level_object_not_nested():
+    rev = {"action": "SHORT", "entry": 1, "stop_loss": 2, "take_profit": 0.5, "reason": "r"}
+    final = {"action": "CLOSE_NOW", "reverse": rev, "reason": "x"}
+    text = 'draft {"action": "HOLD", "reason": "d"} then ' + json.dumps(final) + " done"
+    assert parse_json_object(text) == final
+
+
+def test_parse_json_think_block_only_has_no_json():
+    with pytest.raises(ValueError):
+        parse_json_object('<think>{"action": "LONG"}</think> tidak ada')
