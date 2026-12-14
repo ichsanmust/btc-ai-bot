@@ -75,6 +75,9 @@ button, input, select { font: inherit; color: inherit; font-variant-numeric: tab
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; }
 .kv .k { color: var(--muted); }
 .kv .v { text-align: right; }
+.status-kv { grid-template-columns: max-content 1fr; }
+.status-kv .v { text-align: left; }
+.status-watch { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); display: grid; gap: 4px; }
 .reason { margin-top: 10px; padding-left: 8px; border-left: 2px solid var(--border); color: var(--muted); font-size: 12px; }
 .who { color: var(--text); font-weight: 500; }
 .bar { height: 3px; margin-top: 8px; background: var(--border); border-radius: 2px; overflow: hidden; }

@@ -24,6 +24,7 @@ from bot.performance import performance_summary
 from bot.settings_store import (PeriodBlocked, current_period, get_state, load_settings, save_settings,
                                 start_new_period)
 from bot.timeutil import wib_day_start
+from bot.web.status import build_status
 
 log = logging.getLogger(__name__)
 
@@ -196,6 +197,13 @@ async def get_state_(request: Request):
                 "reset_ts": wib_day_start(now) + 86400,
             },
         }
+
+
+@router.get("/status", dependencies=authed)
+async def get_status(request: Request):
+    st = request.app.state
+    with st.session_factory() as s:
+        return build_status(s, st.runner, _now())
 
 
 @router.get("/candles", dependencies=authed)

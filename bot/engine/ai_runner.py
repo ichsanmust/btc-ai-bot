@@ -74,6 +74,7 @@ class AIRunner:
         self._last_tick: tuple[int, float] | None = None  # (ts, price)
         self._last_emergency: tuple[int, int] | None = None  # (trade_id, ts)
         self._busy = asyncio.Lock()  # one agent decision at a time
+        self.current: dict | None = None  # LLM call in flight, for the dashboard's Status card
         self._tasks: set[asyncio.Task] = set()
         with session_factory() as s:
             self._pending = get_state(s, "pending_reentry")
@@ -174,9 +175,10 @@ class AIRunner:
             await self._brake_notice(reason, new, now)
             return
         mode = "REENTRY" if category == "REENTRY" else "ENTRY"
-        d, did = await self.entry_agent.decide(
+        model = self._model(settings)
+        d, did = await self._ask("Entry Agent", trigger, model, now, None, self.entry_agent.decide(
             context=await self.market.context(now), status=self._status(now), mode=mode, trigger=trigger,
-            model=self._model(settings), sl_event=sl_event)
+            model=model, sl_event=sl_event))
         await self._check_failures(self.entry_agent, "Entry Agent")
         if d is None:
             self._activity("Entry Agent", "AI gagal menjawab", now, "warn")
@@ -252,10 +254,11 @@ class AIRunner:
             return
         with self.session_factory() as s:
             settings = load_settings(s)
-        d, did = await self.position_manager.decide(
+        model = self._model(settings)
+        d, did = await self._ask("Position Manager", trigger, model, now, t.id, self.position_manager.decide(
             context=await self.market.context(now), status=self._status(now),
-            position=self._position(t, price, now), trigger=trigger, model=self._model(settings),
-            trade_id=t.id)
+            position=self._position(t, price, now), trigger=trigger, model=model,
+            trade_id=t.id))
         await self._check_failures(self.position_manager, "Position Manager")
         if d.action == "HOLD":
             self._activity("Position Manager", fmt_manage(t, d, trigger), now, trade_id=t.id)
@@ -361,6 +364,20 @@ class AIRunner:
         self._pending = value
         with self.session_factory() as s:
             set_state(s, "pending_reentry", value)
+
+    @property
+    def pending_reentry(self) -> dict | None:
+        return self._pending
+
+    async def _ask(self, agent: str, trigger: str, model: str, now: int, trade_id: int | None, call):
+        """Await one agent decision while exposing it as `current` (published as a `process` event)."""
+        self.current = {"agent": agent, "trigger": trigger, "model": model, "started_ts": now, "trade_id": trade_id}
+        self.hub.publish("process", {"ai": self.current})
+        try:
+            return await call
+        finally:
+            self.current = None
+            self.hub.publish("process", {"ai": None})
 
     # ---- context ---------------------------------------------------------
     def _model(self, settings: BotSettings) -> str:

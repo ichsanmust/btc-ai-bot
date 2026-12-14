@@ -379,7 +379,8 @@ def test_ui_pages_and_assets_served(rig):
     assert r.status_code == 200 and 'id="login-form"' in r.text
     r = c.get("/static/vendor/lightweight-charts.standalone.production.js")
     assert r.status_code == 200 and "LightweightCharts" in r.text
-    for name in ("app.css", "shell.js", "chart.js", "dashboard.js", "audit.js", "performance.js", "settings.js"):
+    for name in ("app.css", "shell.js", "chart.js", "dashboard.js", "status-card.js", "audit.js", "performance.js",
+                 "settings.js"):
         assert c.get(f"/static/{name}").status_code == 200, name
     pages = {"/audit": ("/static/audit.js", 'id="trades"'),
              "/performance": ("/static/performance.js", 'id="curve"'),
@@ -446,3 +447,14 @@ def test_connection_tests_are_rate_limited(rig, monkeypatch):
     login(rig.client)
     assert rig.client.post("/api/test/telegram", headers=ORIGIN).status_code == 200
     assert rig.client.post("/api/test/telegram", headers=ORIGIN).status_code == 429
+
+
+def test_status_endpoint_needs_login_and_has_no_secrets(rig):
+    assert rig.client.get("/api/status").status_code == 401
+    login(rig.client)
+    r = rig.client.get("/api/status")
+    assert r.status_code == 200
+    body = r.json()
+    assert {"feed", "ai_busy", "next_ai", "watch", "t1", "last", "llm_today"} <= set(body)
+    assert body["next_ai"]["agent"] == "Entry Agent"
+    assert not any(v in r.text for v in SECRETS.values())

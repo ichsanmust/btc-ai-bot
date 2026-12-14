@@ -1,5 +1,6 @@
 // Dashboard (spec 6.10): live chart, AI / T1 / Daily Brake cards, recent activity, period summary.
 import { createCandleChart } from "/static/chart.js";
+import { onStatusMessage, startStatusCard } from "/static/status-card.js";
 import { api, connectWs, el, fmtDuration, fmtNum, fmtPrice, fmtR, fmtWib, initShell } from "/static/shell.js";
 
 const STEP = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400 };
@@ -332,6 +333,7 @@ $("tf").addEventListener("click", (ev) => {
 
 let opened = false;
 function onMessage({ type, data }) {
+  onStatusMessage(type, data);
   switch (type) {
     case "open":  // after a reconnect, refill whatever was missed
       if (opened) {
@@ -363,6 +365,7 @@ async function main() {
   const state = await initShell();
   applyState(state);
   await Promise.all([loadChart(), loadActivity(), loadSummary()]);
+  startStatusCard();
   connectWs(onMessage);
   setInterval(loadState, STATE_POLL_MS);
 }
