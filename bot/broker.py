@@ -1,0 +1,270 @@
+"""Paper Broker: simulated exchange for the AI and T1 accounts."""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+
+from sqlalchemy.orm import Session
+
+from bot.market.types import Candle
+from bot.models import Account, Trade, TradeEvent
+from bot.position_sizer import SizedOrder
+from bot.settings_store import current_period
+
+LIMIT_TTL = 4 * 3600
+ACTIVE = ("PENDING", "OPEN")
+
+
+@dataclass
+class FeeConfig:
+    taker_pct: float
+    maker_pct: float
+    slippage_pct: float
+
+
+@dataclass
+class BrokerEvent:
+    kind: str  # FILLED, EXPIRED, SL, TP, TRAIL, LIQUIDATION, TIME, AI_CLOSE, PARTIAL, SL_MOVED, TP_RELEASED
+    trade_id: int
+    price: float
+    ts: int
+    actor: str = "Paper Broker"
+
+
+def _dir(trade: Trade) -> int:
+    return 1 if trade.side == "LONG" else -1
+
+
+class PaperBroker:
+    def __init__(self, account: str, session_factory, fees: FeeConfig):
+        self.account = account
+        self.session_factory = session_factory
+        self.fees = fees
+
+    # ---- helpers -------------------------------------------------------
+    def _slip(self, trade: Trade, price: float) -> float:
+        """Price after adverse slippage for closing this trade."""
+        return price * (1 - _dir(trade) * self.fees.slippage_pct / 100)
+
+    def _fee(self, rate_pct: float, qty: float, price: float) -> float:
+        return qty * price * rate_pct / 100
+
+    def _log(self, s: Session, trade: Trade, kind: str, ts: int, price: float, actor: str = "Paper Broker",
+             decision_id: int | None = None, **detail) -> BrokerEvent:
+        s.add(TradeEvent(trade_id=trade.id, ts=ts, kind=kind, actor=actor, price=price,
+                         detail=json.dumps(detail), decision_id=decision_id))
+        return BrokerEvent(kind, trade.id, price, ts, actor)
+
+    def _active(self, s: Session) -> Trade | None:
+        return (s.query(Trade).filter(Trade.account == self.account, Trade.status.in_(ACTIVE))
+                .order_by(Trade.id.desc()).first())
+
+    def _get_open(self, s: Session, trade_id: int) -> Trade:
+        t = s.get(Trade, trade_id)
+        if t is None or t.status != "OPEN":
+            raise ValueError(f"trade {trade_id} tidak OPEN")
+        return t
+
+    def _fill(self, s: Session, t: Trade, price: float, fee_pct: float, ts: int) -> BrokerEvent:
+        t.status = "OPEN"
+        t.fill_price = price
+        t.filled_ts = ts
+        t.deadline_ts = ts + t.max_hold_hours * 3600
+        t.fees_usdt += self._fee(fee_pct, t.qty, price)
+        return self._log(s, t, "FILLED", ts, price)
+
+    def _reduce(self, s: Session, t: Trade, qty: float, price: float, fee_pct: float) -> None:
+        """Book gross PnL (in realized_pnl_usdt until CLOSED) and fee for qty closed at price."""
+        t.realized_pnl_usdt += _dir(t) * (price - t.fill_price) * qty
+        t.fees_usdt += self._fee(fee_pct, qty, price)
+        t.qty_open -= qty
+
+    def _close(self, s: Session, t: Trade, price: float, fee_pct: float, kind: str, ts: int,
+               actor: str = "Paper Broker", decision_id: int | None = None) -> BrokerEvent:
+        self._reduce(s, t, t.qty_open, price, fee_pct)
+        t.qty_open = 0.0
+        t.realized_pnl_usdt = t.realized_pnl_usdt - t.fees_usdt - t.funding_usdt  # gross -> total net
+        t.r_multiple = t.realized_pnl_usdt / t.risk_usdt
+        t.status = "CLOSED"
+        t.closed_ts = ts
+        t.exit_price = price
+        t.exit_reason = kind
+        s.get(Account, t.account).balance += t.realized_pnl_usdt
+        return self._log(s, t, kind, ts, price, actor, decision_id, pnl=t.realized_pnl_usdt, r=t.r_multiple)
+
+    def _sl_kind(self, t: Trade) -> str:
+        return "TRAIL" if t.trail_active else "SL"
+
+    def _check_open(self, s: Session, t: Trade, ts: int, hit_sl, hit_tp, sl_exit, time_exit,
+                    liq_hit) -> list[BrokerEvent]:
+        """Shared exit order: liquidation, SL, TP, TIME (pessimistic: SL before TP)."""
+        if liq_hit:
+            return [self._close(s, t, t.liq_price, self.fees.taker_pct, "LIQUIDATION", ts)]
+        if hit_sl:
+            return [self._close(s, t, sl_exit, self.fees.taker_pct, self._sl_kind(t), ts)]
+        if hit_tp:
+            return [self._close(s, t, t.tp, self.fees.maker_pct, "TP", ts)]
+        if time_exit is not None:
+            return [self._close(s, t, time_exit, self.fees.taker_pct, "TIME", ts)]
+        return []
+
+    # ---- public API ----------------------------------------------------
+    def open(self, order: SizedOrder, category: str, max_hold_hours: int, now: int, ai_reason: str = "",
+             decision_id: int | None = None, price: float | None = None) -> Trade:
+        with self.session_factory() as s:
+            if self._active(s) is not None:
+                raise RuntimeError(f"akun {self.account} sudah punya trade aktif")
+            t = Trade(
+                period_id=current_period(s).id, account=self.account, category=category, side=order.side,
+                order_type=order.order_type, status="PENDING", entry_price=order.entry,
+                sl_initial=order.stop_loss, sl_current=order.stop_loss, tp_initial=order.take_profit,
+                tp=order.take_profit, trail_active=False, qty=order.qty, qty_open=order.qty,
+                leverage=order.leverage, liq_price=order.liq_price, risk_usdt=order.risk_usdt,
+                max_hold_hours=max_hold_hours, created_ts=now, fees_usdt=0.0, funding_usdt=0.0,
+                realized_pnl_usdt=0.0, partial_done=False, ai_reason=ai_reason, entry_decision_id=decision_id,
+            )
+            s.add(t)
+            s.flush()
+            if order.order_type == "MARKET":
+                ref = order.entry if price is None else price
+                fill = ref * (1 + _dir(t) * self.fees.slippage_pct / 100)
+                self._fill(s, t, fill, self.fees.taker_pct, now)
+            else:
+                t.expires_ts = now + LIMIT_TTL
+            s.commit()
+            return t
+
+    def active_trade(self) -> Trade | None:
+        with self.session_factory() as s:
+            return self._active(s)
+
+    def on_tick(self, price: float, now: int) -> list[BrokerEvent]:
+        with self.session_factory() as s:
+            t = self._active(s)
+            if t is None:
+                return []
+            events: list[BrokerEvent] = []
+            if t.status == "PENDING":
+                if now >= t.expires_ts:
+                    t.status = "EXPIRED"
+                    t.closed_ts = now
+                    events.append(self._log(s, t, "EXPIRED", now, t.entry_price))
+                    s.commit()
+                    return events
+                d = _dir(t)
+                if d * (price - t.entry_price) <= 0:
+                    events.append(self._fill(s, t, t.entry_price, self.fees.maker_pct, now))
+                else:
+                    return []
+            d = _dir(t)
+            if t.trail_active:
+                t.trail_best = price if t.trail_best is None else (
+                    max(t.trail_best, price) if d == 1 else min(t.trail_best, price))
+            events += self._check_open(
+                s, t, now,
+                hit_sl=d * (price - t.sl_current) <= 0,
+                hit_tp=t.tp is not None and d * (price - t.tp) >= 0,
+                sl_exit=self._slip(t, price),
+                time_exit=self._slip(t, price) if now >= t.deadline_ts else None,
+                liq_hit=d * (price - t.liq_price) <= 0,
+            )
+            s.commit()
+            return events
+
+    def close(self, trade_id: int, price: float, now: int, reason: str = "AI_CLOSE",
+              decision_id: int | None = None) -> BrokerEvent:
+        with self.session_factory() as s:
+            t = self._get_open(s, trade_id)
+            ev = self._close(s, t, self._slip(t, price), self.fees.taker_pct, reason, now,
+                             decision_id=decision_id)
+            s.commit()
+            return ev
+
+    def partial_close(self, trade_id: int, price: float, now: int, fraction: float = 0.5,
+                      decision_id: int | None = None) -> BrokerEvent:
+        with self.session_factory() as s:
+            t = self._get_open(s, trade_id)
+            if t.partial_done:
+                raise ValueError("partial close sudah dilakukan")
+            exit_price = self._slip(t, price)
+            qty = t.qty_open * fraction
+            self._reduce(s, t, qty, exit_price, self.fees.taker_pct)
+            t.partial_done = True
+            ev = self._log(s, t, "PARTIAL", now, exit_price, decision_id=decision_id, qty=qty)
+            s.commit()
+            return ev
+
+    def set_sl(self, trade_id: int, new_sl: float, now: int, actor: str,
+               decision_id: int | None = None) -> BrokerEvent:
+        with self.session_factory() as s:
+            t = self._get_open(s, trade_id)
+            old = t.sl_current
+            t.sl_current = new_sl
+            ev = self._log(s, t, "SL_MOVED", now, new_sl, actor, decision_id, old=old, new=new_sl)
+            s.commit()
+            return ev
+
+    def release_tp(self, trade_id: int, new_sl: float, price: float, now: int,
+                   decision_id: int | None = None) -> BrokerEvent:
+        with self.session_factory() as s:
+            t = self._get_open(s, trade_id)
+            old_tp, old_sl = t.tp, t.sl_current
+            t.tp = None
+            t.trail_active = True
+            t.trail_best = price
+            t.sl_current = new_sl
+            ev = self._log(s, t, "TP_RELEASED", now, price, "Position Manager", decision_id,
+                           old_tp=old_tp, old_sl=old_sl, new_sl=new_sl)
+            s.commit()
+            return ev
+
+    def apply_funding(self, rate: float, price: float, now: int) -> None:
+        with self.session_factory() as s:
+            t = self._active(s)
+            if t is None or t.status != "OPEN":
+                return
+            t.funding_usdt += _dir(t) * rate * t.qty_open * price
+            s.commit()
+
+    def replay_candle(self, c: Candle) -> list[BrokerEvent]:
+        """Recovery from a 1m candle, pessimistic: liquidation/SL before TP; SL wins a same-candle tie."""
+        end = c.time + 60
+        with self.session_factory() as s:
+            t = self._active(s)
+            if t is None:
+                return []
+            events: list[BrokerEvent] = []
+            if t.status == "PENDING":
+                touched = c.low <= t.entry_price if t.side == "LONG" else c.high >= t.entry_price
+                if touched and c.time < t.expires_ts:
+                    events.append(self._fill(s, t, t.entry_price, self.fees.maker_pct, c.time))
+                elif end >= t.expires_ts:
+                    t.status = "EXPIRED"
+                    t.closed_ts = end
+                    events.append(self._log(s, t, "EXPIRED", end, t.entry_price))
+                    s.commit()
+                    return events
+                else:
+                    return []
+            d = _dir(t)
+            worst, best = (c.low, c.high) if d == 1 else (c.high, c.low)
+            if t.trail_active:
+                t.trail_best = best if t.trail_best is None else (
+                    max(t.trail_best, best) if d == 1 else min(t.trail_best, best))
+            events += self._check_open(
+                s, t, end,
+                hit_sl=d * (worst - t.sl_current) <= 0,
+                hit_tp=t.tp is not None and d * (best - t.tp) >= 0,
+                sl_exit=self._slip(t, t.sl_current),
+                time_exit=self._slip(t, c.close) if end >= t.deadline_ts else None,
+                liq_hit=d * (worst - t.liq_price) <= 0,
+            )
+            s.commit()
+            return events
+
+    def unrealized_r(self, trade: Trade, price: float) -> float:
+        """Net R now: banked gross + open gross - fees paid so far - funding, over initial risk."""
+        if trade.status != "OPEN":
+            return 0.0
+        gross = trade.realized_pnl_usdt + _dir(trade) * (price - trade.fill_price) * trade.qty_open
+        return (gross - trade.fees_usdt - trade.funding_usdt) / trade.risk_usdt
