@@ -166,7 +166,7 @@ Akun paper terpisah yang menjalankan **aturan sinyal** T1 seperti divalidasi di 
 - Order stop di kanal Donchian 55 candle 4h (high untuk LONG, low untuk SHORT), SL 2×ATR14(4h), TP 5R, maks 168 jam, risk 1%.
 - Tanpa rem harian dan tanpa batas 24 jam (supaya aturannya sama dengan yang divalidasi).
 - **T1 dieksekusi lewat paper broker yang sama dengan akun AI** (fill dari tick, fee/slippage/funding/leverage/likuidasi sama), supaya perbandingan AI vs T1 adil. Konsekuensinya, hasil per trade bisa sedikit berbeda dari backtest lama (yang punya aturan fill 5m sendiri dan slippage 0.03%).
-- Logika sinyal diport dari project lama: `app/core/btc_breakout.py` (`run_breakout`, `LOCKED_PARAMS`). Uji paritas di **tingkat sinyal**: pada candle historis yang sama (cache `data/btc_klines` project lama), level stop entry, SL, dan TP harus sama dengan `run_breakout`. Paritas hasil per trade tidak diuji.
+- Logika sinyal diport dari project lama: `app/core/btc_breakout.py` (`run_breakout`, `LOCKED_PARAMS`). Uji paritas di **tingkat sinyal**: pada candle historis yang sama (potongan kecil dari cache `data/btc_klines` project lama, **disalin sekali** ke folder data uji project baru supaya project baru tidak bergantung pada folder lama), level stop entry, SL, dan TP harus sama dengan `run_breakout`. Paritas hasil per trade tidak diuji.
 - Akun T1 mulai dari nol saat bot baru pertama kali jalan (forward test T1 di project lama baru dimulai 2026-12-14, jadi tidak ada data berarti untuk dibawa).
 - Ekspektasi backtest sebagai pembanding di dashboard: PF 1.24, winrate 32%, ±4.6 trade/bulan, avgR +0.165.
 
