@@ -260,10 +260,10 @@ sudo chmod 600 /root/.btc-backup.cnf
 ```
 
 ```cron
-0 3 * * * mysqldump --defaults-extra-file=/root/.btc-backup.cnf --single-transaction btc_ai_bot | gzip > /opt/backups/btc-ai-bot/btc_$(date +\%F).sql.gz && find /opt/backups/btc-ai-bot -name "*.sql.gz" -mtime +14 -delete
+0 3 * * * bash -o pipefail -c 'mysqldump --defaults-extra-file=/root/.btc-backup.cnf --single-transaction btc_ai_bot | gzip > /opt/backups/btc-ai-bot/btc_$(date +\%F).sql.gz && find /opt/backups/btc-ai-bot -name "*.sql.gz" -mtime +14 -delete'
 ```
 
-Backup jam 03:00, simpan 14 hari. Sebaiknya salin berkala ke luar VPS.
+Backup jam 03:00, simpan 14 hari. `pipefail` membuat dump yang gagal menghentikan baris ini sebelum rotasi, jadi backup lama tidak ikut terhapus. Sebaiknya salin berkala ke luar VPS.
 
 ---
 
