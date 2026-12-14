@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setting - BTC AI Bot</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header id="nav"></header>
+<main class="page">
+  <div class="grid-main">
+    <section class="card">
+      <div class="card-head"><h3>Pengaturan bot</h3><span class="muted">berlaku tanpa restart &middot; untuk trade baru</span></div>
+      <form class="card-body" id="settings-form" novalidate>
+        <div id="settings-fields"><div class="muted">Memuat&hellip;</div></div>
+        <div class="actions">
+          <button class="btn primary" type="submit" id="settings-save" disabled>Simpan</button>
+          <span class="note" id="settings-msg" role="status"></span>
+        </div>
+      </form>
+    </section>
+    <div class="stack">
+      <section class="card">
+        <div class="card-head"><h3>Periode paper</h3><span class="muted" id="period-head"></span></div>
+        <div class="card-body">
+          <p class="note">Satu periode bersama untuk akun AI dan T1. Saldo kedua akun kembali ke equity awal paper; histori tetap tersimpan dan bisa difilter per periode.</p>
+          <div class="actions">
+            <button class="btn" type="button" id="period-new" disabled>Mulai periode paper baru</button>
+          </div>
+          <p class="error" id="period-msg" role="alert"></p>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h3>Ganti password</h3></div>
+        <form class="card-body" id="password-form" novalidate>
+          <div class="field">
+            <label for="pw-old">Password lama</label>
+            <input id="pw-old" name="old" type="password" autocomplete="current-password" required>
+            <p class="error" data-error="old"></p>
+          </div>
+          <div class="field">
+            <label for="pw-new">Password baru</label>
+            <input id="pw-new" name="new" type="password" autocomplete="new-password" required>
+            <p class="error" data-error="new"></p>
+          </div>
+          <div class="field">
+            <label for="pw-confirm">Ulangi password baru</label>
+            <input id="pw-confirm" name="confirm" type="password" autocomplete="new-password" required>
+            <p class="error" data-error="confirm"></p>
+          </div>
+          <div class="actions">
+            <button class="btn" type="submit">Ganti password</button>
+            <span class="note" id="password-msg" role="status"></span>
+          </div>
+        </form>
+      </section>
+    </div>
+  </div>
+</main>
+<script type="module" src="/static/settings.js"></script>
+</body>
+</html>

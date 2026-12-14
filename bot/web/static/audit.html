@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audit - BTC AI Bot</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header id="nav"></header>
+<main class="page">
+  <div class="tf seg" id="view">
+    <button type="button" data-view="trades" class="on">Trade</button>
+    <button type="button" data-view="nodecision">Keputusan tanpa trade</button>
+  </div>
+
+  <div class="grid-audit" id="pane-trades">
+    <section class="card">
+      <form class="filters" id="trade-filters">
+        <select name="account" aria-label="Akun">
+          <option value="">Semua akun</option><option value="AI">AI</option><option value="T1">T1</option>
+        </select>
+        <select name="category" aria-label="Kategori">
+          <option value="">Semua kategori</option><option>FIRST</option><option>REENTRY</option><option>FLIP</option><option>T1</option>
+        </select>
+        <select name="outcome" aria-label="Hasil">
+          <option value="">Semua hasil</option><option value="win">Menang</option><option value="loss">Kalah</option>
+        </select>
+        <input type="date" name="from" aria-label="Dari tanggal (WIB)" title="Dari (WIB)">
+        <input type="date" name="to" aria-label="Sampai tanggal (WIB)" title="Sampai (WIB)">
+      </form>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Waktu</th><th>Akun</th><th>Arah</th><th>Jenis</th><th>Keluar</th><th class="r">R</th></tr></thead>
+          <tbody id="trades"><tr><td colspan="6" class="muted">Memuat&hellip;</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3 id="detail-title">Pilih trade</h3><span class="muted num" id="detail-sub"></span></div>
+      <div class="chart chart-sm" id="chart"></div>
+      <div class="legend">
+        <span><span>&#9473;</span> Entry</span>
+        <span><span class="down">&#9476;</span> SL (bertangga)</span>
+        <span><span class="up">&#9476;</span> TP awal</span>
+        <span>&#9632; keputusan Position Manager</span>
+        <span class="muted">&#9679; exit</span>
+        <span class="muted" id="chart-note" style="margin-left:auto">waktu WIB</span>
+      </div>
+      <div class="cmp" id="cmp"></div>
+      <div id="trace"><div class="empty">Klik trade di daftar untuk melihat chart dan jejak keputusan.</div></div>
+    </section>
+  </div>
+
+  <section class="card" id="pane-nodecision" hidden>
+    <form class="filters" id="nd-filters">
+      <select name="role" aria-label="Peran">
+        <option value="">Semua peran</option><option>ENTRY</option><option>REENTRY</option>
+      </select>
+      <select name="status" aria-label="Status">
+        <option value="">Semua status</option>
+        <option value="NO_ACTION">NO_TRADE</option><option value="REJECTED">Ditolak Risk Guard</option><option value="FAILED">Gagal</option>
+      </select>
+      <span class="note">klik baris untuk jawaban mentah</span>
+    </form>
+    <table>
+      <thead><tr><th>Waktu</th><th>Peran</th><th>Pemicu</th><th>Aksi</th><th>Status</th><th>Alasan</th><th class="r">Token</th></tr></thead>
+      <tbody id="nodecisions"><tr><td colspan="7" class="muted">Memuat&hellip;</td></tr></tbody>
+    </table>
+  </section>
+</main>
+<script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
+<script type="module" src="/static/audit.js"></script>
+</body>
+</html>

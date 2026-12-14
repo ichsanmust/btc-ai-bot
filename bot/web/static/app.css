@@ -12,6 +12,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }
 body {
   background: var(--bg);
@@ -128,3 +129,33 @@ th.r, td.r { text-align: right; }
 .login { width: 320px; }
 .login .card-body { padding: 16px; }
 .login .btn { width: 100%; }
+
+/* ---- audit / performance / settings ---- */
+.grid-audit { display: grid; grid-template-columns: 460px minmax(0, 1fr); gap: 12px; align-items: start; }
+@media (max-width: 1100px) { .grid-audit { grid-template-columns: 1fr; } }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 9px 12px; border-bottom: 1px solid var(--border); }
+select, .filters input {
+  color-scheme: dark;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 4px 6px; font-size: 12px;
+}
+select:focus, .filters input:focus { outline: none; border-color: var(--accent); }
+.scroll { max-height: 640px; overflow-y: auto; }
+tr.pick { cursor: pointer; }
+tr.pick:hover td { background: var(--bg); }
+tr.sel td { background: var(--border); }
+.cmp { display: flex; flex-wrap: wrap; gap: 24px; padding: 9px 12px; border-top: 1px solid var(--border); }
+.trace-row { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 10px; padding: 8px 12px; border-top: 1px solid var(--border); }
+.trace-row .txt { overflow-wrap: anywhere; }
+.trace-row.warn .st { color: var(--down); }
+.raw { margin: 0; padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font-family: inherit; font-size: 11px; line-height: 1.4; }
+.chart-sm { height: 340px; }
+.seg { margin-bottom: 12px; }
+.gap-top { margin-top: 12px; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.field .hint { color: var(--muted); font-size: 11px; }
+.field .error { min-height: 0; margin: 0; font-size: 12px; }
+.check { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.check input { accent-color: var(--accent); }
+.actions { display: flex; align-items: center; gap: 12px; }
+.note { color: var(--muted); font-size: 12px; }

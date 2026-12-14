@@ -18,7 +18,7 @@ function toVol(c) {
 
 /**
  * createCandleChart(el, {step}) -> {setCandles(candles, step), updateCandle(candle),
- *   setPriceLines({entry, sl, tp, trailing}), setMarkers(markers), destroy()}
+ *   setPriceLines({entry, sl, tp, trailing}), setMarkers(markers), setLines(defs), destroy()}
  * candles: [{time, open, high, low, close, volume}]; markers: [{time, position, shape, color, text}].
  */
 export function createCandleChart(el, opts = {}) {
@@ -66,6 +66,8 @@ export function createCandleChart(el, opts = {}) {
     candles.setMarkers(out);
   }
 
+  let overlays = [];
+
   return {
     setCandles(list, barStep) {
       if (barStep) step = barStep;
@@ -99,6 +101,68 @@ export function createCandleChart(el, opts = {}) {
     setMarkers(markers) {
       rawMarkers = markers || [];
       applyMarkers();
+    },
+    /** Step lines over the candles: [{points: [[time, value]], color, dashed}]; times snap onto bars. */
+    setLines(defs) {
+      for (const s of overlays) chart.removeSeries(s);
+      overlays = (defs || []).map((d) => {
+        const series = chart.addLineSeries({
+          color: d.color, lineWidth: 1, lineType: LWC.LineType.WithSteps,
+          lineStyle: d.dashed ? LWC.LineStyle.Dashed : LWC.LineStyle.Solid,
+          priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+        });
+        series.setData(toLine(d.points, step, firstTime, lastTime));
+        return series;
+      });
+    },
+    destroy() {
+      chart.remove();
+    },
+  };
+}
+
+/** [[time, value]] -> sorted, one point per bar (last wins), clipped to the loaded candles. */
+function toLine(points, step, first, last) {
+  const byBar = new Map();
+  for (const [t, v] of [...points].sort((a, b) => a[0] - b[0])) {
+    let bar = Math.floor(t / step) * step;
+    if (first != null) bar = Math.min(Math.max(bar, first), last);
+    byBar.set(bar, v);
+  }
+  return [...byBar].sort((a, b) => a[0] - b[0]).map(([t, value]) => ({ time: t + WIB_OFFSET, value }));
+}
+
+/**
+ * createLineChart(el) -> {setSeries([{points: [[time, value]], color, dashed}]), destroy()}
+ * Plain line series (e.g. cumulative R); times in unix seconds UTC, shown in WIB.
+ */
+export function createLineChart(el) {
+  const LWC = window.LightweightCharts;
+  const chart = LWC.createChart(el, {
+    autoSize: true,
+    layout: { background: { type: "solid", color: C.panel }, textColor: C.muted, fontFamily: FONT, fontSize: 11 },
+    grid: { vertLines: { color: C.border }, horzLines: { color: C.border } },
+    rightPriceScale: { borderColor: C.border },
+    timeScale: { borderColor: C.border, timeVisible: true, secondsVisible: false },
+    crosshair: {
+      vertLine: { color: C.muted, labelBackgroundColor: C.border },
+      horzLine: { color: C.muted, labelBackgroundColor: C.border },
+    },
+    localization: { priceFormatter: (v) => `${v >= 0 ? "" : "−"}${Math.abs(v).toFixed(2)}R` },
+  });
+  let series = [];
+  return {
+    setSeries(defs) {
+      for (const s of series) chart.removeSeries(s);
+      series = (defs || []).map((d) => {
+        const s = chart.addLineSeries({
+          color: d.color, lineWidth: 2, lineStyle: d.dashed ? LWC.LineStyle.Dashed : LWC.LineStyle.Solid,
+          priceLineVisible: false, lastValueVisible: true,
+        });
+        s.setData(toLine(d.points, 1, null, null));
+        return s;
+      });
+      chart.timeScale().fitContent();
     },
     destroy() {
       chart.remove();

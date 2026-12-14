@@ -379,8 +379,19 @@ def test_ui_pages_and_assets_served(rig):
     assert r.status_code == 200 and 'id="login-form"' in r.text
     r = c.get("/static/vendor/lightweight-charts.standalone.production.js")
     assert r.status_code == 200 and "LightweightCharts" in r.text
-    for name in ("app.css", "shell.js", "chart.js", "dashboard.js"):
+    for name in ("app.css", "shell.js", "chart.js", "dashboard.js", "audit.js", "performance.js", "settings.js"):
         assert c.get(f"/static/{name}").status_code == 200, name
+    pages = {"/audit": ("/static/audit.js", 'id="trades"'),
+             "/performance": ("/static/performance.js", 'id="curve"'),
+             "/settings": ("/static/settings.js", 'id="settings-form"')}
+    for page in pages:
+        r = c.get(page)
+        assert r.status_code == 303 and r.headers["location"] == "/login", page
     login(c)
     r = c.get("/")
     assert r.status_code == 200 and "/static/dashboard.js" in r.text and 'id="chart"' in r.text
+    for page, markers in pages.items():
+        r = c.get(page)
+        assert r.status_code == 200 and r.headers["content-type"].startswith("text/html"), page
+        for marker in markers:
+            assert marker in r.text, (page, marker)
