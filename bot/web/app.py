@@ -1,0 +1,57 @@
+"""FastAPI app: pages (behind login), /static, REST API and /ws; the lifespan runs the BotRunner."""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import Depends, FastAPI
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
+
+from bot.auth import require_user
+from bot.web import api, ws
+
+STATIC = Path(__file__).resolve().parent / "static"
+PAGES = {"/": "index", "/audit": "audit", "/performance": "performance", "/settings": "settings"}
+
+
+def _page(name: str):
+    path = STATIC / f"{name}.html"
+    if path.is_file():
+        return FileResponse(path)
+    return HTMLResponse(f"<!DOCTYPE html><title>BTC AI Bot</title><p>{name}</p>")  # until the pages exist
+
+
+def _page_route(name: str):
+    async def page():
+        return _page(name)
+    return page
+
+
+def create_app(session_factory, runner, hub, feed, env) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if runner is not None:
+            await runner.start()
+        try:
+            yield
+        finally:
+            if runner is not None:
+                await runner.stop()
+
+    app = FastAPI(title="BTC AI Bot", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.session_factory = session_factory
+    app.state.runner = runner
+    app.state.hub = hub
+    app.state.feed = feed
+    app.state.env = env
+    app.state.candle_cache = {}
+
+    for route, name in PAGES.items():
+        app.add_api_route(route, _page_route(name), methods=["GET"], include_in_schema=False,
+                          dependencies=[Depends(require_user)])
+    app.add_api_route("/login", _page_route("login"), methods=["GET"], include_in_schema=False)
+    app.mount("/static", StaticFiles(directory=STATIC, check_dir=False), name="static")
+    app.include_router(api.router)
+    app.include_router(ws.router)
+    return app

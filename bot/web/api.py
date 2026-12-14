@@ -1,0 +1,365 @@
+"""REST API (spec 6.10): read endpoints for the four pages plus settings, periods and auth.
+Shared objects live on app.state: session_factory, runner, hub, feed, env. No Env secret is ever returned."""
+from __future__ import annotations
+
+import json
+import logging
+import time
+from dataclasses import asdict
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from sqlalchemy import or_, text
+
+from bot import auth
+from bot.auth import LoginFailed, LoginLocked, check_origin, require_user
+from bot.broker import ACTIVE
+from bot.daily_brake import load_day_state
+from bot.engine.ai_runner import CLOSE_KINDS
+from bot.market.feed import STEP, TF
+from bot.models import Account, AIDecision, Counterfactual, PaperPeriod, Trade, TradeEvent
+from bot.performance import performance_summary
+from bot.settings_store import (PeriodBlocked, current_period, get_state, load_settings, save_settings,
+                                start_new_period)
+from bot.timeutil import wib_day_start
+
+log = logging.getLogger(__name__)
+
+CANDLE_TTL = 30
+MAX_CANDLES = 1500
+DEFAULT_CANDLES = 300
+RAW_MAX = 500
+_TRADE_COLUMNS = [c.name for c in Trade.__table__.columns]
+
+router = APIRouter(prefix="/api")
+authed = [Depends(require_user)]
+mutating = [Depends(require_user), Depends(check_origin)]
+
+
+def _now() -> int:
+    return int(time.time())
+
+
+# ---- serializers -------------------------------------------------------------
+def trade_dict(t: Trade) -> dict:
+    d = {k: getattr(t, k) for k in _TRADE_COLUMNS}
+    if t.status != "CLOSED":  # before CLOSED the column holds banked gross PnL, not net
+        d["realized_pnl_usdt"] = None
+    return d
+
+
+def _loads(raw: str | None):
+    try:
+        return json.loads(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def decision_dict(d: AIDecision) -> dict:
+    """Never includes the prompt; raw response capped at RAW_MAX characters."""
+    return {"id": d.id, "ts": d.ts, "role": d.role, "agent": d.agent, "trigger": d.trigger, "model": d.model,
+            "action": d.action, "status": d.status, "guard_reason": d.guard_reason, "parsed": _loads(d.parsed),
+            "raw_response": (d.raw_response or "")[:RAW_MAX], "prompt_tokens": d.prompt_tokens,
+            "completion_tokens": d.completion_tokens, "latency_ms": d.latency_ms, "trade_id": d.trade_id}
+
+
+def event_dict(e: TradeEvent) -> dict:
+    return {"id": e.id, "trade_id": e.trade_id, "ts": e.ts, "kind": e.kind, "actor": e.actor, "price": e.price,
+            "detail": _loads(e.detail) or {}, "decision_id": e.decision_id}
+
+
+def _event_text(e: TradeEvent) -> str:
+    return f"{e.kind} @ {e.price:.1f}" if e.price is not None else e.kind
+
+
+def _decision_activity(d: AIDecision) -> dict:
+    reason = (_loads(d.parsed) or {}).get("reason") or d.guard_reason or ""
+    text_ = f"{d.action} - {reason}" if reason else d.action
+    level = "warn" if d.status in ("REJECTED", "FAILED") else "info"
+    return {"actor": d.agent, "text": text_, "ts": d.ts, "level": level, "trade_id": d.trade_id}
+
+
+# ---- auth --------------------------------------------------------------------
+class LoginBody(BaseModel):
+    username: str
+    password: str
+
+
+class PasswordBody(BaseModel):
+    old: str
+    new: str
+
+
+@router.post("/login", dependencies=[Depends(check_origin)])
+def post_login(body: LoginBody, request: Request):
+    # Sync def on purpose: auth.login holds a threading.Lock around PBKDF2 (runs in the threadpool).
+    with request.app.state.session_factory() as s:
+        try:
+            token = auth.login(s, body.username, body.password, _now())
+        except LoginLocked:
+            raise HTTPException(429, "login terkunci sementara, coba lagi nanti") from None
+        except LoginFailed:
+            raise HTTPException(401, "username atau password salah") from None
+    resp = JSONResponse({"ok": True})
+    auth.set_session_cookie(resp, token, secure=request.app.state.env.cookie_secure)
+    return resp
+
+
+@router.post("/logout", dependencies=[Depends(check_origin)])
+def post_logout(request: Request):
+    token = request.cookies.get(auth.COOKIE_NAME)
+    if token:
+        with request.app.state.session_factory() as s:
+            auth.logout(s, token)
+    resp = JSONResponse({"ok": True})
+    auth.clear_session_cookie(resp)
+    return resp
+
+
+@router.post("/password", dependencies=[Depends(check_origin)])
+def post_password(body: PasswordBody, request: Request, user=Depends(require_user)):
+    with request.app.state.session_factory() as s:
+        try:
+            auth.change_password(s, user, body.old, body.new, _now(), request.cookies.get(auth.COOKIE_NAME))
+        except LoginFailed:
+            raise HTTPException(400, "password lama salah") from None
+        except ValueError as e:
+            raise HTTPException(422, f"new: {e}") from None
+    return {"ok": True}
+
+
+# ---- health ------------------------------------------------------------------
+@router.get("/health")
+async def get_health(request: Request):
+    """Public. Never raises: 503 when the database check fails."""
+    st = request.app.state
+    try:
+        with st.session_factory() as s:
+            s.execute(text("SELECT 1"))
+        db = True
+    except Exception:
+        log.warning("health: database check failed")
+        db = False
+    body = {"status": "degraded", "feed_connected": None, "last_tick_age_s": None, "loops_ok": False}
+    if st.runner is not None:
+        try:
+            body.update(st.runner.health())
+        except Exception:
+            log.exception("health: runner.health() failed")
+            body["status"] = "degraded"
+    body["db"] = db
+    if not db:
+        body["status"] = "degraded"
+    return JSONResponse(body, status_code=200 if db else 503)
+
+
+# ---- dashboard -----------------------------------------------------------------
+def _position(s, runner, account: str, price: float | None) -> dict | None:
+    t = (s.query(Trade).filter(Trade.account == account, Trade.status.in_(ACTIVE))
+         .order_by(Trade.id.desc()).first())
+    if t is None:
+        return None
+    d = trade_dict(t)
+    d["unrealized_r"] = None
+    if runner is not None and price is not None and t.status == "OPEN":
+        broker = runner.ai_broker if account == "AI" else runner.t1_broker
+        d["unrealized_r"] = broker.unrealized_r(t, price)
+    return d
+
+
+@router.get("/state", dependencies=authed)
+async def get_state_(request: Request):
+    st = request.app.state
+    runner = st.runner
+    price = getattr(runner, "price", None)
+    now = _now()
+    with st.session_factory() as s:
+        settings = load_settings(s)
+        period = current_period(s)
+        day = load_day_state(s, "AI", now)
+        return {
+            "bot_enabled": settings.bot_enabled,
+            "price": price,
+            "feed_connected": bool(runner is not None and runner.stream.connected),
+            "accounts": {name: s.get(Account, name).balance for name in ("AI", "T1")},
+            "period": {"id": period.id, "started_ts": period.started_ts},
+            "positions": {name: _position(s, runner, name, price) for name in ("AI", "T1")},
+            "t1_arm": get_state(s, "t1_arm"),
+            "brakes": {
+                "entries": day.entries, "max_entries": settings.max_entries_per_day,
+                "losing_streak": day.losing_streak, "max_losing_streak": settings.max_losing_streak,
+                "realized_today_pct": 100 * day.realized_pnl_usdt / day.start_equity if day.start_equity else 0.0,
+                "max_daily_loss_pct": settings.max_daily_loss_pct,
+                "reset_ts": wib_day_start(now) + 86400,
+            },
+        }
+
+
+@router.get("/candles", dependencies=authed)
+async def get_candles(request: Request, tf: Literal["1m", "5m", "15m", "1h", "4h"] = "1h",
+                      start: int | None = None, end: int | None = None):
+    feed, cache = request.app.state.feed, request.app.state.candle_cache
+    if feed is None:
+        raise HTTPException(503, "Market Feed tidak tersedia")
+    interval = TF[tf]
+    step = STEP[interval]
+    now = _now()
+    end = (end if end is not None else now) // step * step
+    start = (start if start is not None else end - (DEFAULT_CANDLES - 1) * step) // step * step
+    start = max(start, end - (MAX_CANDLES - 1) * step)
+    key = (tf, start, end)
+    hit = cache.get(key)
+    if hit is not None and now - hit[0] < CANDLE_TTL:
+        return hit[1]
+    try:
+        candles = await feed.klines(interval, start, end)
+    except Exception as e:
+        log.warning("candles %s failed: %s", tf, type(e).__name__)
+        raise HTTPException(502, "Market Feed gagal") from None
+    out = [asdict(c) for c in candles if start <= c.time <= end][-MAX_CANDLES:]
+    for k in [k for k, (ts, _) in cache.items() if now - ts >= CANDLE_TTL]:
+        del cache[k]
+    cache[key] = (now, out)
+    return out
+
+
+def _marker_kind(kind: str) -> str:
+    if kind == "FILLED":
+        return "ENTRY"
+    return "EXIT" if kind in CLOSE_KINDS else "ACTION"
+
+
+@router.get("/markers", dependencies=authed)
+async def get_markers(request: Request, start: int, end: int, account: Literal["AI", "T1"] = "AI"):
+    with request.app.state.session_factory() as s:
+        rows = (s.query(TradeEvent, Trade).join(Trade, Trade.id == TradeEvent.trade_id)
+                .filter(Trade.account == account, TradeEvent.ts >= start, TradeEvent.ts <= end)
+                .order_by(TradeEvent.ts, TradeEvent.id).all())
+        return [{"time": e.ts, "kind": _marker_kind(e.kind), "side": t.side, "text": f"{e.actor}: {_event_text(e)}",
+                 "trade_id": t.id, "price": e.price} for e, t in rows]
+
+
+@router.get("/activity", dependencies=authed)
+async def get_activity(request: Request, limit: int = Query(50, ge=1, le=200)):
+    with request.app.state.session_factory() as s:
+        decisions = s.query(AIDecision).order_by(AIDecision.ts.desc(), AIDecision.id.desc()).limit(limit).all()
+        events = s.query(TradeEvent).order_by(TradeEvent.ts.desc(), TradeEvent.id.desc()).limit(limit).all()
+        items = [_decision_activity(d) for d in decisions]
+        items += [{"actor": e.actor, "text": _event_text(e), "ts": e.ts, "level": "info", "trade_id": e.trade_id}
+                  for e in events]
+    items.sort(key=lambda x: x["ts"], reverse=True)
+    return items[:limit]
+
+
+# ---- audit -------------------------------------------------------------------
+@router.get("/trades", dependencies=authed)
+async def get_trades(request: Request, account: Literal["AI", "T1"] | None = None, category: str | None = None,
+                     outcome: Literal["win", "loss"] | None = None, start: int | None = None,
+                     end: int | None = None, period: int | None = None, limit: int = Query(100, ge=1, le=500)):
+    with request.app.state.session_factory() as s:
+        q = s.query(Trade)
+        if account:
+            q = q.filter(Trade.account == account)
+        if category:
+            q = q.filter(Trade.category == category)
+        if outcome == "win":
+            q = q.filter(Trade.status == "CLOSED", Trade.r_multiple > 0)
+        elif outcome == "loss":
+            q = q.filter(Trade.status == "CLOSED", Trade.r_multiple <= 0)
+        if start is not None:
+            q = q.filter(Trade.created_ts >= start)
+        if end is not None:
+            q = q.filter(Trade.created_ts <= end)
+        if period is not None:
+            q = q.filter(Trade.period_id == period)
+        return [trade_dict(t) for t in q.order_by(Trade.id.desc()).limit(limit)]
+
+
+@router.get("/trades/{trade_id}", dependencies=authed)
+async def get_trade(request: Request, trade_id: int):
+    with request.app.state.session_factory() as s:
+        t = s.get(Trade, trade_id)
+        if t is None:
+            raise HTTPException(404, "trade tidak ditemukan")
+        events = s.query(TradeEvent).filter(TradeEvent.trade_id == t.id).order_by(TradeEvent.ts, TradeEvent.id)
+        cond = AIDecision.trade_id == t.id
+        if t.entry_decision_id is not None:
+            cond = or_(cond, AIDecision.id == t.entry_decision_id)
+        decisions = s.query(AIDecision).filter(cond).order_by(AIDecision.ts, AIDecision.id)
+        cf = s.get(Counterfactual, t.id)
+        return {
+            "trade": trade_dict(t),
+            "events": [event_dict(e) for e in events],
+            "decisions": [decision_dict(d) for d in decisions],
+            "counterfactual": None if cf is None else {
+                "first_action": cf.first_action, "first_action_ts": cf.first_action_ts,
+                "actual_r": cf.actual_r, "hold_r": cf.hold_r, "resolved": cf.resolved},
+        }
+
+
+@router.get("/decisions", dependencies=authed)
+async def get_decisions(request: Request, agent: str | None = None, status: str | None = None,
+                        no_trade: bool = False, limit: int = Query(100, ge=1, le=500)):
+    """no_trade=true: Entry Agent calls that produced no trade (NO_ACTION / REJECTED / FAILED)."""
+    with request.app.state.session_factory() as s:
+        q = s.query(AIDecision)
+        if no_trade:
+            q = q.filter(AIDecision.agent == "Entry Agent",
+                         AIDecision.status.in_(("NO_ACTION", "REJECTED", "FAILED")))
+        if agent:
+            q = q.filter(AIDecision.agent == agent)
+        if status:
+            q = q.filter(AIDecision.status == status)
+        return [decision_dict(d) for d in q.order_by(AIDecision.ts.desc(), AIDecision.id.desc()).limit(limit)]
+
+
+# ---- performance and periods -------------------------------------------------
+@router.get("/performance", dependencies=authed)
+async def get_performance(request: Request, period: str = "current"):
+    with request.app.state.session_factory() as s:
+        if period == "all":
+            pid = None
+        elif period == "current":
+            pid = current_period(s).id
+        elif period.isdigit():
+            pid = int(period)
+            if s.get(PaperPeriod, pid) is None:
+                raise HTTPException(404, "periode tidak ditemukan")
+        else:
+            raise HTTPException(422, "period: harus current, all, atau id")
+        return performance_summary(s, pid)
+
+
+@router.get("/periods", dependencies=authed)
+async def get_periods(request: Request):
+    with request.app.state.session_factory() as s:
+        return [{"id": p.id, "started_ts": p.started_ts}
+                for p in s.query(PaperPeriod).order_by(PaperPeriod.id.desc())]
+
+
+@router.post("/periods", dependencies=mutating, status_code=201)
+async def post_period(request: Request):
+    with request.app.state.session_factory() as s:
+        try:
+            p = start_new_period(s, _now())
+        except PeriodBlocked as e:
+            raise HTTPException(409, str(e)) from None
+        return {"id": p.id, "started_ts": p.started_ts}
+
+
+# ---- settings ----------------------------------------------------------------
+@router.get("/settings", dependencies=authed)
+async def get_settings(request: Request):
+    with request.app.state.session_factory() as s:
+        return asdict(load_settings(s))
+
+
+@router.post("/settings", dependencies=mutating)
+async def post_settings(request: Request, changes: dict):
+    with request.app.state.session_factory() as s:
+        try:
+            return asdict(save_settings(s, changes))
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None

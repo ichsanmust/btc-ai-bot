@@ -1,0 +1,371 @@
+import json
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.pool import StaticPool
+from starlette.websockets import WebSocketDisconnect
+
+from bot.auth import COOKIE_NAME, set_password
+from bot.broker import FeeConfig, PaperBroker
+from bot.config import Env
+from bot.db import init_db, make_engine, make_session_factory
+from bot.engine.runner import BotRunner, LiveMarketView
+from bot.engine.t1_baseline import T1Baseline
+from bot.events import EventHub
+from bot.models import Account, AIDecision, Counterfactual, User
+from bot.settings_store import set_state
+from bot.web import api
+from bot.web.app import create_app
+from tests.conftest import NOW
+from tests.test_ai_runner import RecNotifier
+from tests.test_runner import FakeFeed, RecAI, flat, order
+
+PW = "correct-horse-battery"
+ORIGIN = {"Origin": "http://testserver"}
+SECRETS = {"nanogpt_api_key": "sk-nano-SECRET-123", "telegram_bot_token": "999:TG-SECRET-TOKEN",
+           "telegram_chat_id": "-100777SECRETCHAT", "database_url": "mysql+pymysql://u:DBPASS-SECRET@h/db"}
+FEES = FeeConfig(0.02, 0.0, 0.02)
+
+
+@pytest.fixture
+def sf():
+    # sync endpoints run in a threadpool, so the shared SQLite connection must allow it
+    engine = make_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    init_db(engine, NOW)
+    f = make_session_factory(engine)
+    with f() as s:
+        set_password(s, "owner", PW, 0)
+    return f
+
+
+class Rig:
+    def __init__(self, sf):
+        self.env = Env(_env_file=None, **SECRETS)
+        self.hub = EventHub()
+        self.feed = FakeFeed()
+        market = LiveMarketView(self.feed, sf)
+        self.ai_broker = PaperBroker("AI", sf, FEES)
+        self.t1_broker = PaperBroker("T1", sf, FEES)
+        notifier = RecNotifier()
+        t1 = T1Baseline(sf, self.t1_broker, notifier, self.hub, lambda: market.mmr, self.env)
+        self.runner = BotRunner(self.env, sf, self.feed, market, RecAI(), t1, self.ai_broker, self.t1_broker,
+                                notifier, self.hub)
+        self.app = create_app(sf, self.runner, self.hub, self.feed, self.env)
+        self.client = TestClient(self.app, base_url="http://testserver", follow_redirects=False)
+
+
+@pytest.fixture
+def rig(sf):
+    return Rig(sf)
+
+
+def login(client):
+    r = client.post("/api/login", json={"username": "owner", "password": PW}, headers=ORIGIN)
+    assert r.status_code == 200
+    return r
+
+
+def test_health_public(rig, sf):
+    r = rig.client.get("/api/health")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["db"] is True and body["status"] == "degraded"  # loops not started, no tick yet
+    assert {"feed_connected", "last_tick_age_s", "loops_ok"} <= set(body)
+
+    def broken():
+        raise RuntimeError("db down")
+
+    app = create_app(broken, None, EventHub(), None, Env(_env_file=None))
+    r = TestClient(app).get("/api/health")
+    assert r.status_code == 503 and r.json()["db"] is False and r.json()["status"] == "degraded"
+
+    class BadRunner:
+        def health(self):
+            raise RuntimeError("boom")
+
+    app = create_app(sf, BadRunner(), EventHub(), None, Env(_env_file=None))
+    r = TestClient(app).get("/api/health")
+    assert r.status_code == 200 and r.json()["db"] is True and r.json()["status"] == "degraded"
+
+
+def test_state_shape(rig, sf):
+    assert rig.client.get("/api/state").status_code == 401
+    login(rig.client)
+    rig.ai_broker.open(order(), "FIRST", 24, NOW + 60, price=100_000.0)
+    set_state(sf(), "t1_arm", {"hi": 101_000.0, "lo": 99_000.0, "risk": 800.0, "sig_ts": NOW})
+    rig.runner.price = 100_500.0
+    st = rig.client.get("/api/state").json()
+    assert set(st) == {"bot_enabled", "price", "feed_connected", "accounts", "period", "positions", "t1_arm",
+                       "brakes"}
+    assert st["bot_enabled"] is True and st["price"] == 100_500.0 and st["feed_connected"] is False
+    assert st["accounts"] == {"AI": 1000.0, "T1": 1000.0}
+    assert st["period"]["id"] == 1 and st["period"]["started_ts"] == NOW
+    ai = st["positions"]["AI"]
+    assert ai["status"] == "OPEN" and ai["side"] == "LONG" and ai["unrealized_r"] > 0
+    assert ai["realized_pnl_usdt"] is None  # not net until CLOSED
+    assert st["positions"]["T1"] is None
+    assert st["t1_arm"] == {"hi": 101_000.0, "lo": 99_000.0, "risk": 800.0, "sig_ts": NOW}
+    b = st["brakes"]
+    assert (b["max_entries"], b["max_losing_streak"], b["max_daily_loss_pct"]) == (5, 3, 5.0)
+    assert b["losing_streak"] == 0 and b["realized_today_pct"] == 0.0
+    assert b["reset_ts"] > time.time() and (b["reset_ts"] + 7 * 3600) % 86400 == 0
+
+
+def test_candles_proxied_and_cached(rig, monkeypatch):
+    login(rig.client)
+    t0 = NOW // 60 * 60
+    rig.feed.candles["Min1"] = flat("Min1", t0 - 3000 * 60, t0 + 600)
+    clock = [t0 + 610]
+    monkeypatch.setattr(api, "_now", lambda: clock[0])
+    q = {"tf": "1m", "start": t0, "end": t0 + 590}
+    r = rig.client.get("/api/candles", params=q)
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body) == 10 and set(body[0]) == {"time", "open", "high", "low", "close", "volume"}
+    assert body[0]["time"] == t0
+    assert rig.client.get("/api/candles", params=q).json() == body
+    assert len(rig.feed.requests) == 1  # cached
+    clock[0] += 31
+    rig.client.get("/api/candles", params=q)
+    assert len(rig.feed.requests) == 2  # expired after 30s
+    big = rig.client.get("/api/candles", params={"tf": "1m", "start": t0 - 3000 * 60, "end": t0}).json()
+    assert len(big) == 1500 and big[-1]["time"] == t0
+    assert rig.client.get("/api/candles", params={"tf": "1d"}).status_code == 422
+    assert rig.client.get("/api/candles", params={"tf": "5m"}).status_code == 200
+
+
+def test_markers_from_events(rig, sf):
+    login(rig.client)
+    t = rig.ai_broker.open(order(), "FIRST", 24, NOW + 100, price=100_000.0)
+    rig.ai_broker.set_sl(t.id, 99_800.0, NOW + 200, actor="Position Manager")
+    rig.ai_broker.close(t.id, 100_300.0, NOW + 300)
+    rig.t1_broker.open(order("SHORT", sl=100_500.0, tp=99_000.0), "T1", 168, NOW + 150, price=100_000.0)
+    m = rig.client.get("/api/markers", params={"start": NOW, "end": NOW + 1000, "account": "AI"}).json()
+    assert [x["kind"] for x in m] == ["ENTRY", "ACTION", "EXIT"]
+    assert all(x["side"] == "LONG" and x["trade_id"] == t.id for x in m)
+    assert [x["time"] for x in m] == [NOW + 100, NOW + 200, NOW + 300]
+    assert m[1]["price"] == 99_800.0 and "SL_MOVED" in m[1]["text"] and "AI_CLOSE" in m[2]["text"]
+    m = rig.client.get("/api/markers", params={"start": NOW + 150, "end": NOW + 250}).json()
+    assert [x["kind"] for x in m] == ["ACTION"]  # account defaults to AI
+    t1 = rig.client.get("/api/markers", params={"start": NOW, "end": NOW + 1000, "account": "T1"}).json()
+    assert [(x["kind"], x["side"]) for x in t1] == [("ENTRY", "SHORT")]
+
+
+def _decision(s, **kw):
+    row = AIDecision(ts=kw.pop("ts", NOW), role=kw.pop("role", "ENTRY"), agent=kw.pop("agent", "Entry Agent"),
+                     trigger="hour_close", model="m", prompt=kw.pop("prompt", "SYSTEM PROMPT TEXT"),
+                     raw_response=kw.pop("raw_response", "{}"), parsed=kw.pop("parsed", None),
+                     action=kw.pop("action", "NO_TRADE"), status=kw.pop("status", "NO_ACTION"), **kw)
+    s.add(row)
+    s.commit()
+    return row
+
+
+def test_trade_detail_hides_prompt(rig, sf):
+    login(rig.client)
+    with sf() as s:
+        entry = _decision(s, action="LONG", status="ACCEPTED", raw_response="x" * 2000,
+                          parsed=json.dumps({"action": "LONG", "reason": "breakout"}))
+    t = rig.ai_broker.open(order(), "FIRST", 24, NOW + 100, decision_id=entry.id, price=100_000.0)
+    with sf() as s:
+        _decision(s, role="MANAGE", agent="Position Manager", action="HOLD", trade_id=t.id, ts=NOW + 3600)
+        s.add(Counterfactual(trade_id=t.id, first_action="CLOSE_NOW", first_action_ts=NOW + 200))
+        s.commit()
+    rig.ai_broker.close(t.id, 100_300.0, NOW + 4000)
+    r = rig.client.get(f"/api/trades/{t.id}")
+    assert r.status_code == 200
+    body = r.json()
+    assert set(body) == {"trade", "events", "decisions", "counterfactual"}
+    assert body["trade"]["id"] == t.id and body["trade"]["realized_pnl_usdt"] is not None
+    assert [e["kind"] for e in body["events"]] == ["FILLED", "AI_CLOSE"]
+    assert [d["action"] for d in body["decisions"]] == ["LONG", "HOLD"]
+    assert all("prompt" not in d for d in body["decisions"])
+    assert len(body["decisions"][0]["raw_response"]) == 500
+    assert body["decisions"][0]["parsed"]["reason"] == "breakout"
+    assert "SYSTEM PROMPT TEXT" not in r.text
+    assert body["counterfactual"]["first_action"] == "CLOSE_NOW"
+    assert rig.client.get("/api/trades/9999").status_code == 404
+
+
+def test_decisions_no_trade_filter(rig, sf):
+    login(rig.client)
+    with sf() as s:
+        _decision(s, status="NO_ACTION", ts=NOW + 1)
+        _decision(s, action="LONG", status="REJECTED", guard_reason="rr", ts=NOW + 2)
+        _decision(s, action="FAILED", status="FAILED", ts=NOW + 3)
+        _decision(s, action="LONG", status="ACCEPTED", ts=NOW + 4)
+        _decision(s, role="MANAGE", agent="Position Manager", action="HOLD", status="NO_ACTION", ts=NOW + 5)
+    d = rig.client.get("/api/decisions", params={"no_trade": "true"}).json()
+    assert [x["status"] for x in d] == ["FAILED", "REJECTED", "NO_ACTION"]  # newest first
+    assert all(x["agent"] == "Entry Agent" and "prompt" not in x for x in d)
+    d = rig.client.get("/api/decisions", params={"no_trade": "true", "status": "REJECTED"}).json()
+    assert [x["guard_reason"] for x in d] == ["rr"]
+    d = rig.client.get("/api/decisions", params={"agent": "Position Manager"}).json()
+    assert [x["action"] for x in d] == ["HOLD"]
+    assert len(rig.client.get("/api/decisions").json()) == 5
+    assert len(rig.client.get("/api/decisions", params={"limit": 2}).json()) == 2
+
+
+def test_trades_and_activity(rig, sf):
+    login(rig.client)
+    a = rig.ai_broker.open(order(), "FIRST", 24, NOW + 100, price=100_000.0)
+    rig.ai_broker.close(a.id, 100_500.0, NOW + 200)  # win
+    b = rig.ai_broker.open(order(), "REENTRY", 24, NOW + 300, price=100_000.0)
+    rig.ai_broker.close(b.id, 99_700.0, NOW + 400)  # loss
+    c = rig.t1_broker.open(order(), "T1", 168, NOW + 500, price=100_000.0)  # open
+    ids = lambda **p: [t["id"] for t in rig.client.get("/api/trades", params=p).json()]  # noqa: E731
+    assert ids() == [c.id, b.id, a.id]
+    assert ids(account="AI") == [b.id, a.id]
+    assert ids(category="REENTRY") == [b.id]
+    assert ids(outcome="win") == [a.id] and ids(outcome="loss") == [b.id]
+    assert ids(start=NOW + 250, end=NOW + 450) == [b.id]
+    assert ids(period=1, limit=1) == [c.id]
+    assert ids(period=2) == []
+    trades = rig.client.get("/api/trades").json()
+    assert trades[0]["realized_pnl_usdt"] is None and trades[1]["realized_pnl_usdt"] < 0
+    with sf() as s:
+        _decision(s, action="NO_TRADE", parsed=json.dumps({"action": "NO_TRADE", "reason": "sepi"}), ts=NOW + 450)
+    act = rig.client.get("/api/activity", params={"limit": 3}).json()
+    assert [x["ts"] for x in act] == [NOW + 500, NOW + 450, NOW + 400]
+    assert set(act[0]) == {"actor", "text", "ts", "level", "trade_id"}
+    assert act[1]["actor"] == "Entry Agent" and "sepi" in act[1]["text"]
+    assert act[0]["trade_id"] == c.id
+
+
+def test_settings_roundtrip_and_validation(rig):
+    assert rig.client.get("/api/settings").status_code == 401
+    login(rig.client)
+    s = rig.client.get("/api/settings").json()
+    assert s["risk_per_trade_pct"] == 1.0 and s["bot_enabled"] is True
+    r = rig.client.post("/api/settings", json={"risk_per_trade_pct": 2, "bot_enabled": False}, headers=ORIGIN)
+    assert r.status_code == 200 and r.json()["risk_per_trade_pct"] == 2.0
+    s = rig.client.get("/api/settings").json()
+    assert s["risk_per_trade_pct"] == 2.0 and s["bot_enabled"] is False
+    r = rig.client.post("/api/settings", json={"risk_per_trade_pct": 50}, headers=ORIGIN)
+    assert r.status_code == 422 and r.json()["detail"].startswith("risk_per_trade_pct: ")
+    r = rig.client.post("/api/settings", json={"risk_per_trade_pct": 3},
+                        headers={"Origin": "http://evil.example"})
+    assert r.status_code == 403
+    assert rig.client.get("/api/settings").json()["risk_per_trade_pct"] == 2.0
+
+
+def test_new_period_conflict(rig, sf):
+    login(rig.client)
+    t = rig.t1_broker.open(order(), "T1", 168, NOW + 100, price=100_000.0)
+    r = rig.client.post("/api/periods", headers=ORIGIN)
+    assert r.status_code == 409 and "PENDING/OPEN" in r.json()["detail"]
+    rig.t1_broker.close(t.id, 100_500.0, NOW + 200, reason="TP")
+    with sf() as s:
+        assert s.get(Account, "T1").balance != 1000.0
+    r = rig.client.post("/api/periods", headers=ORIGIN)
+    assert r.status_code == 201 and r.json()["id"] == 2
+    with sf() as s:
+        assert s.get(Account, "T1").balance == 1000.0
+    assert [p["id"] for p in rig.client.get("/api/periods").json()] == [2, 1]
+    assert rig.client.get("/api/performance", params={"period": "current"}).json()["stats"]["T1"]["trades"] == 0
+    assert rig.client.get("/api/performance", params={"period": "1"}).json()["stats"]["T1"]["trades"] == 1
+    assert rig.client.get("/api/performance", params={"period": "all"}).json()["stats"]["T1"]["trades"] == 1
+    assert rig.client.get("/api/performance", params={"period": "99"}).status_code == 404
+    assert rig.client.get("/api/performance", params={"period": "x"}).status_code == 422
+
+
+def test_login_logout_password_and_pages(rig, sf):
+    c = rig.client
+    assert c.get("/").status_code == 303 and c.get("/").headers["location"] == "/login"
+    assert c.get("/login").status_code == 200
+    r = c.post("/api/login", json={"username": "owner", "password": "wrong-password-x"}, headers=ORIGIN)
+    assert r.status_code == 401
+    assert c.post("/api/login", json={"username": "owner", "password": PW},
+                  headers={"Origin": "http://evil.example"}).status_code == 403
+    login(c)
+    for page in ("/", "/audit", "/performance", "/settings"):
+        assert c.get(page).status_code == 200
+    r = c.post("/api/password", json={"old": "wrong-password-x", "new": "new-password-123"}, headers=ORIGIN)
+    assert r.status_code == 400
+    r = c.post("/api/password", json={"old": PW, "new": "short"}, headers=ORIGIN)
+    assert r.status_code == 422
+    r = c.post("/api/password", json={"old": PW, "new": "new-password-123"}, headers=ORIGIN)
+    assert r.status_code == 200
+    assert c.get("/api/state").status_code == 200  # own session kept
+    assert c.post("/api/logout", headers=ORIGIN).status_code == 200
+    assert c.get("/api/state").status_code == 401
+    with sf() as s:
+        s.query(User).update({"locked_until": int(time.time()) + 300})
+        s.commit()
+    r = c.post("/api/login", json={"username": "owner", "password": "new-password-123"}, headers=ORIGIN)
+    assert r.status_code == 429
+
+
+def test_no_secrets_in_responses(rig):
+    login(rig.client)
+    for path in ("/api/state", "/api/settings", "/api/health"):
+        r = rig.client.get(path)
+        assert r.status_code == 200
+        for value in SECRETS.values():
+            assert value not in r.text, path
+        assert "DBPASS" not in r.text
+
+
+def test_ws_requires_session(rig):
+    with pytest.raises(WebSocketDisconnect) as e:
+        with rig.client.websocket_connect("/ws") as ws:
+            ws.receive_json()
+    assert e.value.code == 4401
+    rig.client.cookies.set(COOKIE_NAME, "forged")
+    with pytest.raises(WebSocketDisconnect) as e:
+        with rig.client.websocket_connect("/ws") as ws:
+            ws.receive_json()
+    assert e.value.code == 4401
+
+
+class LifeRunner:
+    def __init__(self):
+        self.calls: list[str] = []
+        self.price = None
+
+    async def start(self):
+        self.calls.append("start")
+
+    async def stop(self):
+        self.calls.append("stop")
+
+    def health(self):
+        return {"status": "ok", "db": True, "feed_connected": True, "last_tick_age_s": 1, "loops_ok": True}
+
+
+def test_ws_forwards_hub_messages(sf):
+    hub, runner = EventHub(), LifeRunner()
+    app = create_app(sf, runner, hub, None, Env(_env_file=None))
+    with TestClient(app, base_url="http://testserver") as client:
+        assert runner.calls == ["start"]
+        login(client)
+        with client.websocket_connect("/ws", headers=ORIGIN) as ws:
+            first = ws.receive_json()
+            assert first["type"] == "status" and first["data"]["loops_ok"] is True
+            client.portal.call(hub.publish, "tick", {"price": 100_000.0, "ts": NOW})
+            client.portal.call(hub.publish, "position", {"account": "AI", "trade": None})
+            assert ws.receive_json() == {"type": "tick", "data": {"price": 100_000.0, "ts": NOW}}
+            assert ws.receive_json() == {"type": "position", "data": {"account": "AI", "trade": None}}
+        with pytest.raises(WebSocketDisconnect) as e:
+            with client.websocket_connect("/ws", headers={"Origin": "http://evil.example"}) as ws:
+                ws.receive_json()
+        assert e.value.code == 4403
+    assert runner.calls == ["start", "stop"]
+    assert hub._subs == set()  # unsubscribed on disconnect
+
+
+def test_main_runs_uvicorn_single_worker(monkeypatch, tmp_path, caplog):
+    import bot.__main__ as main_mod
+
+    assert Env(_env_file=None).app_host == "127.0.0.1"
+    env = Env(_env_file=None, database_url=f"sqlite:///{tmp_path}/m.db", app_port=8123)
+    seen = {}
+    monkeypatch.setattr(main_mod, "get_env", lambda: env)
+    monkeypatch.setattr(main_mod.uvicorn, "run", lambda app, **kw: seen.update(app=app, **kw))
+    with caplog.at_level("WARNING"):
+        main_mod.main()
+    assert seen["host"] == "127.0.0.1" and seen["port"] == 8123 and seen["workers"] == 1
+    assert seen["proxy_headers"] is True and seen["forwarded_allow_ips"] == "127.0.0.1"
+    assert isinstance(seen["app"].state.runner, BotRunner)
+    assert "python -m bot.cli set-password" in caplog.text
