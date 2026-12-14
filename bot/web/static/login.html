@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login - BTC AI Bot</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<main class="login-wrap">
+  <form class="card login" id="login-form" autocomplete="on" novalidate>
+    <div class="card-head"><h3>BTC AI Bot</h3><span class="mode">paper</span></div>
+    <div class="card-body">
+      <div class="field">
+        <label for="username">Username</label>
+        <input id="username" name="username" autocomplete="username" required autofocus>
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <p class="error" id="login-error" role="alert"></p>
+      <button class="btn primary" type="submit" id="login-submit">Masuk</button>
+    </div>
+  </form>
+</main>
+<script type="module">
+import { api } from "/static/shell.js";
+
+const MESSAGES = {
+  401: "Username atau password salah.",
+  429: "Terlalu banyak percobaan gagal. Login dikunci sementara, coba lagi dalam 5 menit.",
+};
+const form = document.getElementById("login-form");
+const error = document.getElementById("login-error");
+const submit = document.getElementById("login-submit");
+
+form.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const username = form.username.value.trim();
+  const password = form.password.value;
+  if (!username || !password) {
+    error.textContent = "Isi username dan password.";
+    return;
+  }
+  error.textContent = "";
+  submit.disabled = true;
+  try {
+    await api("/api/login", { body: { username, password }, noRedirect: true });
+    location.assign("/");
+  } catch (e) {
+    error.textContent = MESSAGES[e.status] || `Login gagal: ${e.message}`;
+    form.password.value = "";
+    form.password.focus();
+  } finally {
+    submit.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

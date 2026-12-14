@@ -369,3 +369,18 @@ def test_main_runs_uvicorn_single_worker(monkeypatch, tmp_path, caplog):
     assert seen["proxy_headers"] is True and seen["forwarded_allow_ips"] == "127.0.0.1"
     assert isinstance(seen["app"].state.runner, BotRunner)
     assert "python -m bot.cli set-password" in caplog.text
+
+
+def test_ui_pages_and_assets_served(rig):
+    c = rig.client
+    r = c.get("/")
+    assert r.status_code == 303 and r.headers["location"] == "/login"
+    r = c.get("/login")
+    assert r.status_code == 200 and 'id="login-form"' in r.text
+    r = c.get("/static/vendor/lightweight-charts.standalone.production.js")
+    assert r.status_code == 200 and "LightweightCharts" in r.text
+    for name in ("app.css", "shell.js", "chart.js", "dashboard.js"):
+        assert c.get(f"/static/{name}").status_code == 200, name
+    login(c)
+    r = c.get("/")
+    assert r.status_code == 200 and "/static/dashboard.js" in r.text and 'id="chart"' in r.text

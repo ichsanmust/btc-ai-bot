@@ -1,0 +1,203 @@
+// Shared page shell: navigation, REST helper, live WebSocket, formatters (spec 6.10-6.11).
+const WIB_OFFSET = 7 * 3600;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+const TABS = [["/", "Dashboard"], ["/audit", "Audit"], ["/performance", "Performa"], ["/settings", "Setting"]];
+
+// ---- DOM helper ---------------------------------------------------------------
+export function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === "class") node.className = v;
+    else if (k === "text") node.textContent = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) {
+    if (c == null || c === false) continue;
+    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return node;
+}
+
+// ---- formatters -----------------------------------------------------------------
+const MINUS = "−";
+
+export function fmtNum(v, digits = 2) {
+  if (v == null || !Number.isFinite(Number(v))) return "—";
+  const s = Math.abs(Number(v)).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return Number(v) < 0 ? MINUS + s : s;
+}
+
+export function fmtPrice(v) {
+  return fmtNum(v, 1);
+}
+
+/** R multiple as a span: 2 decimals, explicit sign, class up/down. */
+export function fmtR(v, suffix = "R") {
+  if (v == null || !Number.isFinite(Number(v))) return el("span", { class: "num muted", text: "—" });
+  const n = Number(v);
+  const sign = n > 0 ? "+" : "";
+  return el("span", { class: `num ${n > 0 ? "up" : n < 0 ? "down" : ""}`, text: sign + fmtNum(n, 2) + suffix });
+}
+
+/** Unix seconds (UTC) to WIB text: "HH:MM", or "13 Des 09:00" with date. */
+export function fmtWib(ts, withDate = false) {
+  if (ts == null) return "—";
+  const d = new Date((Number(ts) + WIB_OFFSET) * 1000);
+  const hm = `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+  return withDate ? `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${hm}` : hm;
+}
+
+/** Duration in seconds as "3j 12m". */
+export function fmtDuration(sec) {
+  if (sec == null || sec < 0) return "—";
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  return h > 0 ? `${h}j ${m}m` : `${m}m`;
+}
+
+// ---- REST -------------------------------------------------------------------------
+export class ApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** fetch wrapper: same-origin cookies, JSON in/out, 401 sends the browser to /login. */
+export async function api(path, opts = {}) {
+  const init = { credentials: "same-origin", method: opts.method || (opts.body !== undefined ? "POST" : "GET"),
+                 headers: { Accept: "application/json", ...(opts.headers || {}) } };
+  if (opts.body !== undefined) {
+    init.headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(opts.body);
+  }
+  const res = await fetch(path, init);
+  if (res.status === 401 && !opts.noRedirect) {
+    location.assign("/login");
+    throw new ApiError(401, "not authenticated");
+  }
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const detail = data && typeof data.detail === "string" ? data.detail : `HTTP ${res.status}`;
+    throw new ApiError(res.status, detail);
+  }
+  return data;
+}
+
+// ---- nav ----------------------------------------------------------------------------
+const nav = { bot: null, feed: null, price: null, botEnabled: null, health: null, wsOpen: false };
+
+function renderBot() {
+  if (!nav.bot) return;
+  let label = "Bot …";
+  let ok = false;
+  if (nav.botEnabled === false) label = "Bot nonaktif";
+  else if (nav.health && nav.health.loops_ok === false) label = "Bot bermasalah";
+  else if (nav.botEnabled) { label = "Bot aktif"; ok = true; }
+  nav.bot.textContent = label;
+  nav.bot.classList.toggle("ok", ok);
+}
+
+function renderFeed() {
+  if (!nav.feed) return;
+  const live = nav.wsOpen && !!(nav.health && nav.health.feed_connected);
+  nav.feed.textContent = !nav.wsOpen ? "Menyambung…" : live ? "Feed live" : "Feed putus";
+  nav.feed.classList.toggle("ok", live);
+}
+
+export function setNavPrice(price) {
+  if (nav.price && price != null) nav.price.textContent = fmtPrice(price);
+}
+
+export function setBotEnabled(enabled) {
+  nav.botEnabled = enabled;
+  renderBot();
+}
+
+async function logout() {
+  try {
+    await api("/api/logout", { body: {}, noRedirect: true });
+  } finally {
+    location.assign("/login");
+  }
+}
+
+/** Renders the nav into <header id="nav"> and loads /api/state once; resolves to that state (or null). */
+export async function initShell() {
+  const host = document.getElementById("nav");
+  const here = location.pathname.replace(/\/+$/, "") || "/";
+  nav.bot = el("span", { class: "stat", text: "Bot …" });
+  nav.feed = el("span", { class: "stat", text: "Menyambung…" });
+  nav.price = el("span", { class: "num nav-price", text: "—" });
+  host.replaceWith(el("header", { class: "nav", id: "nav" },
+    el("span", { class: "brand", text: "BTC AI Bot" }),
+    el("span", { class: "mode", text: "paper" }),
+    el("nav", { class: "tabs" },
+      TABS.map(([href, label]) => el("a", { class: `tab${href === here ? " on" : ""}`, href, text: label }))),
+    el("div", { class: "nav-right" },
+      nav.bot, nav.feed,
+      el("span", {}, "BTC ", nav.price),
+      el("button", { class: "linkbtn", type: "button", text: "Logout", onclick: logout }))));
+  try {
+    const state = await api("/api/state");
+    setBotEnabled(state.bot_enabled);
+    setNavPrice(state.price);
+    return state;
+  } catch (e) {
+    if (e.status !== 401) console.warn("state:", e.message);
+    return null;
+  }
+}
+
+// ---- WebSocket ------------------------------------------------------------------------
+const CLOSE_UNAUTHORIZED = 4401;
+
+/** Opens /ws, reconnects with backoff, drives the nav indicators; calls onMessage({type, data}). */
+export function connectWs(onMessage) {
+  let delay = 1000;
+  const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
+
+  function open() {
+    const ws = new WebSocket(url);
+    ws.addEventListener("open", () => {
+      delay = 1000;
+      nav.wsOpen = true;
+      renderFeed();
+      onMessage({ type: "open", data: null });
+    });
+    ws.addEventListener("message", (ev) => {
+      let msg;
+      try {
+        msg = JSON.parse(ev.data);
+      } catch {
+        return;
+      }
+      if (msg.type === "tick") setNavPrice(msg.data.price);
+      if (msg.type === "status") {
+        nav.health = msg.data;
+        renderFeed();
+        renderBot();
+      }
+      onMessage(msg);
+    });
+    ws.addEventListener("close", (ev) => {
+      nav.wsOpen = false;
+      renderFeed();
+      if (ev.code === CLOSE_UNAUTHORIZED) {
+        location.assign("/login");
+        return;
+      }
+      setTimeout(open, delay);
+      delay = Math.min(delay * 2, 15000);
+    });
+  }
+
+  open();
+}
