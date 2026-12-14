@@ -1,0 +1,107 @@
+"""Risk Guard: hard rules checked before any paper order or SL/TP change."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from bot.position_sizer import SizedOrder, size_order
+from bot.settings_store import BotSettings
+
+
+@dataclass
+class EntryProposal:
+    side: str
+    entry: float
+    stop_loss: float
+    take_profit: float
+
+
+@dataclass
+class GuardResult:
+    ok: bool
+    reason: str | None = None
+    order: SizedOrder | None = None
+
+
+def _reject(reason: str) -> GuardResult:
+    return GuardResult(False, reason)
+
+
+def check_entry(
+    p: EntryProposal,
+    price: float,
+    atr1h: float,
+    equity: float,
+    s: BotSettings,
+    mmr: float,
+    liq_buffer_pct: float,
+) -> GuardResult:
+    long = p.side == "LONG"
+    market = abs(p.entry - price) <= 0.1 * atr1h
+    order_type = "MARKET" if market else "LIMIT"
+    entry = price if market else p.entry
+
+    if (p.stop_loss >= entry) if long else (p.stop_loss <= entry):
+        return _reject("sl_wrong_side")
+    if (p.take_profit <= entry) if long else (p.take_profit >= entry):
+        return _reject("tp_wrong_side")
+    if not market and ((p.entry >= price) if long else (p.entry <= price)):
+        return _reject("limit_wrong_side")
+    sl_dist = abs(entry - p.stop_loss)
+    if sl_dist < 0.5 * atr1h:
+        return _reject("sl_too_close")
+    if sl_dist > 3 * atr1h:
+        return _reject("sl_too_far")
+    if abs(p.take_profit - entry) / sl_dist < s.min_rr:
+        return _reject("rr_too_low")
+    order = size_order(
+        p.side, order_type, entry, p.stop_loss, p.take_profit,
+        equity, s.risk_per_trade_pct, s.max_leverage, mmr, liq_buffer_pct,
+    )
+    if order is None:
+        return _reject("leverage_impossible")
+    return GuardResult(True, None, order)
+
+
+def _r_multiple(side: str, entry: float, sl_initial: float, level: float) -> float:
+    """Signed distance of `level` from entry in units of the initial risk."""
+    risk = abs(entry - sl_initial)
+    return ((level - entry) if side == "LONG" else (entry - level)) / risk
+
+
+def check_tighten_sl(
+    side: str,
+    entry: float,
+    sl_initial: float,
+    sl_current: float,
+    new_sl: float,
+    price: float,
+    atr1h: float,
+    emergency: bool,
+) -> str | None:
+    long = side == "LONG"
+    if (new_sl <= sl_current) if long else (new_sl >= sl_current):
+        return "not_tighter"
+    if (new_sl >= price) if long else (new_sl <= price):
+        return "wrong_side"
+    if abs(price - new_sl) < 0.3 * atr1h:
+        return "too_close_to_price"
+    if not emergency and _r_multiple(side, entry, sl_initial, new_sl) <= 0.25:
+        return "bep_zone"
+    return None
+
+
+def check_release_tp(
+    side: str, entry: float, sl_initial: float, price: float, trail_active: bool
+) -> str | None:
+    if trail_active:
+        return "already_released"
+    if _r_multiple(side, entry, sl_initial, price) < 1.5:
+        return "not_enough_profit"
+    return None
+
+
+def release_lock_sl(side: str, entry: float, sl_initial: float, sl_current: float) -> float:
+    risk = abs(entry - sl_initial)
+    if side == "LONG":
+        return max(sl_current, entry + risk)
+    return min(sl_current, entry - risk)
