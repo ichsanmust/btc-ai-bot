@@ -1,0 +1,102 @@
+import json
+import time
+from dataclasses import dataclass
+
+from pydantic import BaseModel, ValidationError
+
+from bot.ai.llm import LLMClient, LLMError
+from bot.ai.prompts import build_entry_prompt, build_manage_prompt
+from bot.ai.schemas import EntryDecision, ManageDecision, parse_json_object
+from bot.models import AIDecision
+
+
+@dataclass
+class _Outcome:
+    decision: BaseModel | None
+    raw: str
+    prompt_tokens: int | None
+    completion_tokens: int | None
+    latency_ms: int
+
+
+def _add(a: int | None, b: int | None) -> int | None:
+    return b if a is None else a if b is None else a + b
+
+
+class _Agent:
+    agent_name = ""
+
+    def __init__(self, llm: LLMClient, session_factory):
+        self.llm = llm
+        self.session_factory = session_factory
+        self.consecutive_failures = 0
+
+    async def _call(self, model: str, system: str, user: str, schema: type[BaseModel]) -> _Outcome:
+        """Ask the LLM, validate against schema; one retry. Updates consecutive_failures."""
+        raw, ptok, ctok, lat = "", None, None, 0
+        for _ in range(2):
+            try:
+                res = await self.llm.chat(model, system, user)
+            except LLMError as e:
+                raw = f"[LLMError] {e}"
+                continue
+            raw = res.text
+            ptok, ctok = _add(ptok, res.prompt_tokens), _add(ctok, res.completion_tokens)
+            lat += res.latency_ms
+            try:
+                decision = schema.model_validate(parse_json_object(res.text))
+            except (ValueError, ValidationError):
+                continue
+            self.consecutive_failures = 0
+            return _Outcome(decision, raw, ptok, ctok, lat)
+        self.consecutive_failures += 1
+        return _Outcome(None, raw, ptok, ctok, lat)
+
+    def _log(self, role: str, trigger: str, model: str, system: str, user: str, out: _Outcome,
+             trade_id: int | None = None) -> int:
+        d = out.decision
+        if d is None:
+            action, status, parsed = "FAILED", "FAILED", None
+        else:
+            action = d.action
+            status = "NO_ACTION" if action in ("NO_TRADE", "HOLD") else "ACCEPTED"
+            parsed = json.dumps(d.model_dump(), ensure_ascii=False)
+        with self.session_factory() as s:
+            row = AIDecision(
+                ts=int(time.time()), role=role, agent=self.agent_name, trigger=trigger, model=model,
+                prompt=f"{system}\n\n{user}", raw_response=out.raw, parsed=parsed, action=action,
+                status=status, prompt_tokens=out.prompt_tokens, completion_tokens=out.completion_tokens,
+                latency_ms=out.latency_ms, trade_id=trade_id)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def mark(self, decision_id: int, status: str, guard_reason: str | None = None) -> None:
+        with self.session_factory() as s:
+            row = s.get(AIDecision, decision_id)
+            row.status = status
+            row.guard_reason = guard_reason[:255] if guard_reason else None
+            s.commit()
+
+
+class EntryAgent(_Agent):
+    agent_name = "Entry Agent"
+
+    async def decide(self, context: dict, status: dict, mode: str, trigger: str, model: str,
+                     sl_event: dict | None = None) -> tuple[EntryDecision | None, int]:
+        system, user = build_entry_prompt(context, status, mode, sl_event)
+        out = await self._call(model, system, user, EntryDecision)
+        return out.decision, self._log(mode, trigger, model, system, user, out)
+
+
+class PositionManager(_Agent):
+    agent_name = "Position Manager"
+
+    async def decide(self, context: dict, status: dict, position: dict, trigger: str, model: str,
+                     trade_id: int) -> tuple[ManageDecision, int]:
+        system, user = build_manage_prompt(context, status, position, trigger)
+        out = await self._call(model, system, user, ManageDecision)
+        decision_id = self._log("MANAGE", trigger, model, system, user, out, trade_id)
+        if out.decision is None:
+            return ManageDecision(action="HOLD", reason="AI gagal menjawab"), decision_id
+        return out.decision, decision_id

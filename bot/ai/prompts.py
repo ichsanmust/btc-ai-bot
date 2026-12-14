@@ -1,0 +1,69 @@
+import json
+from typing import Literal
+
+_COMMON = (
+    "Kamu bekerja di bot paper trading BTC_USDT intraday. Jawab HANYA dengan satu objek JSON, "
+    "tanpa teks lain. Field `reason` ditulis dalam Bahasa Indonesia, maksimal 3 kalimat. "
+    "Semua angka harga ditulis sebagai angka biasa tanpa pemisah ribuan."
+)
+
+_RULES = (
+    "Aturan kode yang tidak bisa dilewati (jawaban yang melanggar akan dibuang): "
+    "Risk Guard mewajibkan SL dan TP di sisi yang benar, jarak SL antara 0.5x dan 3x ATR14 1h, "
+    "dan R:R ke TP minimal sesuai batas min R:R. "
+    "Daily Brake memblokir entry baru bila batas entry harian, rugi berturut-turut, atau rugi harian tercapai. "
+    "Letakkan SL di luar level yang jelas jadi sasaran stop hunt (high/low terdekat, angka bulat) "
+    "dengan jarak minimal berbasis ATR."
+)
+
+ENTRY_SYSTEM = (
+    "Kamu adalah Entry Agent. " + _COMMON + " " + _RULES + "\n"
+    "Tugas: putuskan masuk posisi baru atau tidak. Format jawaban persis:\n"
+    '{"action": "LONG|SHORT|NO_TRADE", "entry": 0, "stop_loss": 0, "take_profit": 0, "reason": "..."}\n'
+    "Bila NO_TRADE, entry/stop_loss/take_profit boleh null. entry adalah harga order limit "
+    "(atau harga sekarang untuk masuk langsung)."
+)
+
+REENTRY_NOTE = (
+    "\nMode REENTRY: SL posisi sebelumnya baru saja kena (detail ada di data). Nilai ulang apakah setup "
+    "masih valid, atau pasar berbalik arah. Risk tidak dinaikkan untuk re-entry."
+)
+
+MANAGE_SYSTEM = (
+    "Kamu adalah Position Manager yang mengelola posisi terbuka secara proaktif. " + _COMMON + " " + _RULES + "\n"
+    "Format jawaban persis:\n"
+    '{"action": "HOLD|CLOSE_NOW|PARTIAL_CLOSE|TIGHTEN_SL|RELEASE_TP", "new_stop_loss": null, '
+    '"reverse": null, "reason": "..."}\n'
+    "- PARTIAL_CLOSE menutup 50%, maksimal sekali per posisi.\n"
+    "- TIGHTEN_SL: new_stop_loss wajib; SL hanya boleh lebih dekat ke harga (tidak pernah melebar), "
+    "minimal 0.3x ATR14 1h dari harga. Pada pemicu rutin, SL yang mengunci <= +0.25R ditolak.\n"
+    "- RELEASE_TP: lepas TP dan pindah ke Trailing Stop; hanya bila R berjalan >= +1.5R, sekali per posisi. "
+    "SL langsung dikunci minimal +1R, lalu Trailing Stop mengikuti setiap candle 1h tutup.\n"
+    "- TP tidak bisa diubah selain lewat RELEASE_TP.\n"
+    "- reverse (opsional, hanya bersama CLOSE_NOW) berisi objek seperti jawaban Entry Agent "
+    '{"action": "LONG|SHORT", "entry": 0, "stop_loss": 0, "take_profit": 0, "reason": "..."} '
+    "untuk balik arah langsung; selain itu null."
+)
+
+
+def _dump(obj) -> str:
+    return json.dumps(obj, ensure_ascii=False, default=str)
+
+
+def build_entry_prompt(context: dict, status: dict, mode: Literal["ENTRY", "REENTRY"],
+                       sl_event: dict | None = None) -> tuple[str, str]:
+    system = ENTRY_SYSTEM + (REENTRY_NOTE if mode == "REENTRY" else "")
+    parts = [f"Mode: {mode}", f"Konteks pasar: {_dump(context)}", f"Status bot: {_dump(status)}"]
+    if sl_event is not None:
+        parts.append(f"Kejadian SL: {_dump(sl_event)}")
+    return system, "\n".join(parts)
+
+
+def build_manage_prompt(context: dict, status: dict, position: dict, trigger: str) -> tuple[str, str]:
+    user = "\n".join([
+        f"Pemicu: {trigger}",
+        f"Posisi: {_dump(position)}",
+        f"Konteks pasar: {_dump(context)}",
+        f"Status bot: {_dump(status)}",
+    ])
+    return MANAGE_SYSTEM, user
