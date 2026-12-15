@@ -272,7 +272,7 @@ const refreshState = throttle(loadState, 2000);
 
 // ---- activity and summary -----------------------------------------------------------
 function activityRow(a) {
-  return el("div", { class: `feed-row${a.level === "warn" ? " warn" : ""}` },
+  return el("div", { class: `feed-row${a.level === "warn" && !a.text.startsWith("NO_TRADE") ? " warn" : ""}` },
     el("div", { class: "feed-top" },
       el("span", { class: "who", text: a.actor }),
       el("span", { class: "num muted", title: fmtWib(a.ts, true), text: ` · ${fmtWib(a.ts)}` })),

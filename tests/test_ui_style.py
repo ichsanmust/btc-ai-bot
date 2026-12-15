@@ -37,3 +37,17 @@ def test_viewport_fit_cover():
     assert pages
     for path in pages:
         assert "viewport-fit=cover" in path.read_text(), path.name
+
+
+def test_focus_ring_2px():
+    css = (STATIC / "app.css").read_text()
+    m = re.search(r":focus-visible\s*\{([^}]*)\}", css)
+    assert m and "2px" in m.group(1)
+
+
+def test_no_11px_text():
+    assert not re.search(r"font-size:\s*11px", (STATIC / "app.css").read_text())
+
+
+def test_accent_hover_token():
+    assert "--accent-hover: #1a8cd8" in _root_block((STATIC / "app.css").read_text())

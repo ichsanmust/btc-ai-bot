@@ -39,8 +39,18 @@ function outcomeCell(t) {
   return el("td", { class: "r c-r muted", text: t.status });
 }
 
+/** Enter / Space on a focused row does the same as a click (Space must not scroll the page). */
+function onRowKey(ev, act) {
+  if (ev.key === "Enter" || ev.key === " ") {
+    ev.preventDefault();
+    act();
+  }
+}
+
 function tradeRow(t) {
-  return el("tr", { class: `pick${view.selected === t.id ? " sel" : ""}`, "data-id": t.id, onclick: () => selectTrade(t.id) },
+  const open = () => selectTrade(t.id);
+  return el("tr", { class: `pick${view.selected === t.id ? " sel" : ""}`, "data-id": t.id, tabindex: "0",
+                    "aria-selected": String(view.selected === t.id), onclick: open, onkeydown: (ev) => onRowKey(ev, open) },
     el("td", { class: "c-time num", text: fmtWib(t.filled_ts || t.created_ts, true) }),
     el("td", { class: "c-acct", text: t.account }),
     el("td", { class: "c-side" }, sideSpan(t.side)),
@@ -236,7 +246,11 @@ function renderHead(t) {
 async function selectTrade(id, scroll = true) {
   const token = ++view.token;
   view.selected = id;
-  for (const tr of $("trades").querySelectorAll("tr[data-id]")) tr.classList.toggle("sel", Number(tr.dataset.id) === id);
+  for (const tr of $("trades").querySelectorAll("tr[data-id]")) {
+    const on = Number(tr.dataset.id) === id;
+    tr.classList.toggle("sel", on);
+    tr.setAttribute("aria-selected", String(on));
+  }
   history.replaceState(null, "", `#trade=${id}`);
   let detail;
   try {
@@ -260,7 +274,8 @@ async function selectTrade(id, scroll = true) {
 function ndRows(d) {
   const raw = el("tr", { class: "raw-row", hidden: true },
     el("td", { colspan: 7 }, el("pre", { class: "raw", text: d.raw_response || "(jawaban kosong)" })));
-  const row = el("tr", { class: "pick", onclick: () => { raw.hidden = !raw.hidden; } },
+  const toggle = () => { raw.hidden = !raw.hidden; };
+  const row = el("tr", { class: "pick", tabindex: "0", onclick: toggle, onkeydown: (ev) => onRowKey(ev, toggle) },
     el("td", { class: "c-time num", text: fmtWib(d.ts, true) }),
     el("td", { class: "c-role", text: d.role }),
     el("td", { class: "c-trig muted", text: d.trigger }),
