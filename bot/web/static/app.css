@@ -212,6 +212,7 @@ select:focus, .filters input:focus { border-color: var(--accent); }
 tr.pick { cursor: pointer; }
 tr.pick:hover td { background: var(--bg); }
 tr.sel td { background: var(--line); }
+tr.sel td.muted, tr.sel td .muted, tr.pick:hover td.muted, tr.pick:hover td .muted { color: var(--text); }
 .cmp { display: flex; flex-wrap: wrap; gap: 24px; padding: 9px 12px; border-top: 1px solid var(--line); }
 .trace-row { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line); }
 .trace-row .txt { overflow-wrap: anywhere; }
