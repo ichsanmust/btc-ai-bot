@@ -115,7 +115,14 @@ html, .feed, .scroll {
   background: rgba(0, 0, 0, 0.94);
   border-bottom: 1px solid var(--line);
 }
-.brand { font-size: var(--fs-title); font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
+.brand {
+  display: inline-flex; align-items: center; gap: 9px;
+  font-size: var(--fs-title); font-weight: 800; letter-spacing: -0.02em; white-space: nowrap;
+}
+.brand::before {
+  content: ""; width: 24px; height: 24px; flex: none;
+  background: url("/static/icon.svg") center / contain no-repeat;
+}
 .mode {
   color: var(--text-soft); font-size: var(--fs-xs); font-weight: 600;
   letter-spacing: .05em; text-transform: uppercase;
