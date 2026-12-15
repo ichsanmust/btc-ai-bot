@@ -1,6 +1,6 @@
 # Diskusi: database portable (MySQL → SQLite)
 
-Status: Diskusi (belum ada keputusan, belum ada perubahan kode)
+Status: Diputuskan 2026-12-15: tetap MySQL (tidak ada perubahan kode)
 Tanggal: 2026-12-15
 
 ## Keadaan sekarang
