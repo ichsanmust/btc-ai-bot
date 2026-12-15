@@ -1,10 +1,9 @@
 // Audit (spec 6.10): trade list + filters, trade chart with decision markers and stepped SL, decision trail,
 // actual vs held, and the separate "Keputusan tanpa trade" list.
 import { createCandleChart } from "/static/chart.js";
-import { api, connectWs, el, fmtDuration, fmtNum, fmtPrice, fmtR, fmtWib, initShell } from "/static/shell.js";
+import { api, connectWs, el, fmtDuration, fmtNum, fmtPrice, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
 
 const WIB_OFFSET = 7 * 3600;
-const COLORS = { up: "#26a69a", down: "#ef5350", text: "#d1d4dc", muted: "#787b86" };
 const CLOSE_KINDS = ["SL", "TP", "TRAIL", "LIQUIDATION", "TIME", "AI_CLOSE"];
 const ACTION_LABEL = {
   HOLD: "TAHAN", TIGHTEN_SL: "PERKETAT SL", PARTIAL_CLOSE: "TUTUP 50%", RELEASE_TP: "LEPAS TP",
@@ -79,7 +78,7 @@ function span(t) {
 function decisionMarker(d) {
   if (d.agent !== "Position Manager") return null;
   const label = ACTION_LABEL[d.action] || d.action;
-  return { time: d.ts, position: "aboveBar", shape: "square", color: COLORS.text,
+  return { time: d.ts, position: "aboveBar", shape: "square", color: PALETTE.text,
            text: d.status === "ACCEPTED" || d.action === "HOLD" ? label : `${label} (${STATUS_LABEL[d.status] || d.status})` };
 }
 
@@ -87,12 +86,12 @@ function eventMarker(e, t) {
   if (e.kind === "FILLED") {
     const long = t.side === "LONG";
     return { time: e.ts, position: long ? "belowBar" : "aboveBar", shape: long ? "arrowUp" : "arrowDown",
-             color: long ? COLORS.up : COLORS.down, text: `${t.side} ${fmtPrice(e.price)}` };
+             color: long ? PALETTE.up : PALETTE.down, text: `${t.side} ${fmtPrice(e.price)}` };
   }
   if (CLOSE_KINDS.includes(e.kind)) {
     const r = e.detail.r;
     const rText = r == null ? "" : ` ${r > 0 ? "+" : ""}${fmtNum(r, 2)}R`;
-    return { time: e.ts, position: "inBar", shape: "circle", color: COLORS.muted, text: `${e.kind}${rText}` };
+    return { time: e.ts, position: "inBar", shape: "circle", color: PALETTE.muted, text: `${e.kind}${rText}` };
   }
   return null;
 }
@@ -111,8 +110,8 @@ function levelLines(t, events, end) {
   }
   sl.push([end, sl[sl.length - 1][1]]);
   return [
-    { points: sl, color: COLORS.down, dashed: true },
-    { points: [[from, t.tp_initial], [tpEnd, t.tp_initial]], color: COLORS.up, dashed: true },
+    { points: sl, color: PALETTE.down, dashed: true },
+    { points: [[from, t.tp_initial], [tpEnd, t.tp_initial]], color: PALETTE.up, dashed: true },
   ];
 }
 

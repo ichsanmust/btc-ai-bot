@@ -1,0 +1,39 @@
+import re
+from pathlib import Path
+
+STATIC = Path("bot/web/static")
+TOKENS = {"--bg": "#000000", "--surface": "#16181c", "--line": "#2f3336", "--text": "#e7e9ea",
+          "--muted": "#71767b", "--up": "#00ba7c", "--down": "#f4212e", "--accent": "#1d9bf0"}
+
+
+def _root_block(css: str) -> str:
+    m = re.search(r":root\s*\{(.*?)\}", css, re.S)
+    assert m, ":root block not found"
+    return m.group(1)
+
+
+def test_css_tokens():
+    root = _root_block((STATIC / "app.css").read_text())
+    for name, value in TOKENS.items():
+        assert re.search(rf"{re.escape(name)}\s*:\s*{value}\s*;", root), f"{name}: {value}"
+
+
+def test_css_no_slop():
+    css = (STATIC / "app.css").read_text().lower()
+    for bad in ("gradient", "box-shadow", "text-shadow", "backdrop-filter", "@import", "http"):
+        assert bad not in css, bad
+
+
+def test_js_hex_only_in_shell():
+    pattern = re.compile(r"#[0-9a-fA-F]{6}\b|rgba\(")
+    for path in STATIC.rglob("*.js"):
+        if "vendor" in path.relative_to(STATIC).parts or path.name == "shell.js":
+            continue
+        assert not pattern.search(path.read_text()), f"warna di {path}"
+
+
+def test_viewport_fit_cover():
+    pages = list(STATIC.glob("*.html"))
+    assert pages
+    for path in pages:
+        assert "viewport-fit=cover" in path.read_text(), path.name

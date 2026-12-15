@@ -1,9 +1,8 @@
 // Performa (spec 6.10): period picker, cumulative R curve AI vs T1, stats table, managed vs held,
 // progress toward the evaluation criteria, LLM cost.
 import { createLineChart } from "/static/chart.js";
-import { api, connectWs, el, fmtNum, fmtR, fmtWib, initShell } from "/static/shell.js";
+import { api, connectWs, el, fmtNum, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
 
-const COLORS = { text: "#d1d4dc", muted: "#787b86" };
 const ACTION_LABEL = { CLOSE_NOW: "Tutup sekarang", PARTIAL_CLOSE: "Tutup 50%", TIGHTEN_SL: "Perketat SL", RELEASE_TP: "Lepas TP" };
 
 const $ = (id) => document.getElementById(id);
@@ -41,8 +40,8 @@ function periodStart(key) {
 function renderCurve(perf, key) {
   const start = periodStart(key);
   curve.setSeries([
-    { points: withOrigin(perf.equity_curve.T1, start), color: COLORS.muted, dashed: true },
-    { points: withOrigin(perf.equity_curve.AI, start), color: COLORS.text },
+    { points: withOrigin(perf.equity_curve.T1, start), color: PALETTE.muted, dashed: true },
+    { points: withOrigin(perf.equity_curve.AI, start), color: PALETTE.text },
   ]);
 }
 

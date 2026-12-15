@@ -1,13 +1,12 @@
 // Dashboard (spec 6.10): live chart, AI / T1 / Daily Brake cards, recent activity, period summary.
 import { createCandleChart } from "/static/chart.js";
 import { onStatusMessage, startStatusCard } from "/static/status-card.js";
-import { api, connectWs, el, fmtDuration, fmtNum, fmtPrice, fmtR, fmtWib, initShell } from "/static/shell.js";
+import { api, connectWs, el, fmtDuration, fmtNum, fmtPrice, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
 
 const STEP = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400 };
 const TF_KEY = "btcbot.tf";
 const MAX_ACTIVITY = 50;
 const STATE_POLL_MS = 30000;
-const COLORS = { up: "#26a69a", down: "#ef5350", text: "#d1d4dc", muted: "#787b86" };
 const ACTION_LABEL = { SL_MOVED: "SL", TP_RELEASED: "LEPAS TP", PARTIAL: "TUTUP 50%", AI_CLOSE: "TUTUP" };
 
 const $ = (id) => document.getElementById(id);
@@ -61,11 +60,11 @@ function markerFrom(m) {
   if (m.kind === "ENTRY") {
     const long = m.side === "LONG";
     return { time: m.time, position: long ? "belowBar" : "aboveBar", shape: long ? "arrowUp" : "arrowDown",
-             color: long ? COLORS.up : COLORS.down, text: m.side };
+             color: long ? PALETTE.up : PALETTE.down, text: m.side };
   }
-  if (m.kind === "EXIT") return { time: m.time, position: "inBar", shape: "circle", color: COLORS.muted, text: kind };
+  if (m.kind === "EXIT") return { time: m.time, position: "inBar", shape: "circle", color: PALETTE.muted, text: kind };
   if (!m.text.startsWith("Position Manager:")) return null;  // actions: Position Manager only
-  return { time: m.time, position: "aboveBar", shape: "square", color: COLORS.text, text: ACTION_LABEL[kind] || kind };
+  return { time: m.time, position: "aboveBar", shape: "square", color: PALETTE.text, text: ACTION_LABEL[kind] || kind };
 }
 
 async function loadMarkers() {
