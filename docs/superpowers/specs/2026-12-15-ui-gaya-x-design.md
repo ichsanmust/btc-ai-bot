@@ -1,6 +1,6 @@
 # Tampilan baru gaya X (hitam pekat) — desain
 
-Status: Selesai, dikerjakan 2026-12-15, commit `7c17360..e6bfbdb`
+Status: Selesai, dikerjakan 2026-12-15, commit `7c17360..edf26db`
 
 Mengganti §6.11 "Tampilan" di [spec utama](2026-12-14-btc-ai-bot-design.md). Bagian lain spec utama tidak berubah.
 
