@@ -17,7 +17,18 @@
 
   <div class="grid-audit" id="pane-trades">
     <section class="card">
-      <form class="filters" id="trade-filters">
+      <form class="filters filters-trades" id="trade-filters">
+        <div class="drp-wrap">
+          <button type="button" class="drp-btn" id="drp-btn" aria-haspopup="dialog" aria-expanded="false">
+            <svg class="drp-ico" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="2" y="3" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.4"/>
+              <path d="M5 1.75v2.5M11 1.75v2.5M2 6.5h12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+            <span class="drp-label num" id="drp-label">Semua waktu</span>
+          </button>
+          <input type="hidden" name="from">
+          <input type="hidden" name="to">
+        </div>
         <select name="account" aria-label="Akun">
           <option value="">Semua akun</option><option value="AI">AI</option><option value="T1">T1</option>
         </select>
@@ -27,8 +38,6 @@
         <select name="outcome" aria-label="Hasil">
           <option value="">Semua hasil</option><option value="win">Menang</option><option value="loss">Kalah</option>
         </select>
-        <input type="date" name="from" aria-label="Dari tanggal (WIB)" title="Dari (WIB)">
-        <input type="date" name="to" aria-label="Sampai tanggal (WIB)" title="Sampai (WIB)">
       </form>
       <div class="scroll">
         <table class="table-blocks table-trades">
@@ -39,13 +48,27 @@
     </section>
     <section class="card">
       <div class="section-head"><h3 id="detail-title">Pilih trade</h3><span class="aside" id="detail-sub"></span></div>
-      <div class="chart chart-sm" id="chart"></div>
+      <div class="pills" id="audit-tf">
+        <button type="button" class="pill" data-tf="1m">1m</button>
+        <button type="button" class="pill" data-tf="5m">5m</button>
+        <button type="button" class="pill" data-tf="15m">15m</button>
+        <button type="button" class="pill" data-tf="1h">1h</button>
+        <button type="button" class="pill" data-tf="4h">4h</button>
+        <button type="button" class="pill" data-tf="1d">1D</button>
+      </div>
+      <div class="chart-wrap">
+        <div class="chart chart-sm" id="chart"></div>
+        <div class="chart-loader" id="chart-loader" aria-live="polite" hidden>
+          <span class="spinner" aria-hidden="true"></span><span>Memuat chart&hellip;</span>
+        </div>
+      </div>
       <div class="legend">
         <span><span>&#9473;</span> Entry</span>
         <span><span class="down">&#9476;</span> SL (bertangga)</span>
         <span><span class="up">&#9476;</span> TP awal</span>
-        <span>&#9632; keputusan Position Manager</span>
-        <span class="muted">&#9679; exit</span>
+        <span><span class="leg-dot dot-entry"></span> Entry</span>
+        <span><span class="leg-dot dot-manage"></span> Position Manager</span>
+        <span><span class="leg-dot dot-exit-up"></span>/<span class="leg-dot dot-exit-down"></span> Exit</span>
         <span class="muted" id="chart-note" style="margin-left:auto">waktu WIB</span>
       </div>
       <div class="cmp" id="cmp"></div>

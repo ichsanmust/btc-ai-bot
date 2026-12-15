@@ -11,12 +11,13 @@ const ACTION_LABEL = {
 };
 const STATUS_LABEL = { PENDING: "menunggu Risk Guard", ACCEPTED: "diterima", REJECTED: "ditolak Risk Guard", FAILED: "gagal", NO_ACTION: "tanpa aksi" };
 const ND_STATUS = { NO_ACTION: "NO_TRADE", REJECTED: "Ditolak", FAILED: "Gagal" };
-const SHORT_TF_MAX = 12 * 3600;  // trades up to 12 hours get 5m candles, longer ones 15m
+const SHORT_TF_MAX = 12 * 3600;  // trades up to 12 hours default to 5m candles, longer ones 15m
+const STEP = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
 
 const $ = (id) => document.getElementById(id);
 const now = () => Math.floor(Date.now() / 1000);
 const chart = createCandleChart($("chart"), { step: 300 });
-const view = { selected: null, token: 0 };
+const view = { selected: null, token: 0, tf: null, detail: null };
 
 function sideSpan(side) {
   return el("span", { class: side === "LONG" ? "up" : "down", text: side });
@@ -85,23 +86,49 @@ function span(t) {
   return { start, end: Math.max(end, start) };
 }
 
-function decisionMarker(d) {
+function decisionDot(d) {
   if (d.agent !== "Position Manager") return null;
   const label = ACTION_LABEL[d.action] || d.action;
-  return { time: d.ts, position: "aboveBar", shape: "square", color: PALETTE.text,
-           text: d.status === "ACCEPTED" || d.action === "HOLD" ? label : `${label} (${STATUS_LABEL[d.status] || d.status})` };
+  const st = STATUS_LABEL[d.status] || d.status;
+  const p = d.parsed || {};
+  const price = p.new_stop_loss ?? p.price ?? null;
+  return {
+    time: d.ts, price, kind: "manage",
+    who: d.agent, timeText: `${fmtWib(d.ts, true, true)} WIB`,
+    title: `${decisionText(d)} · ${d.trigger} · ${st}`,
+    tone: d.status === "REJECTED" || d.status === "FAILED" ? "down" : "",
+    body: reasonOf(d) || (d.guard_reason ? `Risk Guard: ${d.guard_reason}` : ""),
+  };
 }
 
-function eventMarker(e, t) {
+function eventDot(e, t) {
   if (e.kind === "FILLED") {
-    const long = t.side === "LONG";
-    return { time: e.ts, position: long ? "belowBar" : "aboveBar", shape: long ? "arrowUp" : "arrowDown",
-             color: long ? PALETTE.up : PALETTE.down, text: `${t.side} ${fmtPrice(e.price)}` };
+    return {
+      time: e.ts, price: e.price ?? t.fill_price ?? t.entry_price, kind: "entry",
+      who: e.actor, timeText: `${fmtWib(e.ts, true, true)} WIB`,
+      title: `Entry ${t.side} @ ${fmtPrice(e.price ?? t.fill_price)}`,
+      tone: t.side === "LONG" ? "up" : "down",
+      body: t.ai_reason || `SL ${fmtPrice(t.sl_initial)} · TP ${fmtPrice(t.tp_initial)}`,
+    };
   }
   if (CLOSE_KINDS.includes(e.kind)) {
     const r = e.detail.r;
-    const rText = r == null ? "" : ` ${r > 0 ? "+" : ""}${fmtNum(r, 2)}R`;
-    return { time: e.ts, position: "inBar", shape: "circle", color: PALETTE.muted, text: `${e.kind}${rText}` };
+    const rText = r == null ? "" : ` · ${r > 0 ? "+" : ""}${fmtNum(r, 2)}R`;
+    const kind = r == null ? "exit" : r >= 0 ? "exit-up" : "exit-down";
+    return {
+      time: e.ts, price: e.price, kind,
+      who: e.actor, timeText: `${fmtWib(e.ts, true, true)} WIB`,
+      title: `Keluar ${e.kind} @ ${fmtPrice(e.price)}${rText}`,
+      tone: r == null ? "" : r > 0 ? "up" : r < 0 ? "down" : "",
+      body: "",
+    };
+  }
+  if (e.kind === "PARTIAL" || e.kind === "SL_MOVED" || e.kind === "TP_RELEASED") {
+    return {
+      time: e.ts, price: e.price ?? e.detail.new ?? e.detail.new_sl ?? null, kind: "action",
+      who: e.actor, timeText: `${fmtWib(e.ts, true, true)} WIB`,
+      title: eventText(e), tone: "", body: "",
+    };
   }
   return null;
 }
@@ -126,26 +153,45 @@ function levelLines(t, events, end) {
 }
 
 async function drawChart(detail, token) {
+  const loader = $("chart-loader");
+  if (loader) loader.hidden = false;
   const t = detail.trade;
   const { start, end } = span(t);
-  const tf = end - start <= SHORT_TF_MAX ? "5m" : "15m";
-  const step = tf === "5m" ? 300 : 900;
-  const pad = Math.max(Math.round((end - start) * 0.25), 10 * step);
-  const q = new URLSearchParams({ tf, start: start - pad, end: Math.min(now(), end + pad) });
-  $("chart-note").textContent = `${tf} · waktu WIB`;
+  const tf = view.tf || (end - start <= SHORT_TF_MAX ? "5m" : "15m");
+  for (const b of $("audit-tf").querySelectorAll("button")) b.classList.toggle("on", b.dataset.tf === tf);
+  const step = STEP[tf];
+  const padBefore = Math.max(Math.round((end - start) * 0.5), 120 * step);
+  const padAfter = Math.max(Math.round((end - start) * 0.25), 60 * step);
+  const q = new URLSearchParams({ tf, start: start - padBefore, end: Math.min(now(), end + padAfter) });
+  $("chart-note").textContent = `${tf === "1d" ? "1D" : tf} · waktu WIB`;
   let candles = [];
   try {
     candles = await api(`/api/candles?${q}`);
   } catch (e) {
-    $("chart-note").textContent = `${tf} · ${e.message}`;
+    $("chart-note").textContent = `${tf === "1d" ? "1D" : tf} · ${e.message}`;
   }
   if (token !== view.token) return;
   chart.setCandles(candles, step);
-  const markers = [...detail.decisions.map(decisionMarker), ...detail.events.map((e) => eventMarker(e, t))];
-  chart.setMarkers(markers.filter(Boolean));
+  chart.setMarkers([]);
+  const dots = [...detail.events.map((e) => eventDot(e, t)), ...detail.decisions.map(decisionDot)].filter(Boolean);
+  chart.setDots(dots);
   const filled = t.fill_price != null;
-  chart.setPriceLines({ entry: filled ? t.fill_price : t.entry_price });
+  const entryPrice = filled ? t.fill_price : t.entry_price;
+  const risk = t.sl_initial != null ? Math.abs(entryPrice - t.sl_initial) : 0;
+  const rr = risk > 0 && t.tp_initial != null ? Math.abs(t.tp_initial - entryPrice) / risk : null;
+  const tpRel = detail.events.find((e) => e.kind === "TP_RELEASED");
+  chart.setSetupBox({
+    start, end, tpEnd: tpRel ? tpRel.ts : end, entry: entryPrice, sl: t.sl_initial, tp: t.tp_initial,
+  });
+  chart.setPriceLines({
+    entry: entryPrice,
+    sl: t.sl_initial,
+    tp: t.tp_initial,
+    trailing: !!tpRel,
+    tpTitle: rr != null ? `TP (${fmtNum(rr, 2)}R)` : "TP",
+  });
   chart.setLines(filled ? levelLines(t, detail.events, end) : []);
+  if (loader) loader.hidden = true;
 }
 
 // ---- trade detail: comparison and trail --------------------------------------------------
@@ -198,13 +244,9 @@ function eventText(e) {
   }
 }
 
-function traceRow(ts, who, main, extra = [], warn = false, tsKind = "") {
-  const kindTitle = tsKind === "server" ? "jam server (keputusan AI)" : tsKind === "tick" ? "jam tick bursa" : "";
-  const timeCell = el("div", { class: "trace-ts", title: `${fmtWib(ts, true, true)} WIB${kindTitle ? ` · ${kindTitle}` : ""}` },
-    el("span", { class: "num muted", text: fmtWib(ts, false, true) }),
-    tsKind ? el("span", { class: "ts-kind", text: tsKind }) : null);
+function traceRow(ts, who, main, extra = [], warn = false) {
   return el("div", { class: `trace-row${warn ? " warn" : ""}` },
-    timeCell,
+    el("span", { class: "num muted", title: `${fmtWib(ts, true, true)} WIB`, text: fmtWib(ts, false, true) }),
     el("div", { class: "txt" }, el("span", { class: "who", text: `${who} ` }), main, ...extra));
 }
 
@@ -215,13 +257,13 @@ function decisionRow(d) {
   if (reasonOf(d)) extra.push(el("div", { class: "reason", text: reasonOf(d) }));
   if (d.guard_reason) extra.push(el("div", { class: "reason", text: `Risk Guard: ${d.guard_reason}` }));
   return traceRow(d.ts, d.agent, el("span", {}, decisionText(d), meta, status), extra,
-                  d.status === "REJECTED" || d.status === "FAILED", "server");
+                  d.status === "REJECTED" || d.status === "FAILED");
 }
 
 function eventRow(e) {
   const extra = [];
   if (CLOSE_KINDS.includes(e.kind) && e.detail.r != null) extra.push(" · ", fmtR(e.detail.r));
-  return traceRow(e.ts, e.actor, el("span", { text: eventText(e) }), extra, false, "tick");
+  return traceRow(e.ts, e.actor, el("span", { text: eventText(e) }), extra);
 }
 
 function renderTrace(detail) {
@@ -268,6 +310,7 @@ async function selectTrade(id, scroll = true) {
     return;
   }
   if (token !== view.token) return;
+  view.detail = detail;
   renderHead(detail.trade);
   renderCmp(detail.trade, detail.counterfactual);
   renderTrace(detail);
@@ -308,7 +351,239 @@ async function loadNoTrade() {
   }
 }
 
+// ---- date range picker (WIB) -----------------------------------------------------------------
+const DRP_MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+const DRP_DAYS = ["Mg", "Sn", "Sl", "Rb", "Km", "Jm", "Sb"];
+
+function wibToday() {
+  const d = new Date((Date.now() / 1000 + WIB_OFFSET) * 1000);
+  return { y: d.getUTCFullYear(), m: d.getUTCMonth(), d: d.getUTCDate() };
+}
+
+function isoDate(y, m, d) {
+  return `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+function addDays(y, m, d, delta) {
+  const dt = new Date(Date.UTC(y, m, d + delta));
+  return isoDate(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate());
+}
+
+function fmtIso(iso) {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${d} ${DRP_MONTHS[m - 1]} ${y}`;
+}
+
+function initDateRangePicker() {
+  const btn = $("drp-btn");
+  const label = $("drp-label");
+  const form = $("trade-filters");
+  const fromIn = form.elements.from;
+  const toIn = form.elements.to;
+  const t = wibToday();
+
+  const drp = {
+    open: false,
+    from: "",
+    to: "",
+    picking: null,
+    hover: null,
+    // Right calendar shows current month, left shows previous month
+    viewY: t.y,
+    viewM: t.m,
+    preset: "all",
+  };
+
+  const pop = el("div", { class: "drp-pop", role: "dialog", "aria-label": "Pilih rentang tanggal", hidden: true });
+  document.body.append(pop);
+
+  function rangeText(a, b) {
+    if (!a && !b) return "Semua waktu";
+    if (a && !b) return `${fmtIso(a)} → …`;
+    return `${fmtIso(a)} → ${fmtIso(b)}`;
+  }
+
+  function applyRange(from, to, presetId = null, closeAfter = true) {
+    drp.from = from;
+    drp.to = to;
+    drp.picking = null;
+    drp.hover = null;
+    drp.preset = presetId;
+    fromIn.value = from;
+    toIn.value = to;
+    label.textContent = rangeText(from, to);
+    btn.classList.toggle("active", !!(from || to));
+    loadTrades();
+    if (closeAfter) closePop();
+    else renderPop();
+  }
+
+  function presets() {
+    const cur = wibToday();
+    const today = isoDate(cur.y, cur.m, cur.d);
+    const prevStart = new Date(Date.UTC(cur.y, cur.m - 1, 1));
+    const prevEnd = new Date(Date.UTC(cur.y, cur.m, 0));
+    return [
+      { id: "month", label: "Bulan Ini", from: isoDate(cur.y, cur.m, 1), to: today },
+      { id: "today", label: "Hari Ini", from: today, to: today },
+      { id: "7d", label: "7 Hari Terakhir", from: addDays(cur.y, cur.m, cur.d, -6), to: today },
+      { id: "prev_month", label: "Sebulan Lalu",
+        from: isoDate(prevStart.getUTCFullYear(), prevStart.getUTCMonth(), 1),
+        to: isoDate(prevEnd.getUTCFullYear(), prevEnd.getUTCMonth(), prevEnd.getUTCDate()) },
+      { id: "3m", label: "3 Bulan Lalu", from: addDays(cur.y, cur.m, cur.d, -89), to: today },
+      { id: "all", label: "Semua Waktu", from: "", to: "" },
+    ];
+  }
+
+  function syncSelectionUi() {
+    const a = drp.picking ? drp.picking : drp.from;
+    const b = drp.picking ? (drp.hover || drp.picking) : drp.to;
+    const lo = a && b ? (a <= b ? a : b) : a;
+    const hi = a && b ? (a <= b ? b : a) : a;
+    const headVal = pop.querySelector(".drp-v");
+    if (headVal) headVal.textContent = drp.picking ? rangeText(drp.picking, drp.hover) : rangeText(drp.from, drp.to);
+    const foot = pop.querySelector(".drp-foot");
+    if (foot) foot.textContent = drp.picking ? "Klik tanggal akhir untuk menyelesaikan rentang." : "Klik tanggal mulai lalu klik tanggal akhir.";
+    for (const d of pop.querySelectorAll(".drp-day")) {
+      const iso = d.dataset.iso;
+      const out = d.classList.contains("out");
+      d.classList.toggle("edge", !out && (iso === lo || iso === hi));
+      d.classList.toggle("in", !out && !!(lo && hi && iso > lo && iso < hi));
+    }
+  }
+
+  function monthGrid(y, m) {
+    const firstDow = new Date(Date.UTC(y, m, 1)).getUTCDay();
+    const startDt = new Date(Date.UTC(y, m, 1 - firstDow));
+    const cells = [];
+    const a = drp.picking ? drp.picking : drp.from;
+    const b = drp.picking ? (drp.hover || drp.picking) : drp.to;
+    const lo = a && b ? (a <= b ? a : b) : a;
+    const hi = a && b ? (a <= b ? b : a) : a;
+
+    for (let i = 0; i < 42; i++) {
+      const dt = new Date(Date.UTC(startDt.getUTCFullYear(), startDt.getUTCMonth(), startDt.getUTCDate() + i));
+      const cy = dt.getUTCFullYear();
+      const cm = dt.getUTCMonth();
+      const cd = dt.getUTCDate();
+      const iso = isoDate(cy, cm, cd);
+      const out = cm !== m;
+      const isEdge = !out && (iso === lo || iso === hi);
+      const inRange = !out && lo && hi && iso > lo && iso < hi;
+      cells.push(el("button", {
+        type: "button",
+        "data-iso": iso,
+        class: `drp-day num${out ? " out" : ""}${isEdge ? " edge" : ""}${inRange ? " in" : ""}`,
+        text: String(cd),
+        onmouseenter: () => {
+          if (drp.picking && drp.hover !== iso) {
+            drp.hover = iso;
+            syncSelectionUi();
+          }
+        },
+        onclick: () => {
+          if (!drp.picking) {
+            drp.picking = iso;
+            drp.hover = iso;
+            drp.preset = null;
+            for (const p of pop.querySelectorAll(".drp-presets .pill")) p.classList.remove("on");
+            syncSelectionUi();
+          } else {
+            const f = drp.picking <= iso ? drp.picking : iso;
+            const e = drp.picking <= iso ? iso : drp.picking;
+            applyRange(f, e, null, true);
+          }
+        },
+      }));
+    }
+    return el("div", { class: "drp-cal" },
+      el("div", { class: "drp-mtitle", text: `${DRP_MONTHS[m]} ${y}` }),
+      el("div", { class: "drp-dows" }, DRP_DAYS.map((d) => el("span", { text: d }))),
+      el("div", { class: "drp-days" }, cells));
+  }
+
+  function shiftMonth(delta) {
+    const dt = new Date(Date.UTC(drp.viewY, drp.viewM + delta, 1));
+    drp.viewY = dt.getUTCFullYear();
+    drp.viewM = dt.getUTCMonth();
+    renderPop();
+  }
+
+  function renderPop() {
+    const narrow = window.matchMedia("(max-width: 639px)").matches;
+    const prev = new Date(Date.UTC(drp.viewY, drp.viewM - 1, 1));
+    const headText = drp.picking ? rangeText(drp.picking, drp.hover) : rangeText(drp.from, drp.to);
+    const cals = narrow
+      ? [monthGrid(drp.viewY, drp.viewM)]
+      : [monthGrid(prev.getUTCFullYear(), prev.getUTCMonth()), monthGrid(drp.viewY, drp.viewM)];
+    pop.replaceChildren(
+      el("div", { class: "drp-head" },
+        el("div", { class: "drp-selected" },
+          el("span", { class: "drp-k", text: "RENTANG TERPILIH" }),
+          el("span", { class: "drp-v num", text: headText })),
+        el("button", { type: "button", class: "drp-close", "aria-label": "Tutup", text: "×", onclick: closePop })),
+      el("div", { class: "drp-presets" }, presets().map((p) =>
+        el("button", {
+          type: "button",
+          class: `pill${drp.preset === p.id ? " on" : ""}`,
+          text: p.label,
+          onclick: () => applyRange(p.from, p.to, p.id, true),
+        }))),
+      el("div", { class: "drp-nav" },
+        el("button", { type: "button", class: "drp-arrow", "aria-label": "Bulan sebelumnya", text: "‹", onclick: () => shiftMonth(-1) }),
+        el("div", { class: "drp-cals" }, cals),
+        el("button", { type: "button", class: "drp-arrow", "aria-label": "Bulan berikutnya", text: "›", onclick: () => shiftMonth(1) })),
+      el("div", { class: "drp-foot", text: drp.picking ? "Klik tanggal akhir untuk menyelesaikan rentang." : "Klik tanggal mulai lalu klik tanggal akhir." }));
+  }
+
+  function positionPop() {
+    const r = btn.getBoundingClientRect();
+    const pw = pop.offsetWidth;
+    const ph = pop.offsetHeight;
+    let left = r.left;
+    if (left + pw > window.innerWidth - 12) left = Math.max(12, window.innerWidth - pw - 12);
+    let top = r.bottom + 8;
+    if (top + ph > window.innerHeight - 12) top = Math.max(12, r.top - ph - 8);
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+  }
+
+  function openPop() {
+    drp.open = true;
+    drp.picking = null;
+    drp.hover = null;
+    renderPop();
+    pop.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    positionPop();
+  }
+
+  function closePop() {
+    if (!drp.open) return;
+    drp.open = false;
+    drp.picking = null;
+    drp.hover = null;
+    pop.hidden = true;
+    btn.setAttribute("aria-expanded", "false");
+  }
+
+  pop.addEventListener("click", (ev) => ev.stopPropagation());
+  btn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    if (drp.open) closePop(); else openPop();
+  });
+  document.addEventListener("click", (ev) => {
+    if (drp.open && !pop.contains(ev.target) && !btn.contains(ev.target)) closePop();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && drp.open) { closePop(); btn.focus(); }
+  });
+  window.addEventListener("resize", () => { if (drp.open) { renderPop(); positionPop(); } });
+}
+
 // ---- wiring ----------------------------------------------------------------------------------
+initDateRangePicker();
 function showView(name) {
   for (const b of $("view").querySelectorAll("button")) b.classList.toggle("on", b.dataset.view === name);
   $("pane-trades").hidden = name !== "trades";
@@ -318,6 +593,13 @@ function showView(name) {
 
 $("view").addEventListener("click", (ev) => {
   if (ev.target.dataset && ev.target.dataset.view) showView(ev.target.dataset.view);
+});
+$("audit-tf").addEventListener("click", (ev) => {
+  const tf = ev.target.dataset && ev.target.dataset.tf;
+  if (!tf || !STEP[tf]) return;
+  view.tf = tf;
+  for (const b of $("audit-tf").querySelectorAll("button")) b.classList.toggle("on", b.dataset.tf === tf);
+  if (view.detail) drawChart(view.detail, ++view.token);
 });
 $("trade-filters").addEventListener("change", loadTrades);
 $("trade-filters").addEventListener("submit", (ev) => ev.preventDefault());

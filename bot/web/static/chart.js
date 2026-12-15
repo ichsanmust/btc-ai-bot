@@ -46,8 +46,209 @@ export function createCandleChart(el, opts = {}) {
   let step = opts.step || 60;  // bar length in seconds; setCandles may change it
   let firstTime = null;
   let lastTime = null;
+  let barMap = new Map();  // bar time (UTC) -> candle
   let lines = [];
   let rawMarkers = [];
+  let rawDots = [];
+  let dotNodes = [];
+  let rawSetup = null;
+  let setupHost = null;
+  let slBox = null;
+  let tpBox = null;
+  let dotsHost = null;
+  let tipNode = null;
+  let rafId = 0;
+
+  function ensureOverlay() {
+    const parent = el.parentElement;
+    if (!parent || dotsHost) return;
+    setupHost = document.createElement("div");
+    setupHost.className = "chart-setup";
+    slBox = document.createElement("div");
+    slBox.className = "setup-zone setup-sl";
+    slBox.hidden = true;
+    tpBox = document.createElement("div");
+    tpBox.className = "setup-zone setup-tp";
+    tpBox.hidden = true;
+    setupHost.append(slBox, tpBox);
+    dotsHost = document.createElement("div");
+    dotsHost.className = "chart-dots";
+    tipNode = document.createElement("div");
+    tipNode.className = "chart-tip";
+    tipNode.hidden = true;
+    parent.append(setupHost, dotsHost, tipNode);
+  }
+
+  function showTip(dot, x, y) {
+    if (!tipNode || !dotsHost) return;
+    tipNode.replaceChildren();
+    const head = document.createElement("div");
+    head.className = "tip-head";
+    const who = document.createElement("span");
+    who.className = "tip-who";
+    who.textContent = dot.who || "";
+    const ts = document.createElement("span");
+    ts.className = "tip-time num";
+    ts.textContent = dot.timeText || "";
+    head.append(who, ts);
+    tipNode.append(head);
+    if (dot.title) {
+      const main = document.createElement("div");
+      main.className = `tip-main${dot.tone ? ` ${dot.tone}` : ""}`;
+      main.textContent = dot.title;
+      tipNode.append(main);
+    }
+    if (dot.body) {
+      const body = document.createElement("div");
+      body.className = "tip-body";
+      body.textContent = dot.body;
+      tipNode.append(body);
+    }
+    tipNode.hidden = false;
+    const w = dotsHost.clientWidth;
+    const h = dotsHost.clientHeight;
+    const tw = tipNode.offsetWidth;
+    const th = tipNode.offsetHeight;
+    let left = x + 12;
+    if (left + tw > w - 8) left = Math.max(8, x - tw - 12);
+    let top = y - th - 12;
+    if (top < 8) top = Math.min(h - th - 8, y + 14);
+    tipNode.style.left = `${Math.round(left)}px`;
+    tipNode.style.top = `${Math.round(Math.max(8, top))}px`;
+  }
+
+  function hideTip() {
+    if (tipNode) tipNode.hidden = true;
+  }
+
+  function positionSetup(plotW, plotH) {
+    if (!slBox || !tpBox) return;
+    if (!rawSetup || firstTime == null) {
+      slBox.hidden = true;
+      tpBox.hidden = true;
+      return;
+    }
+    const s = rawSetup;
+    const b1 = Math.min(Math.max(Math.floor(s.start / step) * step, firstTime), lastTime);
+    const b2 = Math.min(Math.max(Math.floor(s.end / step) * step, firstTime), lastTime);
+    const x1Raw = chart.timeScale().timeToCoordinate(b1 + WIB_OFFSET);
+    const x2Raw = chart.timeScale().timeToCoordinate(b2 + WIB_OFFSET);
+    const yEntry = candles.priceToCoordinate(s.entry);
+    if (x1Raw == null || x2Raw == null || yEntry == null) {
+      slBox.hidden = true;
+      tpBox.hidden = true;
+      return;
+    }
+    const left = Math.max(0, Math.min(x1Raw, x2Raw));
+    const right = Math.min(plotW, Math.max(Math.max(x1Raw, x2Raw), left + 56));
+    const width = right - left;
+    if (width < 4) {
+      slBox.hidden = true;
+      tpBox.hidden = true;
+      return;
+    }
+    const placeZone = (box, yTarget, endTs = s.end, locked = false) => {
+      if (yTarget == null) {
+        box.hidden = true;
+        return;
+      }
+      const bEnd = Math.min(Math.max(Math.floor(endTs / step) * step, firstTime), lastTime);
+      const xEndRaw = chart.timeScale().timeToCoordinate(bEnd + WIB_OFFSET);
+      if (xEndRaw == null) {
+        box.hidden = true;
+        return;
+      }
+      const zRight = Math.min(plotW, Math.max(Math.max(x1Raw, xEndRaw), left + 40));
+      const zWidth = zRight - left;
+      const targetAbove = yTarget < yEntry;
+      const top = Math.max(0, Math.min(yEntry, yTarget));
+      const bottom = Math.min(plotH, Math.max(yEntry, yTarget));
+      const height = bottom - top;
+      if (height < 2 || zWidth < 4) {
+        box.hidden = true;
+        return;
+      }
+      box.hidden = false;
+      box.classList.toggle("edge-top", targetAbove);
+      box.classList.toggle("edge-bottom", !targetAbove);
+      box.classList.toggle("is-locked", !!locked);
+      box.style.left = `${left.toFixed(1)}px`;
+      box.style.top = `${top.toFixed(1)}px`;
+      box.style.width = `${zWidth.toFixed(1)}px`;
+      box.style.height = `${height.toFixed(1)}px`;
+    };
+    placeZone(slBox, s.sl != null ? candles.priceToCoordinate(s.sl) : null, s.end, s.slLocked);
+    placeZone(tpBox, s.tp != null ? candles.priceToCoordinate(s.tp) : null, s.tpEnd ?? s.end, false);
+  }
+
+  function positionDots() {
+    rafId = 0;
+    if (firstTime == null) return;
+    const w = el.clientWidth - 62;  // leave room for right price axis
+    const h = el.clientHeight - 26; // leave room for bottom time axis
+    positionSetup(w, h);
+    if (!dotsHost || !dotNodes.length) return;
+    const placed = [];
+    for (const item of dotNodes) {
+      const { dot, node } = item;
+      const bar = Math.min(Math.max(Math.floor(dot.time / step) * step, firstTime), lastTime);
+      const candle = barMap.get(bar);
+      const price = dot.price != null ? dot.price : (candle ? candle.close : null);
+      if (price == null) {
+        node.hidden = true;
+        continue;
+      }
+      const x = chart.timeScale().timeToCoordinate(bar + WIB_OFFSET);
+      const y = candles.priceToCoordinate(price);
+      if (x == null || y == null || x < 6 || x > w || y < 6 || y > h) {
+        node.hidden = true;
+        continue;
+      }
+      let px = x;
+      let py = y;
+      for (const p of placed) {
+        if (Math.abs(p[0] - px) < 11 && Math.abs(p[1] - py) < 11) {
+          py -= 14;
+        }
+      }
+      placed.push([px, py]);
+      item.x = px;
+      item.y = py;
+      node.hidden = false;
+      node.style.left = `${px.toFixed(1)}px`;
+      node.style.top = `${py.toFixed(1)}px`;
+    }
+  }
+
+  function scheduleDots() {
+    if (!rafId) rafId = requestAnimationFrame(positionDots);
+  }
+
+  function renderDotNodes() {
+    if (!dotsHost) return;
+    hideTip();
+    dotNodes = [];
+    dotsHost.replaceChildren();
+    for (const dot of rawDots) {
+      const node = document.createElement("button");
+      node.type = "button";
+      node.className = `chart-dot dot-${dot.kind || "manage"}`;
+      node.setAttribute("aria-label", `${dot.who || ""} ${dot.title || ""}`.trim());
+      node.hidden = true;
+      const item = { dot, node, x: 0, y: 0 };
+      node.addEventListener("mouseenter", () => showTip(dot, item.x, item.y));
+      node.addEventListener("focus", () => showTip(dot, item.x, item.y));
+      node.addEventListener("mouseleave", hideTip);
+      node.addEventListener("blur", hideTip);
+      dotNodes.push(item);
+      dotsHost.append(node);
+    }
+    scheduleDots();
+  }
+
+  chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleDots);
+  const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleDots) : null;
+  if (ro) ro.observe(el);
 
   function applyMarkers() {
     if (firstTime == null) {
@@ -74,7 +275,9 @@ export function createCandleChart(el, opts = {}) {
       volume.setData(sorted.map(toVol));
       firstTime = sorted.length ? sorted[0].time : null;
       lastTime = sorted.length ? sorted[sorted.length - 1].time : null;
+      barMap = new Map(sorted.map((c) => [c.time, c]));
       applyMarkers();
+      scheduleDots();
     },
     updateCandle(c) {
       if (lastTime != null && c.time < lastTime) return;  // the library rejects older bars
@@ -83,9 +286,11 @@ export function createCandleChart(el, opts = {}) {
       const grew = lastTime == null || c.time > lastTime;
       if (firstTime == null) firstTime = c.time;
       lastTime = c.time;
+      barMap.set(c.time, c);
       if (grew && rawMarkers.length) applyMarkers();
+      if (dotNodes.length || rawSetup) scheduleDots();
     },
-    setPriceLines({ entry = null, sl = null, tp = null, trailing = false } = {}) {
+    setPriceLines({ entry = null, sl = null, tp = null, trailing = false, tpTitle = "TP" } = {}) {
       for (const l of lines) candles.removePriceLine(l);
       lines = [];
       const add = (price, color, style, title) => {
@@ -94,11 +299,23 @@ export function createCandleChart(el, opts = {}) {
       };
       add(entry, C.text, LWC.LineStyle.Solid, "Entry");
       add(sl, C.down, LWC.LineStyle.Dashed, trailing ? "SL trail" : "SL");
-      add(tp, C.up, LWC.LineStyle.Dashed, "TP");
+      add(tp, C.up, LWC.LineStyle.Dashed, tpTitle);
     },
     setMarkers(markers) {
       rawMarkers = markers || [];
       applyMarkers();
+    },
+    /** Interactive hollow ring dots at exact (time, price) with hover tooltip. */
+    setDots(dots) {
+      ensureOverlay();
+      rawDots = dots || [];
+      renderDotNodes();
+    },
+    /** TradingView-style SL/TP setup box over [start, end]: {start, end, entry, sl, tp, slLabel, tpLabel}. */
+    setSetupBox(box) {
+      ensureOverlay();
+      rawSetup = box || null;
+      scheduleDots();
     },
     /** Step lines over the candles: [{points: [[time, value]], color, dashed}]; times snap onto bars. */
     setLines(defs) {
@@ -114,6 +331,10 @@ export function createCandleChart(el, opts = {}) {
       });
     },
     destroy() {
+      if (ro) ro.disconnect();
+      if (setupHost) setupHost.remove();
+      if (dotsHost) dotsHost.remove();
+      if (tipNode) tipNode.remove();
       chart.remove();
     },
   };
@@ -163,6 +384,10 @@ export function createLineChart(el) {
       chart.timeScale().fitContent();
     },
     destroy() {
+      if (ro) ro.disconnect();
+      if (setupHost) setupHost.remove();
+      if (dotsHost) dotsHost.remove();
+      if (tipNode) tipNode.remove();
       chart.remove();
     },
   };

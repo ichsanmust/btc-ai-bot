@@ -3,7 +3,7 @@ import { createCandleChart } from "/static/chart.js";
 import { onStatusMessage, startStatusCard } from "/static/status-card.js";
 import { api, connectWs, el, fmtDuration, fmtNum, fmtPrice, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
 
-const STEP = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400 };
+const STEP = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
 const TF_KEY = "btcbot.tf";
 const MAX_ACTIVITY = 50;
 const STATE_POLL_MS = 30000;
@@ -82,23 +82,45 @@ async function loadChange24h() {
 }
 
 // ---- chart ------------------------------------------------------------------------
-function markerFrom(m) {
-  const kind = (m.text.split(": ")[1] || "").split(" @")[0];
+function dotFrom(m) {
+  const [actor, ...rest] = (m.text || "").split(": ");
+  const detail = rest.join(": ") || m.text || "";
+  const timeText = `${fmtWib(m.time, true, true)} WIB`;
   if (m.kind === "ENTRY") {
     const long = m.side === "LONG";
-    return { time: m.time, position: long ? "belowBar" : "aboveBar", shape: long ? "arrowUp" : "arrowDown",
-             color: long ? PALETTE.up : PALETTE.down, text: m.side };
+    return {
+      time: m.time, price: m.price, kind: "entry", who: actor || "Paper Broker", timeText,
+      title: `Entry ${m.side}${m.price != null ? ` @ ${fmtPrice(m.price)}` : ""}`,
+      tone: long ? "up" : "down", body: "",
+    };
   }
-  if (m.kind === "EXIT") return { time: m.time, position: "inBar", shape: "circle", color: PALETTE.muted, text: kind };
-  if (!m.text.startsWith("Position Manager:")) return null;  // actions: Position Manager only
-  return { time: m.time, position: "aboveBar", shape: "square", color: PALETTE.text, text: ACTION_LABEL[kind] || kind };
+  if (m.kind === "EXIT") {
+    const isTp = detail.startsWith("TP");
+    const isSl = detail.startsWith("SL") || detail.startsWith("LIQUIDATION");
+    return {
+      time: m.time, price: m.price, kind: isTp ? "exit-up" : isSl ? "exit-down" : "exit",
+      who: actor || "Paper Broker", timeText, title: `Keluar ${detail}`,
+      tone: isTp ? "up" : isSl ? "down" : "", body: "",
+    };
+  }
+  const isPm = actor === "Position Manager";
+  return {
+    time: m.time, price: m.price, kind: isPm ? "manage" : "action",
+    who: actor || "Position Manager", timeText, title: detail, tone: "", body: "",
+  };
 }
 
 async function loadMarkers() {
-  if (view.firstTime == null) return;
+  const activeId = view.posId.AI;
+  if (view.firstTime == null || activeId == null) {
+    chart.setMarkers([]);
+    chart.setDots([]);
+    return;
+  }
   try {
     const rows = await api(`/api/markers?account=AI&start=${view.firstTime}&end=${now()}`);
-    chart.setMarkers(rows.map(markerFrom).filter(Boolean));
+    chart.setMarkers([]);
+    chart.setDots(rows.filter((m) => m.trade_id === activeId).map(dotFrom).filter(Boolean));
   } catch (e) {
     console.warn("markers:", e.message);
   }
@@ -110,6 +132,8 @@ async function loadChart() {
   const tf = view.tf;
   for (const b of $("tf").querySelectorAll("button")) b.classList.toggle("on", b.dataset.tf === tf);
   $("chart-note").textContent = "";
+  const loader = $("chart-loader");
+  if (loader) loader.hidden = false;
   view.last = null;  // no live updates until this timeframe's history is in
   let candles;
   try {
@@ -124,6 +148,7 @@ async function loadChart() {
   view.last = candles.length ? candles[candles.length - 1] : null;
   view.firstTime = candles.length ? candles[0].time : null;
   await loadMarkers();
+  if (token === view.chartToken && loader) loader.hidden = true;
 }
 
 function onTick(price, ts) {
@@ -176,7 +201,7 @@ function tradeRows(t, account) {
   const rows = [
     [pending ? `Entry (${t.order_type.toLowerCase()})` : "Entry", fmtPrice(pending ? t.entry_price : t.fill_price)],
     ["SL", t.sl_current !== t.sl_initial ? `${fmtPrice(t.sl_current)} / awal ${fmtPrice(t.sl_initial)}` : fmtPrice(t.sl_current)],
-    ["TP", t.tp == null ? "trailing" : fmtPrice(t.tp)],
+    ["TP", t.tp == null ? (t.tp_initial != null ? `trailing / awal ${fmtPrice(t.tp_initial)}` : "trailing") : fmtPrice(t.tp)],
     ["Size · Lev", `${fmtNum(t.qty_open, 4)} · ${t.leverage}x`],
   ];
   if (pending) {
@@ -203,14 +228,26 @@ function renderAI(t) {
     body.className = "empty";
     body.replaceChildren("Entry Agent menunggu setup.");
     chart.setPriceLines({});
+    chart.setSetupBox(null);
     return;
   }
   head.replaceChildren(sideSpan(t.side), ` · ${t.category}`, t.status === "PENDING" ? " · menunggu fill" : "");
   body.className = "sec-body";
   body.replaceChildren(kv(tradeRows(t, "AI")), ageBar(t),
     t.ai_reason ? el("div", { class: "reason" }, el("span", { class: "who", text: "Entry Agent" }), el("div", { text: t.ai_reason })) : null);
-  chart.setPriceLines({ entry: t.status === "PENDING" ? t.entry_price : t.fill_price, sl: t.sl_current, tp: t.tp,
-                        trailing: t.trail_active || t.tp == null });
+  const entryPrice = t.status === "PENDING" ? t.entry_price : t.fill_price;
+  const trailing = t.trail_active || t.tp == null;
+  const slLocked = t.sl_current != null && (t.side === "LONG" ? t.sl_current >= entryPrice : t.sl_current <= entryPrice);
+  const slRef = t.sl_initial ?? t.sl_current;
+  const risk = slRef != null ? Math.abs(entryPrice - slRef) : 0;
+  const rr = risk > 0 && t.tp != null ? Math.abs(t.tp - entryPrice) / risk : null;
+  chart.setSetupBox({
+    start: t.filled_ts || t.created_ts, end: now(), entry: entryPrice, sl: t.sl_current, tp: t.tp, slLocked,
+  });
+  chart.setPriceLines({
+    entry: entryPrice, sl: t.sl_current, tp: t.tp, trailing,
+    tpTitle: rr != null ? `TP (${fmtNum(rr, 2)}R)` : "TP",
+  });
 }
 
 function renderT1(t, arm) {
@@ -271,18 +308,12 @@ async function loadState() {
 const refreshState = throttle(loadState, 2000);
 
 // ---- activity and summary -----------------------------------------------------------
-function activityTsKind(actor) {
-  return actor === "Paper Broker" || actor === "Trailing Stop" ? "tick" : "server";
-}
-
 function activityRow(a) {
-  const kind = activityTsKind(a.actor);
-  const kindTitle = kind === "tick" ? "jam tick bursa" : "jam server";
   return el("div", { class: `feed-row${a.level === "warn" ? " warn" : ""}` },
     el("div", { class: "feed-top" },
       el("span", { class: "who", text: a.actor }),
-      el("span", { class: "num muted", title: `${fmtWib(a.ts, true, true)} WIB · ${kindTitle}`,
-        text: ` · ${fmtWib(a.ts, false, true)} (${kind})` })),
+      el("span", { class: "num muted", title: `${fmtWib(a.ts, true, true)} WIB`,
+        text: ` · ${fmtWib(a.ts, false, true)}` })),
     el("div", { class: "txt", text: a.text }));
 }
 

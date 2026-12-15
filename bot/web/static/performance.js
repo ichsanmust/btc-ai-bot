@@ -147,10 +147,13 @@ async function loadPeriods() {
 async function loadPerformance() {
   const key = $("period").value;
   const token = ++view.token;
+  const loader = $("chart-loader");
+  if (loader) loader.hidden = false;
   let perf;
   try {
     perf = await api(`/api/performance?period=${encodeURIComponent(key)}`);
   } catch (e) {
+    if (token === view.token && loader) loader.hidden = true;
     $("stats").replaceChildren(el("div", { class: "empty", text: e.message }));
     return;
   }
@@ -160,6 +163,7 @@ async function loadPerformance() {
   renderMvh(perf.manage_vs_hold);
   renderProgress(perf.progress);
   renderLlm(perf.llm);
+  if (loader) loader.hidden = true;
 }
 
 $("period").addEventListener("change", loadPerformance);

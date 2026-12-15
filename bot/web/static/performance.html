@@ -15,7 +15,12 @@
       <h3>Kurva R kumulatif &middot; AI vs T1 Baseline</h3>
       <select id="period" class="period" aria-label="Periode paper"><option value="current">Periode sekarang</option></select>
     </div>
-    <div class="chart chart-sm" id="curve"></div>
+    <div class="chart-wrap">
+      <div class="chart chart-sm" id="curve"></div>
+      <div class="chart-loader" id="chart-loader" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span><span>Memuat performa&hellip;</span>
+      </div>
+    </div>
     <div class="legend">
       <span><span>&#9473;</span> AI</span>
       <span class="muted"><span>&#9476;</span> T1 Baseline</span>

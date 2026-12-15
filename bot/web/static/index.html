@@ -26,15 +26,21 @@
           <button type="button" class="pill" data-tf="15m">15m</button>
           <button type="button" class="pill" data-tf="1h">1h</button>
           <button type="button" class="pill" data-tf="4h">4h</button>
+          <button type="button" class="pill" data-tf="1d">1D</button>
         </div>
-        <div class="chart" id="chart"></div>
+        <div class="chart-wrap">
+          <div class="chart" id="chart"></div>
+          <div class="chart-loader" id="chart-loader" aria-live="polite">
+            <span class="spinner" aria-hidden="true"></span><span>Memuat chart&hellip;</span>
+          </div>
+        </div>
         <div class="legend">
           <span><span>&#9473;</span> Entry</span>
           <span><span class="down">&#9476;</span> SL</span>
           <span><span class="up">&#9476;</span> TP</span>
-          <span><span class="up">&#9650;</span>/<span class="down">&#9660;</span> entry Entry Agent</span>
-          <span>&#9632; aksi Position Manager</span>
-          <span>&#9679; exit</span>
+          <span><span class="leg-dot dot-entry"></span> Entry</span>
+          <span><span class="leg-dot dot-manage"></span> Position Manager</span>
+          <span><span class="leg-dot dot-exit-up"></span>/<span class="leg-dot dot-exit-down"></span> Exit</span>
           <span class="legend-wib">waktu WIB</span>
         </div>
       </section>

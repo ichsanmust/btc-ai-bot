@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 
 CANDLE_TTL = 30
 MAX_CANDLES = 1500
-DEFAULT_CANDLES = 300
+DEFAULT_CANDLES = 1000
 RAW_MAX = 500
 TEST_COOLDOWN_S = 5
 _TRADE_COLUMNS = [c.name for c in Trade.__table__.columns]
@@ -207,7 +207,7 @@ async def get_status(request: Request):
 
 
 @router.get("/candles", dependencies=authed)
-async def get_candles(request: Request, tf: Literal["1m", "5m", "15m", "1h", "4h"] = "1h",
+async def get_candles(request: Request, tf: Literal["1m", "5m", "15m", "1h", "4h", "1d"] = "1h",
                       start: int | None = None, end: int | None = None):
     feed, cache = request.app.state.feed, request.app.state.candle_cache
     if feed is None:

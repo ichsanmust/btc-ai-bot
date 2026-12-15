@@ -131,7 +131,8 @@ def test_candles_proxied_and_cached(rig, monkeypatch):
     assert len(rig.feed.requests) == 2  # expired after 30s
     big = rig.client.get("/api/candles", params={"tf": "1m", "start": t0 - 3000 * 60, "end": t0}).json()
     assert len(big) == 1500 and big[-1]["time"] == t0
-    assert rig.client.get("/api/candles", params={"tf": "1d"}).status_code == 422
+    assert rig.client.get("/api/candles", params={"tf": "1w"}).status_code == 422
+    assert rig.client.get("/api/candles", params={"tf": "1d"}).status_code == 200
     assert rig.client.get("/api/candles", params={"tf": "5m"}).status_code == 200
 
 
