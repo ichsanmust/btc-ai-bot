@@ -2,38 +2,38 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Setting - BTC AI Bot</title>
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 <header id="nav"></header>
-<main class="page">
+<main class="page settings">
   <div class="grid-main">
-    <section class="card">
-      <div class="card-head"><h3>Pengaturan bot</h3><span class="muted">berlaku tanpa restart &middot; untuk trade baru</span></div>
-      <form class="card-body" id="settings-form" novalidate>
+    <section class="section">
+      <div class="section-head"><h3>Pengaturan bot</h3><span class="aside">berlaku tanpa restart &middot; untuk trade baru</span></div>
+      <form class="sec-body" id="settings-form" novalidate>
         <div id="settings-fields"><div class="muted">Memuat&hellip;</div></div>
-        <div class="actions">
+        <div class="actions save-bar">
           <button class="btn primary" type="submit" id="settings-save" disabled>Simpan</button>
           <span class="note" id="settings-msg" role="status"></span>
         </div>
       </form>
     </section>
     <div class="stack">
-      <section class="card">
-        <div class="card-head"><h3>Periode paper</h3><span class="muted" id="period-head"></span></div>
-        <div class="card-body">
+      <section class="section">
+        <div class="section-head"><h3>Periode paper</h3><span class="aside" id="period-head"></span></div>
+        <div class="sec-body">
           <p class="note">Satu periode bersama untuk akun AI dan T1. Saldo kedua akun kembali ke equity awal paper; histori tetap tersimpan dan bisa difilter per periode.</p>
           <div class="actions">
             <button class="btn" type="button" id="period-new" disabled>Mulai periode paper baru</button>
           </div>
-          <p class="error" id="period-msg" role="alert"></p>
+          <p class="note" id="period-msg" role="alert"></p>
         </div>
       </section>
-      <section class="card">
-        <div class="card-head"><h3>Tes koneksi</h3><span class="muted">memakai isi .env saat bot start</span></div>
-        <div class="card-body">
+      <section class="section">
+        <div class="section-head"><h3>Tes koneksi</h3><span class="aside">memakai isi .env saat bot start</span></div>
+        <div class="sec-body">
           <div class="actions">
             <button class="btn" type="button" id="test-telegram">Tes kirim Telegram</button>
             <span class="note" id="test-telegram-msg" role="status"></span>
@@ -45,9 +45,9 @@
           <p class="note" id="test-llm-reply"></p>
         </div>
       </section>
-      <section class="card">
-        <div class="card-head"><h3>Ganti password</h3></div>
-        <form class="card-body" id="password-form" novalidate>
+      <section class="section">
+        <div class="section-head"><h3>Ganti password</h3></div>
+        <form class="sec-body" id="password-form" novalidate>
           <div class="field">
             <label for="pw-old">Password lama</label>
             <input id="pw-old" name="old" type="password" autocomplete="current-password" required>

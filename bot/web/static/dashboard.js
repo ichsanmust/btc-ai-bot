@@ -1,13 +1,12 @@
 // Dashboard (spec 6.10): live chart, AI / T1 / Daily Brake cards, recent activity, period summary.
 import { createCandleChart } from "/static/chart.js";
 import { onStatusMessage, startStatusCard } from "/static/status-card.js";
-import { api, connectWs, el, fmtDuration, fmtNum, fmtPrice, fmtR, fmtWib, initShell } from "/static/shell.js";
+import { api, connectWs, el, fmtDuration, fmtNum, fmtPrice, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
 
 const STEP = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400 };
 const TF_KEY = "btcbot.tf";
 const MAX_ACTIVITY = 50;
 const STATE_POLL_MS = 30000;
-const COLORS = { up: "#26a69a", down: "#ef5350", text: "#d1d4dc", muted: "#787b86" };
 const ACTION_LABEL = { SL_MOVED: "SL", TP_RELEASED: "LEPAS TP", PARTIAL: "TUTUP 50%", AI_CLOSE: "TUTUP" };
 
 const $ = (id) => document.getElementById(id);
@@ -22,6 +21,7 @@ const view = {
   price: null,
   rBase: { AI: null, T1: null },  // {r0, p0, dir, qty, risk}: R is linear in price
   posId: { AI: null, T1: null },  // last seen active trade id per account
+  base24: null,        // close of the 1h candle 24 candles back (for the 24h change)
 };
 const chart = createCandleChart($("chart"), { step: STEP[view.tf] });
 
@@ -55,17 +55,43 @@ function kv(rows) {
   ]));
 }
 
+// ---- header price -------------------------------------------------------------------
+function renderPrice() {
+  if (view.price == null) return;
+  $("price-big").textContent = fmtPrice(view.price);
+  const chg = $("price-chg");
+  const b = view.base24;
+  if (b == null || !(b > 0)) {
+    chg.textContent = "";
+    chg.className = "price-chg num";
+    return;
+  }
+  const pct = ((view.price - b) / b) * 100;
+  chg.textContent = `${pct > 0 ? "+" : ""}${fmtNum(pct, 2)}% 24j`;
+  chg.className = ["price-chg", "num", pct > 0 ? "up" : pct < 0 ? "down" : ""].filter(Boolean).join(" ");
+}
+
+async function loadChange24h() {
+  try {
+    const c = await api("/api/candles?tf=1h");
+    view.base24 = c.length >= 25 ? c[c.length - 25].close : null;
+  } catch (e) {
+    console.warn("24h:", e.message);
+  }
+  renderPrice();
+}
+
 // ---- chart ------------------------------------------------------------------------
 function markerFrom(m) {
   const kind = (m.text.split(": ")[1] || "").split(" @")[0];
   if (m.kind === "ENTRY") {
     const long = m.side === "LONG";
     return { time: m.time, position: long ? "belowBar" : "aboveBar", shape: long ? "arrowUp" : "arrowDown",
-             color: long ? COLORS.up : COLORS.down, text: m.side };
+             color: long ? PALETTE.up : PALETTE.down, text: m.side };
   }
-  if (m.kind === "EXIT") return { time: m.time, position: "inBar", shape: "circle", color: COLORS.muted, text: kind };
+  if (m.kind === "EXIT") return { time: m.time, position: "inBar", shape: "circle", color: PALETTE.muted, text: kind };
   if (!m.text.startsWith("Position Manager:")) return null;  // actions: Position Manager only
-  return { time: m.time, position: "aboveBar", shape: "square", color: COLORS.text, text: ACTION_LABEL[kind] || kind };
+  return { time: m.time, position: "aboveBar", shape: "square", color: PALETTE.text, text: ACTION_LABEL[kind] || kind };
 }
 
 async function loadMarkers() {
@@ -102,6 +128,7 @@ async function loadChart() {
 
 function onTick(price, ts) {
   view.price = price;
+  renderPrice();
   const step = STEP[view.tf];
   const t = Math.floor(ts / step) * step;
   const last = view.last;
@@ -155,7 +182,7 @@ function tradeRows(t, account) {
   if (pending) {
     rows.push(["Kedaluwarsa", t.expires_ts ? fmtWib(t.expires_ts, true) : "—"]);
   } else {
-    rows.push(["R berjalan", el("span", { "data-live-r": account })]);
+    rows.push(["R berjalan", el("span", { class: "r-strong", "data-live-r": account })]);
     const limit = t.deadline_ts && t.filled_ts ? t.deadline_ts - t.filled_ts : null;
     rows.push(["Umur", `${fmtDuration(now() - t.filled_ts)} / ${limit ? fmtDuration(limit) : "—"}`]);
   }
@@ -179,9 +206,9 @@ function renderAI(t) {
     return;
   }
   head.replaceChildren(sideSpan(t.side), ` · ${t.category}`, t.status === "PENDING" ? " · menunggu fill" : "");
-  body.className = "card-body";
+  body.className = "sec-body";
   body.replaceChildren(kv(tradeRows(t, "AI")), ageBar(t),
-    t.ai_reason ? el("div", { class: "reason" }, el("span", { class: "who", text: "Entry Agent: " }), t.ai_reason) : null);
+    t.ai_reason ? el("div", { class: "reason" }, el("span", { class: "who", text: "Entry Agent" }), el("div", { text: t.ai_reason })) : null);
   chart.setPriceLines({ entry: t.status === "PENDING" ? t.entry_price : t.fill_price, sl: t.sl_current, tp: t.tp,
                         trailing: t.trail_active || t.tp == null });
 }
@@ -191,7 +218,7 @@ function renderT1(t, arm) {
   const body = $("t1-body");
   if (t) {
     head.replaceChildren(sideSpan(t.side));
-    body.className = "card-body";
+    body.className = "sec-body";
     body.replaceChildren(kv(tradeRows(t, "T1")));
     return;
   }
@@ -201,7 +228,7 @@ function renderT1(t, arm) {
     body.replaceChildren("Level stop belum terpasang (menunggu close 4h).");
     return;
   }
-  body.className = "card-body";
+  body.className = "sec-body";
   body.replaceChildren(kv([["Stop beli (kanal 55 · 4h)", fmtPrice(arm.hi)], ["Stop jual", fmtPrice(arm.lo)]]));
 }
 
@@ -209,7 +236,7 @@ function renderBrake(b) {
   $("brake-head").textContent = `reset ${fmtWib(b.reset_ts)} WIB`;
   const pnl = b.realized_today_pct;
   const body = $("brake-body");
-  body.className = "card-body";
+  body.className = "sec-body";
   body.replaceChildren(kv([
     ["Entry hari ini", `${b.entries} / ${b.max_entries}`],
     ["Rugi berturut", `${b.losing_streak} / ${b.max_losing_streak}`],
@@ -223,6 +250,7 @@ function applyState(state) {
   if (!state) return;
   view.state = state;
   if (state.price != null) view.price = state.price;
+  renderPrice();
   const { AI, T1 } = state.positions;
   view.posId = { AI: AI ? AI.id : null, T1: T1 ? T1.id : null };
   setBase("AI", AI, AI && AI.unrealized_r, state.price);
@@ -245,9 +273,10 @@ const refreshState = throttle(loadState, 2000);
 // ---- activity and summary -----------------------------------------------------------
 function activityRow(a) {
   return el("div", { class: `feed-row${a.level === "warn" ? " warn" : ""}` },
-    el("span", { class: "num muted", title: fmtWib(a.ts, true), text: fmtWib(a.ts) }),
-    el("span", { class: "who", text: a.actor }),
-    el("span", { class: "txt", text: a.text }));
+    el("div", { class: "feed-top" },
+      el("span", { class: "who", text: a.actor }),
+      el("span", { class: "num muted", title: fmtWib(a.ts, true), text: ` · ${fmtWib(a.ts)}` })),
+    el("div", { class: "txt", text: a.text }));
 }
 
 function renderActivity(items) {
@@ -272,11 +301,11 @@ async function loadActivity() {
 
 function statRow(label, s) {
   return el("tr", {},
-    el("td", { text: label }),
-    el("td", { class: "r num", text: String(s.trades) }),
-    el("td", { class: "r num", text: s.trades ? `${fmtNum(s.win_rate, 0)}%` : "—" }),
-    el("td", { class: "r" }, s.trades ? fmtR(s.total_r, "") : "—"),
-    el("td", { class: "r num", text: s.pf == null ? "—" : fmtNum(s.pf, 2) }));
+    el("td", { class: "who", text: label }),
+    el("td", { class: "r num", "data-label": "Trade", text: String(s.trades) }),
+    el("td", { class: "r num", "data-label": "Win", text: s.trades ? `${fmtNum(s.win_rate, 0)}%` : "—" }),
+    el("td", { class: "r", "data-label": "Total R" }, s.trades ? fmtR(s.total_r, "") : "—"),
+    el("td", { class: "r num", "data-label": "PF", text: s.pf == null ? "—" : fmtNum(s.pf, 2) }));
 }
 
 async function loadSummary() {
@@ -288,7 +317,7 @@ async function loadSummary() {
     return;
   }
   const mvh = perf.manage_vs_hold.total;
-  $("summary").replaceChildren(el("table", {},
+  $("summary").replaceChildren(el("table", { class: "table-blocks" },
     el("thead", {}, el("tr", {},
       el("th", {}), el("th", { class: "r", text: "Trade" }), el("th", { class: "r", text: "Win" }),
       el("th", { class: "r", text: "Total R" }), el("th", { class: "r", text: "PF" }))),
@@ -297,9 +326,9 @@ async function loadSummary() {
       statRow("T1 Baseline", perf.stats.T1),
       el("tr", {},
         el("td", { class: "muted", text: "AI manajemen vs tahan" }),
-        el("td", { class: "r num", text: String(mvh.trades) }),
+        el("td", { class: "r num", "data-label": "Trade", text: String(mvh.trades) }),
         el("td", {}),
-        el("td", { class: "r", title: `aktual ${fmtNum(mvh.actual_r)}R, jika ditahan ${fmtNum(mvh.hold_r)}R` },
+        el("td", { class: "r", "data-label": "Selisih R", title: `aktual ${fmtNum(mvh.actual_r)}R, jika ditahan ${fmtNum(mvh.hold_r)}R` },
           mvh.trades ? fmtR(mvh.delta_r, "") : "—"),
         el("td", {})))));
 }
@@ -364,10 +393,11 @@ function onMessage({ type, data }) {
 async function main() {
   const state = await initShell();
   applyState(state);
-  await Promise.all([loadChart(), loadActivity(), loadSummary()]);
+  await Promise.all([loadChart(), loadActivity(), loadSummary(), loadChange24h()]);
   startStatusCard();
   connectWs(onMessage);
   setInterval(loadState, STATE_POLL_MS);
+  setInterval(loadChange24h, 5 * 60 * 1000);
 }
 
 main();

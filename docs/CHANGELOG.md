@@ -30,6 +30,9 @@ git log --oneline -- bot/risk_guard.py
 ### Perbaikan bug
 - `d011732` Risk Guard memberi toleransi 0.01 di bawah min R:R, dan AI diminta mengincar R:R minimal min_rr + 0.1. Sebelumnya dua sinyal SHORT (02:00 dan 03:00) ditolak `rr_too_low` karena R:R 1.4987 dan 1.4999999. Detail: [fixes/2026-12-15-rr-rounding.md](superpowers/fixes/2026-12-15-rr-rounding.md). Deploy: lokal sejak 06:49 WIB; VPS belum (down).
 
+### Fitur
+- `2c1ebc4..edf26db` tampilan gaya X: latar hitam pekat, nyaman di laptop, tablet, dan iPhone, dengan menu bawah di HP. Fitur dan logika bot tidak berubah. Detail: [spec](superpowers/specs/2026-12-15-ui-gaya-x-design.md), [plan](superpowers/plans/2026-12-15-ui-gaya-x.md). Rollback: `git revert 2c1ebc4^..edf26db`. Deploy: belum
+
 ### Dokumen
 - Catatan diskusi pindah dari MySQL ke SQLite supaya migrasi, backup, export dan import lebih mudah; diputuskan tetap MySQL, tidak ada perubahan kode. Detail: [diskusi-database-portable.md](diskusi-database-portable.md).
 - Catatan bug fix di `docs/superpowers/fixes/`, changelog dirapikan jadi ringkasan, mockup brainstorming di `.superpowers/` masuk git.

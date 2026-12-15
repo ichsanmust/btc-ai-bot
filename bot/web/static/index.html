@@ -2,64 +2,68 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Dashboard - BTC AI Bot</title>
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 <header id="nav"></header>
 <main class="page">
-  <div class="grid-main">
-    <section class="card">
-      <div class="card-head">
-        <h3>BTC_USDT &middot; Perpetual <span class="muted" id="chart-note"></span></h3>
-        <div class="tf" id="tf">
-          <button type="button" data-tf="1m">1m</button>
-          <button type="button" data-tf="5m">5m</button>
-          <button type="button" data-tf="15m">15m</button>
-          <button type="button" data-tf="1h">1h</button>
-          <button type="button" data-tf="4h">4h</button>
+  <div class="dash">
+    <div class="col-main">
+      <section class="price-head" id="price-head">
+        <div class="label">BTC_USDT &middot; Perpetual <span id="chart-note"></span></div>
+        <div class="price-row">
+          <span class="price-big num" id="price-big">&mdash;</span>
+          <span class="price-chg num" id="price-chg"></span>
         </div>
-      </div>
-      <div class="chart" id="chart"></div>
-      <div class="legend">
-        <span><span>&#9473;</span> Entry</span>
-        <span><span class="down">&#9476;</span> SL</span>
-        <span><span class="up">&#9476;</span> TP</span>
-        <span><span class="up">&#9650;</span>/<span class="down">&#9660;</span> entry Entry Agent</span>
-        <span>&#9632; aksi Position Manager</span>
-        <span class="muted">&#9679; exit</span>
-        <span class="muted" style="margin-left:auto">waktu WIB</span>
-      </div>
-    </section>
-    <div class="stack">
-      <section class="card">
-        <div class="card-head"><h3>Status sistem</h3><span id="status-head" class="muted">update live &middot; waktu WIB</span></div>
+      </section>
+      <section class="section chart-sec">
+        <div class="pills" id="tf">
+          <button type="button" class="pill" data-tf="1m">1m</button>
+          <button type="button" class="pill" data-tf="5m">5m</button>
+          <button type="button" class="pill" data-tf="15m">15m</button>
+          <button type="button" class="pill" data-tf="1h">1h</button>
+          <button type="button" class="pill" data-tf="4h">4h</button>
+        </div>
+        <div class="chart" id="chart"></div>
+        <div class="legend">
+          <span><span>&#9473;</span> Entry</span>
+          <span><span class="down">&#9476;</span> SL</span>
+          <span><span class="up">&#9476;</span> TP</span>
+          <span><span class="up">&#9650;</span>/<span class="down">&#9660;</span> entry Entry Agent</span>
+          <span>&#9632; aksi Position Manager</span>
+          <span>&#9679; exit</span>
+          <span class="legend-wib">waktu WIB</span>
+        </div>
+      </section>
+      <section class="section area-activity">
+        <div class="section-head"><h3>Aktivitas terbaru</h3><span class="aside">waktu WIB</span></div>
+        <div class="feed" id="activity"><div class="empty">Memuat&hellip;</div></div>
+      </section>
+      <section class="section area-summary">
+        <div class="section-head"><h3>Ringkas periode ini</h3><a class="aside" href="/performance">Performa &rarr;</a></div>
+        <div id="summary"><div class="empty">Memuat&hellip;</div></div>
+      </section>
+    </div>
+    <div class="col-side">
+      <section class="section area-status">
+        <div class="section-head"><h3>Status sistem</h3><span id="status-head" class="aside">update live &middot; waktu WIB</span></div>
         <div id="status-body" class="empty">Memuat&hellip;</div>
       </section>
-      <section class="card">
-        <div class="card-head"><h3>Posisi AI</h3><span id="ai-head" class="muted"></span></div>
+      <section class="section area-ai">
+        <div class="section-head"><h3>Posisi AI</h3><span id="ai-head" class="aside"></span></div>
         <div id="ai-body" class="empty">Memuat&hellip;</div>
       </section>
-      <section class="card">
-        <div class="card-head"><h3>T1 Baseline</h3><span id="t1-head" class="muted"></span></div>
+      <section class="section area-t1">
+        <div class="section-head"><h3>T1 Baseline</h3><span id="t1-head" class="aside"></span></div>
         <div id="t1-body" class="empty">Memuat&hellip;</div>
       </section>
-      <section class="card">
-        <div class="card-head"><h3>Daily Brake</h3><span id="brake-head" class="muted"></span></div>
+      <section class="section area-brake">
+        <div class="section-head"><h3>Daily Brake</h3><span id="brake-head" class="aside"></span></div>
         <div id="brake-body" class="empty">Memuat&hellip;</div>
       </section>
     </div>
-  </div>
-  <div class="grid-two">
-    <section class="card">
-      <div class="card-head"><h3>Aktivitas terbaru</h3><span class="muted">waktu WIB</span></div>
-      <div class="feed" id="activity"><div class="empty">Memuat&hellip;</div></div>
-    </section>
-    <section class="card">
-      <div class="card-head"><h3>Ringkas periode ini</h3><a class="muted" href="/performance">Performa &rarr;</a></div>
-      <div id="summary"><div class="empty">Memuat&hellip;</div></div>
-    </section>
   </div>
 </main>
 <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
