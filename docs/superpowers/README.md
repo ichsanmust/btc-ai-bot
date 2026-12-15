@@ -49,7 +49,7 @@ Bug fix:
 | Tanggal | Topik | Spec | Plan | Status | Commit |
 |---|---|---|---|---|---|
 | 2026-12-14 | BTC AI Bot (desain revisi 2) | [design](specs/2026-12-14-btc-ai-bot-design.md) | [plan](plans/2026-12-14-btc-ai-bot.md) | Selesai | `9391325..24fdade` |
-| 2026-12-15 | Tampilan baru gaya X (hitam pekat) | [design](specs/2026-12-15-ui-gaya-x-design.md) | — | Disetujui | — |
+| 2026-12-15 | Tampilan baru gaya X (hitam pekat) | [design](specs/2026-12-15-ui-gaya-x-design.md) | [plan](plans/2026-12-15-ui-gaya-x.md) | Disetujui | — |
 
 ## Daftar bug fix
 
