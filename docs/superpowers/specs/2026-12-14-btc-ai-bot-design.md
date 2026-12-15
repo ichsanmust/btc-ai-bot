@@ -259,6 +259,8 @@ Semua halaman di belakang login kecuali `/login` dan `/api/health`. Data awal le
 
 ### 6.11 Tampilan (pilihan pemilik: palet A "Terminal klasik")
 
+Diganti oleh [spec tampilan gaya X](2026-12-15-ui-gaya-x-design.md).
+
 - Warna: latar `#131722`, panel `#1a1e29`, garis `#2a2e39`, teks `#d1d4dc`, teks redup `#787b86`, naik `#26a69a`, turun `#ef5350`, aksen `#5d7bd6` hanya untuk tab aktif/fokus/tombol utama.
 - Font biasa (Inter / system-ui) untuk semua teks dan angka, dengan `font-variant-numeric: tabular-nums`; tanpa font dari CDN.
 - Warna hanya dipakai untuk naik/turun, LONG/SHORT, dan PnL/R. Tanpa badge berwarna, gradien, glow, glassmorphism, emoji sebagai ikon, bayangan tebal, atau banner dekoratif.

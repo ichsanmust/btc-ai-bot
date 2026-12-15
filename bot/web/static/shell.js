@@ -1,4 +1,10 @@
 // Shared page shell: navigation, REST helper, live WebSocket, formatters (spec 6.10-6.11).
+// Satu-satunya tempat warna di JS (spec 5.1); nilainya sama dengan token di app.css.
+export const PALETTE = {
+  bg: "#000000", surface: "#16181c", line: "#2f3336", text: "#e7e9ea", muted: "#71767b",
+  up: "#00ba7c", down: "#f4212e", accent: "#1d9bf0",
+  upVol: "rgba(0, 186, 124, 0.35)", downVol: "rgba(244, 33, 46, 0.35)",
+};
 const WIB_OFFSET = 7 * 3600;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 const TABS = [["/", "Dashboard"], ["/audit", "Audit"], ["/performance", "Performa"], ["/settings", "Setting"]];
@@ -92,7 +98,7 @@ export async function api(path, opts = {}) {
 }
 
 // ---- nav ----------------------------------------------------------------------------
-const nav = { bot: null, feed: null, price: null, botEnabled: null, health: null, wsOpen: false };
+const nav = { bot: null, feed: null, dot: null, price: null, botEnabled: null, health: null, wsOpen: false };
 
 function renderBot() {
   if (!nav.bot) return;
@@ -103,6 +109,17 @@ function renderBot() {
   else if (nav.botEnabled) { label = "Bot aktif"; ok = true; }
   nav.bot.textContent = label;
   nav.bot.classList.toggle("ok", ok);
+  renderDot();
+}
+
+/** Satu titik gabungan untuk header HP: penuh jika bot aktif dan feed live. */
+function renderDot() {
+  if (!nav.dot || !nav.bot || !nav.feed) return;
+  const ok = nav.bot.classList.contains("ok") && nav.feed.classList.contains("ok");
+  nav.dot.classList.toggle("ok", ok);
+  const text = `${nav.bot.textContent} · ${nav.feed.textContent}`;
+  nav.dot.title = text;
+  nav.dot.setAttribute("aria-label", text);
 }
 
 function renderFeed() {
@@ -110,6 +127,7 @@ function renderFeed() {
   const live = nav.wsOpen && !!(nav.health && nav.health.feed_connected);
   nav.feed.textContent = !nav.wsOpen ? "Menyambung…" : live ? "Feed live" : "Feed putus";
   nav.feed.classList.toggle("ok", live);
+  renderDot();
 }
 
 export function setNavPrice(price) {
@@ -133,18 +151,26 @@ async function logout() {
 export async function initShell() {
   const host = document.getElementById("nav");
   const here = location.pathname.replace(/\/+$/, "") || "/";
+  const pageName = { "/": "dashboard", "/audit": "audit", "/performance": "performance", "/settings": "settings" }[here];
+  if (pageName) document.body.classList.add("page-" + pageName);
   nav.bot = el("span", { class: "stat", text: "Bot …" });
   nav.feed = el("span", { class: "stat", text: "Menyambung…" });
+  nav.dot = el("span", { class: "nav-dot", role: "img", title: "Bot … · Menyambung…", "aria-label": "Bot … · Menyambung…" });
   nav.price = el("span", { class: "num nav-price", text: "—" });
+  const tabs = (cls, label) => el("nav", { class: cls, "aria-label": label },
+    TABS.map(([href, label]) => el("a", { class: `tab${href === here ? " on" : ""}`, href, text: label })));
   host.replaceWith(el("header", { class: "nav", id: "nav" },
     el("span", { class: "brand", text: "BTC AI Bot" }),
     el("span", { class: "mode", text: "paper" }),
-    el("nav", { class: "tabs" },
-      TABS.map(([href, label]) => el("a", { class: `tab${href === here ? " on" : ""}`, href, text: label }))),
+    tabs("tabs", "Menu utama"),
     el("div", { class: "nav-right" },
       nav.bot, nav.feed,
-      el("span", {}, "BTC ", nav.price),
+      el("span", { class: "nav-pricewrap" }, "BTC ", nav.price),
+      nav.dot,
       el("button", { class: "linkbtn", type: "button", text: "Logout", onclick: logout }))));
+  document.body.append(tabs("bottom-nav", "Menu bawah"));
+  renderBot();
+  renderFeed();
   try {
     const state = await api("/api/state");
     setBotEnabled(state.bot_enabled);

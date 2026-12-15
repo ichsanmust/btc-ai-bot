@@ -122,7 +122,9 @@ async function loadSettings() {
 // ---- paper period ------------------------------------------------------------------------
 function setPeriodBlocked(reason) {
   $("period-new").disabled = !!reason;
-  $("period-msg").textContent = reason || "";
+  const msg = $("period-msg");
+  msg.className = "note";  // alasan tombol terkunci = catatan status, bukan error
+  msg.textContent = reason || "";
 }
 
 function renderPeriod(state) {
@@ -143,6 +145,7 @@ async function newPeriod() {
     if (e.status === 409) setPeriodBlocked(e.message);
     else {
       $("period-new").disabled = false;
+      $("period-msg").className = "error";
       $("period-msg").textContent = `Gagal: ${e.message}`;
     }
   }

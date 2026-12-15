@@ -1,12 +1,10 @@
-// Candlestick + volume chart on Lightweight Charts v4 (global LightweightCharts), palette A.
+// Candlestick + volume chart on Lightweight Charts v4 (global LightweightCharts), gaya X.
 // All times in and out are unix seconds UTC; the chart axis shows WIB (shifted internally).
+import { PALETTE } from "/static/shell.js";
+
 const WIB_OFFSET = 7 * 3600;
-const C = {
-  panel: "#1a1e29", border: "#2a2e39", text: "#d1d4dc", muted: "#787b86",
-  up: "#26a69a", down: "#ef5350",
-  upVol: "rgba(38, 166, 154, 0.35)", downVol: "rgba(239, 83, 80, 0.35)",
-};
-const FONT = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const C = PALETTE;
+const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 function toBar(c) {
   return { time: c.time + WIB_OFFSET, open: c.open, high: c.high, low: c.low, close: c.close };
@@ -25,14 +23,14 @@ export function createCandleChart(el, opts = {}) {
   const LWC = window.LightweightCharts;
   const chart = LWC.createChart(el, {
     autoSize: true,  // follows the element's CSS size
-    layout: { background: { type: "solid", color: C.panel }, textColor: C.muted, fontFamily: FONT, fontSize: 11 },
-    grid: { vertLines: { color: C.border }, horzLines: { color: C.border } },
-    rightPriceScale: { borderColor: C.border },
-    timeScale: { borderColor: C.border, timeVisible: true, secondsVisible: false, rightOffset: 4 },
+    layout: { background: { type: "solid", color: C.bg }, textColor: C.muted, fontFamily: FONT, fontSize: 12 },
+    grid: { vertLines: { visible: false }, horzLines: { color: C.line } },
+    rightPriceScale: { borderColor: C.line },
+    timeScale: { borderColor: C.line, timeVisible: true, secondsVisible: false, rightOffset: 4 },
     crosshair: {
       mode: LWC.CrosshairMode.Normal,
-      vertLine: { color: C.muted, labelBackgroundColor: C.border },
-      horzLine: { color: C.muted, labelBackgroundColor: C.border },
+      vertLine: { color: C.muted, labelBackgroundColor: C.line },
+      horzLine: { color: C.muted, labelBackgroundColor: C.line },
     },
     localization: { priceFormatter: (p) => p.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) },
   });
@@ -140,13 +138,13 @@ export function createLineChart(el) {
   const LWC = window.LightweightCharts;
   const chart = LWC.createChart(el, {
     autoSize: true,
-    layout: { background: { type: "solid", color: C.panel }, textColor: C.muted, fontFamily: FONT, fontSize: 11 },
-    grid: { vertLines: { color: C.border }, horzLines: { color: C.border } },
-    rightPriceScale: { borderColor: C.border },
-    timeScale: { borderColor: C.border, timeVisible: true, secondsVisible: false },
+    layout: { background: { type: "solid", color: C.bg }, textColor: C.muted, fontFamily: FONT, fontSize: 12 },
+    grid: { vertLines: { visible: false }, horzLines: { color: C.line } },
+    rightPriceScale: { borderColor: C.line },
+    timeScale: { borderColor: C.line, timeVisible: true, secondsVisible: false },
     crosshair: {
-      vertLine: { color: C.muted, labelBackgroundColor: C.border },
-      horzLine: { color: C.muted, labelBackgroundColor: C.border },
+      vertLine: { color: C.muted, labelBackgroundColor: C.line },
+      horzLine: { color: C.muted, labelBackgroundColor: C.line },
     },
     localization: { priceFormatter: (v) => `${v >= 0 ? "" : "−"}${Math.abs(v).toFixed(2)}R` },
   });

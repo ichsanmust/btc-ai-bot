@@ -1,9 +1,8 @@
 // Performa (spec 6.10): period picker, cumulative R curve AI vs T1, stats table, managed vs held,
 // progress toward the evaluation criteria, LLM cost.
 import { createLineChart } from "/static/chart.js";
-import { api, connectWs, el, fmtNum, fmtR, fmtWib, initShell } from "/static/shell.js";
+import { api, connectWs, el, fmtNum, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
 
-const COLORS = { text: "#d1d4dc", muted: "#787b86" };
 const ACTION_LABEL = { CLOSE_NOW: "Tutup sekarang", PARTIAL_CLOSE: "Tutup 50%", TIGHTEN_SL: "Perketat SL", RELEASE_TP: "Lepas TP" };
 
 const $ = (id) => document.getElementById(id);
@@ -41,8 +40,8 @@ function periodStart(key) {
 function renderCurve(perf, key) {
   const start = periodStart(key);
   curve.setSeries([
-    { points: withOrigin(perf.equity_curve.T1, start), color: COLORS.muted, dashed: true },
-    { points: withOrigin(perf.equity_curve.AI, start), color: COLORS.text },
+    { points: withOrigin(perf.equity_curve.T1, start), color: PALETTE.muted, dashed: true },
+    { points: withOrigin(perf.equity_curve.AI, start), color: PALETTE.text },
   ]);
 }
 
@@ -51,28 +50,28 @@ function statRow(label, s, muted = false) {
   const has = s.trades > 0;
   return el("tr", {},
     el("td", { class: muted ? "muted" : "", text: label }),
-    el("td", { class: "r num", text: String(s.trades) }),
-    el("td", { class: "r num", text: has ? pct(s.win_rate) : "—" }),
-    el("td", { class: "r" }, has ? fmtR(s.total_r, "") : "—"),
-    el("td", { class: "r" }, has ? fmtR(s.avg_r, "") : "—"),
-    el("td", { class: "r num", text: pf(s.pf) }),
-    el("td", { class: "r" }, has ? fmtR(s.max_dd_r, "") : "—"));
+    el("td", { class: "r num", text: String(s.trades), "data-label": "Trade" }),
+    el("td", { class: "r num", text: has ? pct(s.win_rate) : "—", "data-label": "Win" }),
+    el("td", { class: muted ? "r" : "r big-r", "data-label": "Total R" }, has ? fmtR(s.total_r, "") : "—"),
+    el("td", { class: "r", "data-label": "Avg R" }, has ? fmtR(s.avg_r, "") : "—"),
+    el("td", { class: "r num", text: pf(s.pf), "data-label": "PF" }),
+    el("td", { class: "r", "data-label": "Max DD R" }, has ? fmtR(s.max_dd_r, "") : "—"));
 }
 
 function expectedRow(e) {
   return el("tr", {},
     el("td", { class: "muted", text: "T1 ekspektasi backtest" }),
-    el("td", { class: "r num muted", text: `${fmtNum(e.trades_per_month, 1)}/bln` }),
-    el("td", { class: "r num muted", text: pct(e.win_rate) }),
-    el("td", { class: "r muted", text: "—" }),
-    el("td", { class: "r" }, fmtR(e.avg_r, "")),
-    el("td", { class: "r num muted", text: pf(e.pf) }),
-    el("td", { class: "r muted", text: "—" }));
+    el("td", { class: "r num muted", text: `${fmtNum(e.trades_per_month, 1)}/bln`, "data-label": "Trade" }),
+    el("td", { class: "r num muted", text: pct(e.win_rate), "data-label": "Win" }),
+    el("td", { class: "r muted", text: "—", "data-label": "Total R" }),
+    el("td", { class: "r", "data-label": "Avg R" }, fmtR(e.avg_r, "")),
+    el("td", { class: "r num muted", text: pf(e.pf), "data-label": "PF" }),
+    el("td", { class: "r muted", text: "—", "data-label": "Max DD R" }));
 }
 
 function renderStats(perf) {
   const st = perf.stats;
-  $("stats").replaceChildren(el("table", {},
+  $("stats").replaceChildren(el("table", { class: "table-blocks" },
     el("thead", {}, el("tr", {}, ["", "Trade", "Win", "Total R", "Avg R", "PF", "Max DD R"].map((h, i) =>
       el("th", { class: i ? "r" : "", text: h })))),
     el("tbody", {},
@@ -88,14 +87,14 @@ function mvhRow(label, d, muted = false) {
   const has = d.trades > 0;
   return el("tr", {},
     el("td", { class: muted ? "muted" : "", text: label }),
-    el("td", { class: "r num", text: String(d.trades) }),
-    el("td", { class: "r" }, has ? fmtR(d.actual_r, "") : "—"),
-    el("td", { class: "r" }, has ? fmtR(d.hold_r, "") : "—"),
-    el("td", { class: "r" }, has ? fmtR(d.delta_r, "") : "—"));
+    el("td", { class: "r num", text: String(d.trades), "data-label": "Jumlah" }),
+    el("td", { class: "r", "data-label": "R aktual" }, has ? fmtR(d.actual_r, "") : "—"),
+    el("td", { class: "r", "data-label": "R jika ditahan" }, has ? fmtR(d.hold_r, "") : "—"),
+    el("td", { class: "r", "data-label": "Selisih" }, has ? fmtR(d.delta_r, "") : "—"));
 }
 
 function renderMvh(m) {
-  $("mvh").replaceChildren(el("table", {},
+  $("mvh").replaceChildren(el("table", { class: "table-blocks" },
     el("thead", {}, el("tr", {}, ["Tindakan", "Jumlah", "R aktual", "R jika ditahan", "Selisih"].map((h, i) =>
       el("th", { class: i ? "r" : "", text: h })))),
     el("tbody", {},
@@ -111,7 +110,7 @@ function progressBar(value, target) {
 function renderProgress(p) {
   const beats = p.beats_t1 == null ? "belum bisa dinilai" : p.beats_t1 ? "ya" : "belum";
   const box = $("progress");
-  box.className = "card-body";
+  box.className = "sec-body";
   box.replaceChildren(
     kv([
       [`Trade AI (≥ ${p.target_trades})`, `${p.ai_trades} / ${p.target_trades}`],
@@ -123,7 +122,7 @@ function renderProgress(p) {
 
 function renderLlm(l) {
   const box = $("llm");
-  box.className = "card-body";
+  box.className = "sec-body";
   box.replaceChildren(kv([
     ["Panggilan", fmtNum(l.calls, 0)],
     ["Token prompt", fmtNum(l.prompt_tokens, 0)],

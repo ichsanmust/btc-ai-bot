@@ -1,10 +1,9 @@
 // Audit (spec 6.10): trade list + filters, trade chart with decision markers and stepped SL, decision trail,
 // actual vs held, and the separate "Keputusan tanpa trade" list.
 import { createCandleChart } from "/static/chart.js";
-import { api, connectWs, el, fmtDuration, fmtNum, fmtPrice, fmtR, fmtWib, initShell } from "/static/shell.js";
+import { api, connectWs, el, fmtDuration, fmtNum, fmtPrice, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
 
 const WIB_OFFSET = 7 * 3600;
-const COLORS = { up: "#26a69a", down: "#ef5350", text: "#d1d4dc", muted: "#787b86" };
 const CLOSE_KINDS = ["SL", "TP", "TRAIL", "LIQUIDATION", "TIME", "AI_CLOSE"];
 const ACTION_LABEL = {
   HOLD: "TAHAN", TIGHTEN_SL: "PERKETAT SL", PARTIAL_CLOSE: "TUTUP 50%", RELEASE_TP: "LEPAS TP",
@@ -36,17 +35,27 @@ function wibDate(value) {
 
 // ---- trade list ---------------------------------------------------------------------
 function outcomeCell(t) {
-  if (t.status === "CLOSED") return el("td", { class: "r" }, fmtR(t.r_multiple, ""));
-  return el("td", { class: "r muted", text: t.status });
+  if (t.status === "CLOSED") return el("td", { class: "r c-r" }, fmtR(t.r_multiple, ""));
+  return el("td", { class: "r c-r muted", text: t.status });
+}
+
+/** Enter / Space on a focused row does the same as a click (Space must not scroll the page). */
+function onRowKey(ev, act) {
+  if (ev.key === "Enter" || ev.key === " ") {
+    ev.preventDefault();
+    act();
+  }
 }
 
 function tradeRow(t) {
-  return el("tr", { class: `pick${view.selected === t.id ? " sel" : ""}`, "data-id": t.id, onclick: () => selectTrade(t.id) },
-    el("td", { class: "num", text: fmtWib(t.filled_ts || t.created_ts, true) }),
-    el("td", { text: t.account }),
-    el("td", {}, sideSpan(t.side)),
-    el("td", { text: t.category }),
-    el("td", { class: "muted", text: t.exit_reason || "—" }),
+  const open = () => selectTrade(t.id);
+  return el("tr", { class: `pick${view.selected === t.id ? " sel" : ""}`, "data-id": t.id, tabindex: "0",
+                    ...(view.selected === t.id ? { "aria-current": "true" } : {}), onclick: open, onkeydown: (ev) => onRowKey(ev, open) },
+    el("td", { class: "c-time num", text: fmtWib(t.filled_ts || t.created_ts, true) }),
+    el("td", { class: "c-acct", text: t.account }),
+    el("td", { class: "c-side" }, sideSpan(t.side)),
+    el("td", { class: "c-cat", text: t.category }),
+    el("td", { class: "c-exit muted", "data-label": "Keluar", text: t.exit_reason || "—" }),
     outcomeCell(t));
 }
 
@@ -79,7 +88,7 @@ function span(t) {
 function decisionMarker(d) {
   if (d.agent !== "Position Manager") return null;
   const label = ACTION_LABEL[d.action] || d.action;
-  return { time: d.ts, position: "aboveBar", shape: "square", color: COLORS.text,
+  return { time: d.ts, position: "aboveBar", shape: "square", color: PALETTE.text,
            text: d.status === "ACCEPTED" || d.action === "HOLD" ? label : `${label} (${STATUS_LABEL[d.status] || d.status})` };
 }
 
@@ -87,12 +96,12 @@ function eventMarker(e, t) {
   if (e.kind === "FILLED") {
     const long = t.side === "LONG";
     return { time: e.ts, position: long ? "belowBar" : "aboveBar", shape: long ? "arrowUp" : "arrowDown",
-             color: long ? COLORS.up : COLORS.down, text: `${t.side} ${fmtPrice(e.price)}` };
+             color: long ? PALETTE.up : PALETTE.down, text: `${t.side} ${fmtPrice(e.price)}` };
   }
   if (CLOSE_KINDS.includes(e.kind)) {
     const r = e.detail.r;
     const rText = r == null ? "" : ` ${r > 0 ? "+" : ""}${fmtNum(r, 2)}R`;
-    return { time: e.ts, position: "inBar", shape: "circle", color: COLORS.muted, text: `${e.kind}${rText}` };
+    return { time: e.ts, position: "inBar", shape: "circle", color: PALETTE.muted, text: `${e.kind}${rText}` };
   }
   return null;
 }
@@ -111,8 +120,8 @@ function levelLines(t, events, end) {
   }
   sl.push([end, sl[sl.length - 1][1]]);
   return [
-    { points: sl, color: COLORS.down, dashed: true },
-    { points: [[from, t.tp_initial], [tpEnd, t.tp_initial]], color: COLORS.up, dashed: true },
+    { points: sl, color: PALETTE.down, dashed: true },
+    { points: [[from, t.tp_initial], [tpEnd, t.tp_initial]], color: PALETTE.up, dashed: true },
   ];
 }
 
@@ -234,10 +243,14 @@ function renderHead(t) {
     `entry ${fmtPrice(t.fill_price ?? t.entry_price)} · SL awal ${fmtPrice(t.sl_initial)} · TP awal ${fmtPrice(t.tp_initial)}`;
 }
 
-async function selectTrade(id) {
+async function selectTrade(id, scroll = true) {
   const token = ++view.token;
   view.selected = id;
-  for (const tr of $("trades").querySelectorAll("tr[data-id]")) tr.classList.toggle("sel", Number(tr.dataset.id) === id);
+  for (const tr of $("trades").querySelectorAll("tr[data-id]")) {
+    const on = Number(tr.dataset.id) === id;
+    tr.classList.toggle("sel", on);
+    if (on) tr.setAttribute("aria-current", "true"); else tr.removeAttribute("aria-current");
+  }
   history.replaceState(null, "", `#trade=${id}`);
   let detail;
   try {
@@ -250,21 +263,26 @@ async function selectTrade(id) {
   renderHead(detail.trade);
   renderCmp(detail.trade, detail.counterfactual);
   renderTrace(detail);
+  // Di bawah 1200px detail ada di bawah daftar: gulir ke sana. Di layar lebar dua kolom, tidak perlu.
+  if (scroll && window.matchMedia("(max-width: 1199px)").matches) {
+    $("detail-title").closest(".card").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
   await drawChart(detail, token);
 }
 
 // ---- decisions without a trade -------------------------------------------------------------
 function ndRows(d) {
-  const raw = el("tr", { hidden: true },
+  const raw = el("tr", { class: "raw-row", hidden: true },
     el("td", { colspan: 7 }, el("pre", { class: "raw", text: d.raw_response || "(jawaban kosong)" })));
-  const row = el("tr", { class: "pick", onclick: () => { raw.hidden = !raw.hidden; } },
-    el("td", { class: "num", text: fmtWib(d.ts, true) }),
-    el("td", { text: d.role }),
-    el("td", { class: "muted", text: d.trigger }),
-    el("td", { text: d.action }),
-    el("td", { class: d.status === "NO_ACTION" ? "" : "down", text: ND_STATUS[d.status] || d.status }),
-    el("td", { class: "txt" }, reasonOf(d) || "", d.guard_reason ? el("div", { class: "muted", text: `Risk Guard: ${d.guard_reason}` }) : null),
-    el("td", { class: "r num muted", text: d.prompt_tokens == null ? "—" : String((d.prompt_tokens || 0) + (d.completion_tokens || 0)) }));
+  const toggle = () => { raw.hidden = !raw.hidden; };
+  const row = el("tr", { class: "pick", tabindex: "0", onclick: toggle, onkeydown: (ev) => onRowKey(ev, toggle) },
+    el("td", { class: "c-time num", text: fmtWib(d.ts, true) }),
+    el("td", { class: "c-role", text: d.role }),
+    el("td", { class: "c-trig muted", text: d.trigger }),
+    el("td", { class: "c-act", text: d.action }),
+    el("td", { class: `c-status${d.status === "NO_ACTION" ? "" : " down"}`, text: ND_STATUS[d.status] || d.status }),
+    el("td", { class: "c-reason txt" }, reasonOf(d) || "", d.guard_reason ? el("div", { class: "muted", text: `Risk Guard: ${d.guard_reason}` }) : null),
+    el("td", { class: "r c-tok num muted", ...(d.prompt_tokens == null ? {} : { "data-label": "token" }), text: d.prompt_tokens == null ? "—" : String((d.prompt_tokens || 0) + (d.completion_tokens || 0)) }));
   return [row, raw];
 }
 
@@ -303,7 +321,7 @@ async function main() {
   connectWs(() => {});  // nav price and status only
   await loadTrades();
   const m = /^#trade=(\d+)$/.exec(location.hash);
-  if (m) selectTrade(Number(m[1]));
+  if (m) selectTrade(Number(m[1]), false);
 }
 
 main();
