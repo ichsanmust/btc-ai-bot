@@ -41,8 +41,8 @@
       </form>
       <div class="scroll">
         <table class="table-blocks table-trades">
-          <thead><tr><th>Waktu</th><th>Akun</th><th>Arah</th><th>Jenis</th><th>Keluar</th><th class="r">R</th></tr></thead>
-          <tbody id="trades"><tr><td colspan="6" class="muted">Memuat&hellip;</td></tr></tbody>
+          <thead><tr><th>ID</th><th>Waktu</th><th>Akun</th><th>Arah</th><th>Jenis</th><th>Keluar</th><th class="r" title="Hasil trade dalam satuan R (atau status jika masih aktif)">Hasil</th></tr></thead>
+          <tbody id="trades"><tr><td colspan="7" class="muted">Memuat&hellip;</td></tr></tbody>
         </table>
       </div>
     </section>
@@ -55,6 +55,7 @@
         <button type="button" class="pill" data-tf="1h">1h</button>
         <button type="button" class="pill" data-tf="4h">4h</button>
         <button type="button" class="pill" data-tf="1d">1D</button>
+        <button type="button" class="pill pill-reset" id="chart-reset" title="Kembalikan zoom &amp; posisi chart ke awal">Auto</button>
       </div>
       <div class="chart-wrap">
         <div class="chart chart-sm" id="chart"></div>

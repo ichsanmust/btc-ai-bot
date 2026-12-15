@@ -7,7 +7,12 @@ const STEP = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 8
 const TF_KEY = "btcbot.tf";
 const MAX_ACTIVITY = 50;
 const STATE_POLL_MS = 30000;
-const ACTION_LABEL = { SL_MOVED: "SL", TP_RELEASED: "LEPAS TP", PARTIAL: "TUTUP 50%", AI_CLOSE: "TUTUP" };
+const ACTION_LABEL = {
+  HOLD: "TAHAN", TIGHTEN_SL: "PERKETAT SL", PARTIAL_CLOSE: "TUTUP 50%", RELEASE_TP: "LEPAS TP",
+  CLOSE_NOW: "TUTUP", SL_MOVED: "SL", TP_RELEASED: "LEPAS TP", PARTIAL: "TUTUP 50%", AI_CLOSE: "TUTUP",
+};
+const STATUS_LABEL = { PENDING: "menunggu Risk Guard", ACCEPTED: "diterima", REJECTED: "ditolak Risk Guard", FAILED: "gagal", NO_ACTION: "tanpa aksi" };
+const CLOSE_KINDS = ["SL", "TP", "TRAIL", "LIQUIDATION", "TIME", "AI_CLOSE"];
 
 const $ = (id) => document.getElementById(id);
 const now = () => Math.floor(Date.now() / 1000);
@@ -82,32 +87,55 @@ async function loadChange24h() {
 }
 
 // ---- chart ------------------------------------------------------------------------
-function dotFrom(m) {
-  const [actor, ...rest] = (m.text || "").split(": ");
-  const detail = rest.join(": ") || m.text || "";
-  const timeText = `${fmtWib(m.time, true, true)} WIB`;
-  if (m.kind === "ENTRY") {
-    const long = m.side === "LONG";
-    return {
-      time: m.time, price: m.price, kind: "entry", who: actor || "Paper Broker", timeText,
-      title: `Entry ${m.side}${m.price != null ? ` @ ${fmtPrice(m.price)}` : ""}`,
-      tone: long ? "up" : "down", body: "",
-    };
-  }
-  if (m.kind === "EXIT") {
-    const isTp = detail.startsWith("TP");
-    const isSl = detail.startsWith("SL") || detail.startsWith("LIQUIDATION");
-    return {
-      time: m.time, price: m.price, kind: isTp ? "exit-up" : isSl ? "exit-down" : "exit",
-      who: actor || "Paper Broker", timeText, title: `Keluar ${detail}`,
-      tone: isTp ? "up" : isSl ? "down" : "", body: "",
-    };
-  }
-  const isPm = actor === "Position Manager";
+function decisionDot(d) {
+  if (d.agent !== "Position Manager") return null;
+  const p = d.parsed || {};
+  const label = ACTION_LABEL[d.action] || d.action;
+  const st = STATUS_LABEL[d.status] || d.status;
+  const text = d.action === "TIGHTEN_SL" && p.new_stop_loss != null ? `${label} → ${fmtPrice(p.new_stop_loss)}` : label;
+  const price = p.new_stop_loss ?? p.price ?? null;
+  const reason = (p && p.reason) || "";
   return {
-    time: m.time, price: m.price, kind: isPm ? "manage" : "action",
-    who: actor || "Position Manager", timeText, title: detail, tone: "", body: "",
+    time: d.ts, price, kind: "manage",
+    who: d.agent, timeText: `${fmtWib(d.ts, true, true)} WIB`,
+    title: `${text} · ${d.trigger} · ${st}`,
+    tone: d.status === "REJECTED" || d.status === "FAILED" ? "down" : "",
+    body: reason || (d.guard_reason ? `Risk Guard: ${fmtGuardReason(d.guard_reason)}` : ""),
   };
+}
+
+function eventDot(e, t) {
+  const timeText = `${fmtWib(e.ts, true, true)} WIB`;
+  if (e.kind === "FILLED") {
+    return {
+      time: e.ts, price: e.price ?? t.fill_price ?? t.entry_price, kind: "entry",
+      who: e.actor, timeText,
+      title: `Entry ${t.side} @ ${fmtPrice(e.price ?? t.fill_price)}`,
+      tone: t.side === "LONG" ? "up" : "down",
+      body: t.ai_reason || `SL ${fmtPrice(t.sl_initial)} · TP ${fmtPrice(t.tp_initial)}`,
+    };
+  }
+  if (CLOSE_KINDS.includes(e.kind)) {
+    const r = e.detail.r;
+    const rText = r == null ? "" : ` · ${r > 0 ? "+" : ""}${fmtNum(r, 2)}R`;
+    const kind = r == null ? "exit" : r >= 0 ? "exit-up" : "exit-down";
+    return {
+      time: e.ts, price: e.price, kind, who: e.actor, timeText,
+      title: `Keluar ${e.kind} @ ${fmtPrice(e.price)}${rText}`,
+      tone: r == null ? "" : r > 0 ? "up" : r < 0 ? "down" : "", body: "",
+    };
+  }
+  if (e.kind === "PARTIAL" || e.kind === "SL_MOVED" || e.kind === "TP_RELEASED") {
+    const d = e.detail || {};
+    const title = e.kind === "SL_MOVED" ? `SL ${fmtPrice(d.old)} → ${fmtPrice(d.new)}`
+      : e.kind === "TP_RELEASED" ? `lepas TP ${fmtPrice(d.old_tp)} · SL ${fmtPrice(d.old_sl)} → ${fmtPrice(d.new_sl)}`
+      : `tutup ${fmtNum(d.qty, 4)} BTC @ ${fmtPrice(e.price)}`;
+    return {
+      time: e.ts, price: e.price ?? d.new ?? d.new_sl ?? null, kind: "action",
+      who: e.actor, timeText, title, tone: "", body: "",
+    };
+  }
+  return null;
 }
 
 async function loadMarkers() {
@@ -118,9 +146,14 @@ async function loadMarkers() {
     return;
   }
   try {
-    const rows = await api(`/api/markers?account=AI&start=${view.firstTime}&end=${now()}`);
+    const detail = await api(`/api/trades/${activeId}`);
+    const t = detail.trade;
+    const dots = [
+      ...detail.events.map((e) => eventDot(e, t)),
+      ...detail.decisions.map(decisionDot),
+    ].filter(Boolean);
     chart.setMarkers([]);
-    chart.setDots(rows.filter((m) => m.trade_id === activeId).map(dotFrom).filter(Boolean));
+    chart.setDots(dots);
   } catch (e) {
     console.warn("markers:", e.message);
   }
@@ -420,6 +453,7 @@ $("tf").addEventListener("click", (ev) => {
   localStorage.setItem(TF_KEY, tf);
   loadChart();
 });
+$("chart-reset").addEventListener("click", () => chart.resetView());
 
 let opened = false;
 function onMessage({ type, data }) {

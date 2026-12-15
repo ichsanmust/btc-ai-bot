@@ -35,6 +35,21 @@ function row(k, v, id) {
   return [el("span", { class: "k", text: k }), el("span", { class: "v", id }, v)];
 }
 
+/** Turns trade ID references (#id) into clickable pill badges linking to /audit#trade=<id> (XSS-safe). */
+function linkTradeIds(text) {
+  if (!text) return [];
+  return String(text).split(/(#\d+)/g).filter(Boolean).map((part) => {
+    const m = /^#(\d+)$/.exec(part);
+    if (!m) return part;
+    return el("a", {
+      class: "pos-badge num",
+      href: `/audit#trade=${m[1]}`,
+      title: `Lihat detail posisi #${m[1]} di Audit`,
+      text: part,
+    });
+  });
+}
+
 function render() {
   const d = view.data;
   const body = $("status-body");
@@ -52,8 +67,8 @@ function render() {
       ...row("T1 Baseline", `cek 4h ${fmtWib(t1.next_ts)} WIB · ${t1.note}`),
       ...row("LLM hari ini", `${llm.calls} panggilan · ${llm.failed} gagal · rata-rata ${secs(llm.avg_latency_ms)}`),
     ]),
-    el("div", { class: "status-watch" }, d.watch.length
-      ? d.watch.map((w) => el("div", { class: "note", text: w }))
+    el("div", { class: `status-watch${d.watch.length ? " active" : ""}` }, d.watch.length
+      ? d.watch.map((w) => el("div", { class: "note" }, ...linkTradeIds(w)))
       : [el("div", { class: "note", text: "Tidak ada pantauan khusus saat ini." })]),
   );
   tickClock();
@@ -80,7 +95,7 @@ function tickClock() {
     if (n.blocked) next += ` (ditahan: ${n.blocked})`;
     if (now > n.ts + 8 && !busy) scheduleLoad(0);  // the check ran: fetch the new schedule
   }
-  $("st-next").textContent = next;
+  $("st-next").replaceChildren(...linkTradeIds(next));
 }
 
 async function load() {

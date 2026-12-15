@@ -35,9 +35,25 @@ function wibDate(value) {
 }
 
 // ---- trade list ---------------------------------------------------------------------
+function exitBadge(t) {
+  if (!t.exit_reason) return "—";
+  const r = t.exit_reason;
+  const cls = r === "TP" ? "st-accepted"
+    : (r === "SL" || r === "LIQUIDATION") ? "st-rejected"
+    : (r === "AI_CLOSE" || r === "TRAIL") ? (t.r_multiple > 0 ? "st-accepted" : t.r_multiple < 0 ? "st-rejected" : "st-none")
+    : "st-none";
+  return el("span", { class: `st-badge ${cls}`, text: r });
+}
+
 function outcomeCell(t) {
-  if (t.status === "CLOSED") return el("td", { class: "r c-r" }, fmtR(t.r_multiple, ""));
-  return el("td", { class: "r c-r muted", text: t.status });
+  if (t.status === "CLOSED") {
+    const n = Number(t.r_multiple);
+    const has = t.r_multiple != null && Number.isFinite(n);
+    const cls = !has ? "st-none" : n > 0 ? "st-accepted" : n < 0 ? "st-rejected" : "st-none";
+    const text = !has ? "—" : `${n > 0 ? "+" : ""}${fmtNum(n, 2)}R`;
+    return el("td", { class: "r c-r" }, el("span", { class: `st-badge num ${cls}`, text }));
+  }
+  return el("td", { class: "r c-r" }, statusBadge(t.status, t.status));
 }
 
 /** Enter / Space on a focused row does the same as a click (Space must not scroll the page). */
@@ -52,11 +68,12 @@ function tradeRow(t) {
   const open = () => selectTrade(t.id);
   return el("tr", { class: `pick${view.selected === t.id ? " sel" : ""}`, "data-id": t.id, tabindex: "0",
                     ...(view.selected === t.id ? { "aria-current": "true" } : {}), onclick: open, onkeydown: (ev) => onRowKey(ev, open) },
+    el("td", { class: "c-id num muted", text: `#${t.id}` }),
     el("td", { class: "c-time num", text: fmtWib(t.filled_ts || t.created_ts, true, true) }),
     el("td", { class: "c-acct", text: t.account }),
     el("td", { class: "c-side" }, sideSpan(t.side)),
     el("td", { class: "c-cat", text: t.category }),
-    el("td", { class: "c-exit muted", "data-label": "Keluar", text: t.exit_reason || "—" }),
+    el("td", { class: "c-exit", "data-label": "Keluar" }, exitBadge(t)),
     outcomeCell(t));
 }
 
@@ -72,9 +89,9 @@ async function loadTrades() {
   try {
     const trades = await api(`/api/trades?${q}`);
     body.replaceChildren(...(trades.length ? trades.map(tradeRow)
-      : [el("tr", {}, el("td", { colspan: 6, class: "muted", text: "Tidak ada trade untuk filter ini." }))]));
+      : [el("tr", {}, el("td", { colspan: 7, class: "muted", text: "Tidak ada trade untuk filter ini." }))]));
   } catch (e) {
-    body.replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "muted", text: e.message })));
+    body.replaceChildren(el("tr", {}, el("td", { colspan: 7, class: "muted", text: e.message })));
   }
 }
 
@@ -195,27 +212,41 @@ async function drawChart(detail, token) {
 }
 
 // ---- trade detail: comparison and trail --------------------------------------------------
+function statusBadge(status, label) {
+  const cls = status === "ACCEPTED" ? "st-accepted"
+    : (status === "REJECTED" || status === "FAILED") ? "st-rejected"
+    : status === "PENDING" ? "st-pending"
+    : status === "OPEN" ? "st-open"
+    : "st-none";
+  return el("span", { class: `st-badge ${cls}`, text: label });
+}
+
 function cmpItem(label, value) {
-  return el("span", {}, el("span", { class: "muted", text: `${label} ` }), value);
+  return el("div", { class: "cmp-item" },
+    el("span", { class: "cmp-k", text: label }),
+    el("span", { class: "cmp-v" }, value));
 }
 
 function renderCmp(t, cf) {
   const items = [];
   if (t.status === "CLOSED") {
-    items.push(cmpItem("Aktual", fmtR(t.r_multiple)));
+    items.push(cmpItem("Hasil aktual", fmtR(t.r_multiple)));
     const pnl = t.realized_pnl_usdt;
     items.push(cmpItem("PnL bersih", el("span", { class: `num ${pnl > 0 ? "up" : pnl < 0 ? "down" : ""}`, text: `${fmtNum(pnl, 2)} USDT` })));
     items.push(cmpItem("Fee + funding", el("span", { class: "num", text: `${fmtNum(t.fees_usdt + t.funding_usdt, 2)} USDT` })));
   } else {
-    items.push(cmpItem("Status", el("span", { text: t.status })));
+    items.push(cmpItem("Status posisi", statusBadge(t.status, t.status)));
   }
   if (cf && cf.resolved) {
     items.push(cmpItem("Jika ditahan (SL/TP awal)", fmtR(cf.hold_r)));
     items.push(cmpItem("Selisih Position Manager", fmtR(cf.actual_r - cf.hold_r)));
   } else if (cf) {
-    items.push(cmpItem("Jika ditahan", el("span", { class: "muted", text: "belum dihitung" })));
+    items.push(cmpItem("Simulasi jika ditahan", el("span", { class: "muted", text: "menunggu trade selesai" })));
   } else if (t.account === "AI") {
-    items.push(cmpItem("Jika ditahan", el("span", { class: "muted", text: "Position Manager tidak bertindak" })));
+    const note = t.status === "CLOSED"
+      ? "sama dengan aktual (tanpa intervensi Position Manager)"
+      : "belum ada intervensi Position Manager";
+    items.push(cmpItem("Simulasi jika ditahan", el("span", { class: "muted", text: note })));
   }
   $("cmp").replaceChildren(...items);
 }
@@ -251,8 +282,8 @@ function traceRow(ts, who, main, extra = [], warn = false) {
 }
 
 function decisionRow(d) {
-  const meta = el("span", { class: "muted", text: ` · ${d.role} · ${d.trigger} · ` });
-  const status = el("span", { class: "st", text: STATUS_LABEL[d.status] || d.status });
+  const meta = el("span", { class: "muted", text: ` · ${d.role} · ${d.trigger} ` });
+  const status = statusBadge(d.status, STATUS_LABEL[d.status] || d.status);
   const extra = [];
   if (reasonOf(d)) extra.push(el("div", { class: "reason", text: reasonOf(d) }));
   if (d.guard_reason) extra.push(el("div", { class: "feed-guard" },
@@ -288,7 +319,9 @@ function renderTrace(detail) {
 function renderHead(t) {
   const { start, end } = span(t);
   const closed = t.status === "CLOSED";
-  $("detail-title").replaceChildren(sideSpan(t.side), ` · ${t.account} · ${t.category} · ${fmtWib(start, true)}`,
+  $("detail-title").replaceChildren(
+    el("span", { class: "pos-badge num", text: `#${t.id}` }), " ",
+    sideSpan(t.side), ` · ${t.account} · ${t.category} · ${fmtWib(start, true)}`,
     closed ? ` → ${fmtWib(end, true)} (${fmtDuration(end - start)}) · ` : ` · ${t.status}`, closed ? fmtR(t.r_multiple) : "");
   $("detail-sub").textContent =
     `entry ${fmtPrice(t.fill_price ?? t.entry_price)} · SL awal ${fmtPrice(t.sl_initial)} · TP awal ${fmtPrice(t.tp_initial)}`;
@@ -332,7 +365,7 @@ function ndRows(d) {
     el("td", { class: "c-role", text: d.role }),
     el("td", { class: "c-trig muted", text: d.trigger }),
     el("td", { class: "c-act", text: d.action }),
-    el("td", { class: `c-status${d.status === "NO_ACTION" ? "" : " down"}`, text: ND_STATUS[d.status] || d.status }),
+    el("td", { class: "c-status" }, statusBadge(d.status, ND_STATUS[d.status] || d.status)),
     el("td", { class: "c-reason txt" }, reasonOf(d) || "", d.guard_reason
       ? el("div", { class: "feed-guard" }, el("span", { class: "guard-tag", text: "Risk Guard: " }), fmtGuardReason(d.guard_reason))
       : null),
@@ -604,6 +637,7 @@ $("audit-tf").addEventListener("click", (ev) => {
   for (const b of $("audit-tf").querySelectorAll("button")) b.classList.toggle("on", b.dataset.tf === tf);
   if (view.detail) drawChart(view.detail, ++view.token);
 });
+$("chart-reset").addEventListener("click", () => chart.resetView());
 $("trade-filters").addEventListener("change", loadTrades);
 $("trade-filters").addEventListener("submit", (ev) => ev.preventDefault());
 $("nd-filters").addEventListener("change", loadNoTrade);

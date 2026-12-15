@@ -24,7 +24,7 @@ export function createCandleChart(el, opts = {}) {
   const chart = LWC.createChart(el, {
     autoSize: true,  // follows the element's CSS size
     layout: { background: { type: "solid", color: C.bg }, textColor: C.muted, fontFamily: FONT, fontSize: 12 },
-    grid: { vertLines: { visible: false }, horzLines: { color: C.line } },
+    grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
     rightPriceScale: { borderColor: C.line },
     timeScale: { borderColor: C.line, timeVisible: true, secondsVisible: false, rightOffset: 4 },
     crosshair: {
@@ -330,6 +330,12 @@ export function createCandleChart(el, opts = {}) {
         return series;
       });
     },
+    /** Resets time zoom/scroll and re-enables right price axis autoScale. */
+    resetView() {
+      chart.timeScale().resetTimeScale();
+      chart.priceScale("right").applyOptions({ autoScale: true });
+      scheduleDots();
+    },
     destroy() {
       if (ro) ro.disconnect();
       if (setupHost) setupHost.remove();
@@ -360,7 +366,7 @@ export function createLineChart(el) {
   const chart = LWC.createChart(el, {
     autoSize: true,
     layout: { background: { type: "solid", color: C.bg }, textColor: C.muted, fontFamily: FONT, fontSize: 12 },
-    grid: { vertLines: { visible: false }, horzLines: { color: C.line } },
+    grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
     rightPriceScale: { borderColor: C.line },
     timeScale: { borderColor: C.line, timeVisible: true, secondsVisible: false },
     crosshair: {
@@ -384,10 +390,6 @@ export function createLineChart(el) {
       chart.timeScale().fitContent();
     },
     destroy() {
-      if (ro) ro.disconnect();
-      if (setupHost) setupHost.remove();
-      if (dotsHost) dotsHost.remove();
-      if (tipNode) tipNode.remove();
       chart.remove();
     },
   };
