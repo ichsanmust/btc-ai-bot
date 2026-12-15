@@ -267,7 +267,7 @@ function ndRows(d) {
     el("td", { class: "c-act", text: d.action }),
     el("td", { class: `c-status${d.status === "NO_ACTION" ? "" : " down"}`, text: ND_STATUS[d.status] || d.status }),
     el("td", { class: "c-reason txt" }, reasonOf(d) || "", d.guard_reason ? el("div", { class: "muted", text: `Risk Guard: ${d.guard_reason}` }) : null),
-    el("td", { class: "r c-tok num muted", "data-label": "token", text: d.prompt_tokens == null ? "—" : String((d.prompt_tokens || 0) + (d.completion_tokens || 0)) }));
+    el("td", { class: "r c-tok num muted", ...(d.prompt_tokens == null ? {} : { "data-label": "token" }), text: d.prompt_tokens == null ? "—" : String((d.prompt_tokens || 0) + (d.completion_tokens || 0)) }));
   return [row, raw];
 }
 

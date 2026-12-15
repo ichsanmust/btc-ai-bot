@@ -327,11 +327,13 @@ tr.sel td { background: var(--border); }
 
 @media (max-width: 767px) {
   .audit .filters select, .audit .filters input { flex: 1 1 140px; min-width: 0; }
-  .audit .table-blocks td[colspan] { flex: 0 0 100%; font-weight: 400; }
+  .audit .table-blocks td[colspan] { font-weight: 400; }
   .audit .table-blocks tr.pick:hover, .audit .table-blocks tr.sel { background: var(--surface); }
   .audit .table-blocks tr.pick:hover td, .audit .table-blocks tr.sel td { background: none; }
-  .audit .table-blocks tr::before { content: ""; flex: 0 0 100%; order: 5; height: 0; }
+  .audit .table-blocks tr:not(.raw-row)::before { content: ""; flex: 0 0 100%; order: 5; height: 0; }
   .audit .table-blocks td:first-child { flex: 0 0 auto; }
+  .audit .table-blocks tr.raw-row td, .audit .table-blocks td[colspan] { flex: 0 0 100%; min-width: 0; max-width: 100%; }
+  .audit .cmp { gap: 4px 24px; }
   /* trade: baris 1 Waktu - Akun; baris 2 Arah - Jenis - Keluar, R di kanan */
   .table-trades .c-time { order: 1; }
   .table-trades .c-acct { order: 2; }
@@ -341,8 +343,8 @@ tr.sel td { background: var(--border); }
   /* keputusan tanpa trade: Waktu - Peran - Status (token di kanan); Pemicu -> Aksi; alasan 2 baris */
   .table-nd .c-time { order: 1; }
   .table-nd .c-role { order: 2; }
-  .table-nd .c-status { order: 3; }
-  .table-nd .c-tok { order: 4; margin-left: auto; color: var(--muted); }
+  .table-nd .c-status { order: 3; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .table-nd .c-tok { order: 4; margin-left: auto; flex: none; white-space: nowrap; color: var(--muted); }
   .table-nd .c-trig { order: 6; }
   .table-nd .c-act { order: 7; }
   .table-nd .c-act::before { content: "\2192\00a0"; color: var(--muted); }
@@ -353,5 +355,4 @@ tr.sel td { background: var(--border); }
   .table-nd .c-reason:empty { display: none; }
   .table-blocks tr.raw-row { padding: 0; }
   .table-blocks tr.raw-row td { flex: 0 0 100%; font-weight: 400; }
-  .audit .raw { font-size: 13px; }
 }
