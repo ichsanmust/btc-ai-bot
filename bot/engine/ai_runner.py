@@ -425,14 +425,16 @@ class AIRunner:
             await self.notifier.send(fmt_error(f"{name} gagal menjawab 3x berturut-turut"))
 
     async def _rejected(self, agent: str, decision, reason: str, now: int, trade_id: int | None = None) -> None:
-        await self._say("Risk Guard", fmt_rejected(agent, decision, reason), now, "warn", trade_id)
+        await self._say("Risk Guard", fmt_rejected(agent, decision, reason), now, "warn", trade_id, guard_reason=reason)
 
-    async def _say(self, actor: str, text: str, now: int, level: str = "info", trade_id: int | None = None) -> None:
+    async def _say(self, actor: str, text: str, now: int, level: str = "info", trade_id: int | None = None,
+                   guard_reason: str | None = None) -> None:
         await self.notifier.send(text)
-        self._activity(actor, text, now, level, trade_id)
+        self._activity(actor, text, now, level, trade_id, guard_reason=guard_reason)
 
-    def _activity(self, actor: str, text: str, now: int, level: str = "info", trade_id: int | None = None) -> None:
-        self.hub.publish("activity", activity(actor, text, now, level, trade_id))
+    def _activity(self, actor: str, text: str, now: int, level: str = "info", trade_id: int | None = None,
+                  guard_reason: str | None = None) -> None:
+        self.hub.publish("activity", activity(actor, text, now, level, trade_id, guard_reason=guard_reason))
 
     def _publish_position(self) -> None:
         t = self.broker.active_trade()

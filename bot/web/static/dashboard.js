@@ -1,7 +1,7 @@
 // Dashboard (spec 6.10): live chart, AI / T1 / Daily Brake cards, recent activity, period summary.
 import { createCandleChart } from "/static/chart.js";
 import { onStatusMessage, startStatusCard } from "/static/status-card.js";
-import { api, connectWs, el, fmtDuration, fmtNum, fmtPrice, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
+import { api, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
 
 const STEP = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
 const TF_KEY = "btcbot.tf";
@@ -309,12 +309,35 @@ const refreshState = throttle(loadState, 2000);
 
 // ---- activity and summary -----------------------------------------------------------
 function activityRow(a) {
+  let infoBtn = null;
+  let guardBox = null;
+  if (a.guard_reason) {
+    guardBox = el("div", { class: "feed-guard", hidden: true },
+      el("span", { class: "guard-tag", text: "Risk Guard: " }),
+      fmtGuardReason(a.guard_reason));
+    infoBtn = el("button", {
+      type: "button",
+      class: "info-btn",
+      title: "Lihat alasan Risk Guard",
+      "aria-label": "Lihat alasan Risk Guard",
+      "aria-expanded": "false",
+      text: "i",
+      onclick: () => {
+        const show = guardBox.hidden;
+        guardBox.hidden = !show;
+        infoBtn.setAttribute("aria-expanded", String(show));
+        infoBtn.classList.toggle("on", show);
+      },
+    });
+  }
   return el("div", { class: `feed-row${a.level === "warn" ? " warn" : ""}` },
     el("div", { class: "feed-top" },
       el("span", { class: "who", text: a.actor }),
       el("span", { class: "num muted", title: `${fmtWib(a.ts, true, true)} WIB`,
-        text: ` · ${fmtWib(a.ts, false, true)}` })),
-    el("div", { class: "txt", text: a.text }));
+        text: ` · ${fmtWib(a.ts, false, true)}` }),
+      infoBtn),
+    el("div", { class: "txt", text: a.text }),
+    guardBox);
 }
 
 function renderActivity(items) {

@@ -24,5 +24,9 @@ class EventHub:
             q.put_nowait(msg)
 
 
-def activity(actor: str, text: str, ts: int, level: str = "info", trade_id: int | None = None) -> dict:
-    return {"actor": actor, "text": text, "ts": ts, "level": level, "trade_id": trade_id}
+def activity(actor: str, text: str, ts: int, level: str = "info", trade_id: int | None = None,
+             guard_reason: str | None = None) -> dict:
+    out = {"actor": actor, "text": text, "ts": ts, "level": level, "trade_id": trade_id}
+    if guard_reason:
+        out["guard_reason"] = guard_reason
+    return out

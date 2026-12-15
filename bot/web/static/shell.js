@@ -64,6 +64,44 @@ export function fmtDuration(sec) {
   return h > 0 ? `${h}j ${m}m` : `${m}m`;
 }
 
+const GUARD_REASON = {
+  invalid_number: "angka harga atau indikator tidak valid",
+  sl_wrong_side: "posisi SL berada di sisi yang salah terhadap entry",
+  tp_wrong_side: "posisi TP berada di sisi yang salah terhadap entry",
+  limit_wrong_side: "harga limit tidak di sisi pullback terhadap harga sekarang",
+  sl_too_close: "jarak SL terlalu dekat (< 0.5× ATR 1h)",
+  sl_too_far: "jarak SL terlalu lebar (> 3× ATR 1h)",
+  rr_too_low: "rasio R:R di bawah batas minimum setting",
+  leverage_impossible: "leverage melebihi batas atau terlalu dekat likuidasi",
+  not_tighter: "SL baru tidak lebih ketat dari SL sekarang (tidak boleh melebar)",
+  wrong_side: "SL baru melewati harga sekarang (salah sisi)",
+  too_close_to_price: "SL baru terlalu dekat dengan harga sekarang (< 0.3× ATR 1h)",
+  bep_zone: "area BEP — pada cek rutin, SL baru harus mengunci profit > +0.25R",
+  already_released: "TP sudah dilepas sebelumnya (trailing stop sudah aktif)",
+  not_enough_profit: "profit berjalan belum mencapai +1.5R untuk melepas TP",
+  partial_done: "tutup 50% hanya boleh sekali per posisi",
+  trade_closed: "posisi sudah tertutup sebelum aksi dijalankan",
+  max_entries: "batas maksimal entry harian sudah tercapai",
+  losing_streak: "batas rugi berturut-turut sudah tercapai",
+  daily_loss: "batas rugi harian sudah tercapai",
+  sl_cooldown: "masih dalam masa cooldown setelah kena SL",
+  bot_disabled: "bot sedang dinonaktifkan di Setting",
+  atr_unavailable: "data ATR 1h belum tersedia",
+  trade_active: "masih ada posisi atau order aktif",
+};
+
+/** Human-readable Indonesian explanation for Risk Guard / Daily Brake rejection codes. */
+export function fmtGuardReason(raw) {
+  if (!raw) return "";
+  if (raw.startsWith("reverse: ")) {
+    const inner = raw.slice(9);
+    const desc = GUARD_REASON[inner];
+    return desc ? `Balik arah ditolak: ${desc} (${inner})` : raw;
+  }
+  const desc = GUARD_REASON[raw];
+  return desc ? `${desc} (${raw})` : raw;
+}
+
 // ---- REST -------------------------------------------------------------------------
 export class ApiError extends Error {
   constructor(status, message) {
