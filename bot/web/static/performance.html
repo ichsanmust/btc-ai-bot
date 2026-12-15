@@ -8,35 +8,35 @@
 </head>
 <body>
 <header id="nav"></header>
-<main class="page">
-  <section class="card">
-    <div class="card-head">
+<main class="page perf">
+  <section class="section">
+    <div class="section-head">
       <h3>Kurva R kumulatif &middot; AI vs T1 Baseline</h3>
-      <select id="period" aria-label="Periode paper"><option value="current">Periode sekarang</option></select>
+      <select id="period" class="period" aria-label="Periode paper"><option value="current">Periode sekarang</option></select>
     </div>
     <div class="chart chart-sm" id="curve"></div>
     <div class="legend">
       <span><span>&#9473;</span> AI</span>
       <span class="muted"><span>&#9476;</span> T1 Baseline</span>
-      <span class="muted" style="margin-left:auto">R bersih (fee + funding) &middot; waktu WIB</span>
+      <span class="muted legend-wib">R bersih (fee + funding) &middot; waktu WIB</span>
     </div>
   </section>
-  <section class="card gap-top">
-    <div class="card-head"><h3>Statistik</h3><span class="muted">hanya trade CLOSED</span></div>
-    <div id="stats"><div class="empty">Memuat&hellip;</div></div>
+  <section class="section">
+    <div class="section-head"><h3>Statistik</h3><span class="aside">hanya trade CLOSED</span></div>
+    <div id="stats" class="sec-body"><div class="empty">Memuat&hellip;</div></div>
   </section>
   <div class="grid-two">
-    <section class="card">
-      <div class="card-head"><h3>AI manajemen vs tahan</h3><span class="muted">per tindakan pertama Position Manager</span></div>
-      <div id="mvh"><div class="empty">Memuat&hellip;</div></div>
+    <section class="section">
+      <div class="section-head"><h3>AI manajemen vs tahan</h3><span class="aside">per tindakan pertama Position Manager</span></div>
+      <div id="mvh" class="sec-body"><div class="empty">Memuat&hellip;</div></div>
     </section>
     <div class="stack">
-      <section class="card">
-        <div class="card-head"><h3>Progres kriteria evaluasi</h3></div>
+      <section class="section">
+        <div class="section-head"><h3>Progres kriteria evaluasi</h3></div>
         <div id="progress" class="empty">Memuat&hellip;</div>
       </section>
-      <section class="card">
-        <div class="card-head"><h3>Biaya LLM</h3><span class="muted">token</span></div>
+      <section class="section">
+        <div class="section-head"><h3>Biaya LLM</h3><span class="aside">token</span></div>
         <div id="llm" class="empty">Memuat&hellip;</div>
       </section>
     </div>

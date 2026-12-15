@@ -50,28 +50,28 @@ function statRow(label, s, muted = false) {
   const has = s.trades > 0;
   return el("tr", {},
     el("td", { class: muted ? "muted" : "", text: label }),
-    el("td", { class: "r num", text: String(s.trades) }),
-    el("td", { class: "r num", text: has ? pct(s.win_rate) : "—" }),
-    el("td", { class: "r" }, has ? fmtR(s.total_r, "") : "—"),
-    el("td", { class: "r" }, has ? fmtR(s.avg_r, "") : "—"),
-    el("td", { class: "r num", text: pf(s.pf) }),
-    el("td", { class: "r" }, has ? fmtR(s.max_dd_r, "") : "—"));
+    el("td", { class: "r num", text: String(s.trades), "data-label": "Trade" }),
+    el("td", { class: "r num", text: has ? pct(s.win_rate) : "—", "data-label": "Win" }),
+    el("td", { class: muted ? "r" : "r big-r", "data-label": "Total R" }, has ? fmtR(s.total_r, "") : "—"),
+    el("td", { class: "r", "data-label": "Avg R" }, has ? fmtR(s.avg_r, "") : "—"),
+    el("td", { class: "r num", text: pf(s.pf), "data-label": "PF" }),
+    el("td", { class: "r", "data-label": "Max DD R" }, has ? fmtR(s.max_dd_r, "") : "—"));
 }
 
 function expectedRow(e) {
   return el("tr", {},
     el("td", { class: "muted", text: "T1 ekspektasi backtest" }),
-    el("td", { class: "r num muted", text: `${fmtNum(e.trades_per_month, 1)}/bln` }),
-    el("td", { class: "r num muted", text: pct(e.win_rate) }),
-    el("td", { class: "r muted", text: "—" }),
-    el("td", { class: "r" }, fmtR(e.avg_r, "")),
-    el("td", { class: "r num muted", text: pf(e.pf) }),
-    el("td", { class: "r muted", text: "—" }));
+    el("td", { class: "r num muted", text: `${fmtNum(e.trades_per_month, 1)}/bln`, "data-label": "Trade" }),
+    el("td", { class: "r num muted", text: pct(e.win_rate), "data-label": "Win" }),
+    el("td", { class: "r muted", text: "—", "data-label": "Total R" }),
+    el("td", { class: "r", "data-label": "Avg R" }, fmtR(e.avg_r, "")),
+    el("td", { class: "r num muted", text: pf(e.pf), "data-label": "PF" }),
+    el("td", { class: "r muted", text: "—", "data-label": "Max DD R" }));
 }
 
 function renderStats(perf) {
   const st = perf.stats;
-  $("stats").replaceChildren(el("table", {},
+  $("stats").replaceChildren(el("table", { class: "table-blocks" },
     el("thead", {}, el("tr", {}, ["", "Trade", "Win", "Total R", "Avg R", "PF", "Max DD R"].map((h, i) =>
       el("th", { class: i ? "r" : "", text: h })))),
     el("tbody", {},
@@ -87,14 +87,14 @@ function mvhRow(label, d, muted = false) {
   const has = d.trades > 0;
   return el("tr", {},
     el("td", { class: muted ? "muted" : "", text: label }),
-    el("td", { class: "r num", text: String(d.trades) }),
-    el("td", { class: "r" }, has ? fmtR(d.actual_r, "") : "—"),
-    el("td", { class: "r" }, has ? fmtR(d.hold_r, "") : "—"),
-    el("td", { class: "r" }, has ? fmtR(d.delta_r, "") : "—"));
+    el("td", { class: "r num", text: String(d.trades), "data-label": "Jumlah" }),
+    el("td", { class: "r", "data-label": "R aktual" }, has ? fmtR(d.actual_r, "") : "—"),
+    el("td", { class: "r", "data-label": "R jika ditahan" }, has ? fmtR(d.hold_r, "") : "—"),
+    el("td", { class: "r", "data-label": "Selisih" }, has ? fmtR(d.delta_r, "") : "—"));
 }
 
 function renderMvh(m) {
-  $("mvh").replaceChildren(el("table", {},
+  $("mvh").replaceChildren(el("table", { class: "table-blocks" },
     el("thead", {}, el("tr", {}, ["Tindakan", "Jumlah", "R aktual", "R jika ditahan", "Selisih"].map((h, i) =>
       el("th", { class: i ? "r" : "", text: h })))),
     el("tbody", {},
