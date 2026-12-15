@@ -155,6 +155,11 @@ async function logout() {
 
 /** Renders the nav into <header id="nav"> and loads /api/state once; resolves to that state (or null). */
 export async function initShell() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.getRegistrations()
+      .then((regs) => regs.forEach((r) => r.unregister()))
+      .catch(() => {});
+  }
   const host = document.getElementById("nav");
   const here = location.pathname.replace(/\/+$/, "") || "/";
   const pageName = { "/": "dashboard", "/audit": "audit", "/performance": "performance", "/settings": "settings" }[here];

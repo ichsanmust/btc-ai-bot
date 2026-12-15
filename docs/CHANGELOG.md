@@ -28,6 +28,7 @@ git log --oneline -- bot/risk_guard.py
 ## 2026-12-15
 
 ### Perbaikan bug
+- Web UI otomatis men-unregister Service Worker sisa di origin yang sama agar browser tidak lagi memicu log `GET /sw.js 404 Not Found`. Deploy: belum
 - `b4c5f14` Timestamp keputusan AI diselaraskan dengan jam tick pasar supaya tidak mundur beberapa detik dibanding event Paper Broker, dan urutan di Audit serta Aktivitas terbaru mengutamakan keputusan AI sebelum eksekusi broker. Logika trading tidak berubah. Deploy: belum
 - `d011732` Risk Guard memberi toleransi 0.01 di bawah min R:R, dan AI diminta mengincar R:R minimal min_rr + 0.1. Sebelumnya dua sinyal SHORT (02:00 dan 03:00) ditolak `rr_too_low` karena R:R 1.4987 dan 1.4999999. Detail: [fixes/2026-12-15-rr-rounding.md](superpowers/fixes/2026-12-15-rr-rounding.md). Deploy: lokal sejak 06:49 WIB; VPS belum (down).
 
