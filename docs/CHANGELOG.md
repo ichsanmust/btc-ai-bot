@@ -50,6 +50,9 @@ Perubahan kode baru aktif di VPS setelah `git pull` dan restart service (lihat [
 - Status deploy: aktif di lokal (Mac) sejak 2026-12-15 06:49 WIB. VPS sedang down, belum di-deploy.
 - Rollback: `git revert d011732`.
 
+### Model per task
+- docs: aturan di `CLAUDE.md` untuk memberi label tingkat kesulitan dan model Claude (haiku, sonnet, opus) di setiap task plan, supaya subagent hemat token.
+
 ### Status spec dan plan
 - docs: baris `Status:` di spec dan plan, daftar status di `docs/superpowers/README.md`, aturannya di `CLAUDE.md`. Spec dan plan 2026-12-14 ditandai Selesai (`9391325..24fdade`).
 
