@@ -78,3 +78,13 @@ async def test_actionable_decisions_logged_pending_until_marked(session_factory,
     pm.mark(did, "ACCEPTED")
     session.expire_all()
     assert session.get(AIDecision, did).status == "ACCEPTED"
+
+
+async def test_agent_uses_supplied_timestamp_or_callable(session_factory, session):
+    ea = EntryAgent(FakeLLM([GOOD]), session_factory)
+    _, did1 = await ea.decide({}, {}, "ENTRY", "SCHEDULED", "m", ts=1_700_000_123)
+    assert session.get(AIDecision, did1).ts == 1_700_000_123
+
+    pm = PositionManager(FakeLLM([json.dumps({"action": "HOLD", "reason": "ok"})]), session_factory)
+    _, did2 = await pm.decide({}, {}, {}, "ROUTINE", "m", trade_id=5, ts=lambda: 1_700_000_456)
+    assert session.get(AIDecision, did2).ts == 1_700_000_456

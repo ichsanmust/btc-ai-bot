@@ -178,15 +178,15 @@ class AIRunner:
         model = self._model(settings)
         d, did = await self._ask("Entry Agent", trigger, model, now, None, self.entry_agent.decide(
             context=await self.market.context(now), status=self._status(now), mode=mode, trigger=trigger,
-            model=model, sl_event=sl_event))
+            model=model, sl_event=sl_event, ts=lambda: self._latest(now, price)[0]))
         await self._check_failures(self.entry_agent, "Entry Agent")
+        now, price = self._latest(now, price)
         if d is None:
             self._activity("Entry Agent", "AI gagal menjawab", now, "warn")
             return
         self._activity("Entry Agent", f"{d.action} - {d.reason}", now)
         if d.action == "NO_TRADE":
             return
-        now, price = self._latest(now, price)
         trade, reason = await self._open(d, category, did, price, now)
         if trade is None:
             self.entry_agent.mark(did, "REJECTED", reason)
@@ -258,12 +258,12 @@ class AIRunner:
         d, did = await self._ask("Position Manager", trigger, model, now, t.id, self.position_manager.decide(
             context=await self.market.context(now), status=self._status(now),
             position=self._position(t, price, now), trigger=trigger, model=model,
-            trade_id=t.id))
+            trade_id=t.id, ts=lambda: self._latest(now, price)[0]))
         await self._check_failures(self.position_manager, "Position Manager")
+        now, price = self._latest(now, price)
         if d.action == "HOLD":
             self._activity("Position Manager", fmt_manage(t, d, trigger), now, trade_id=t.id)
             return
-        now, price = self._latest(now, price)
         reason, ev = self._apply(t.id, d, did, trigger, price, now)
         if reason is not None:
             self.position_manager.mark(did, "REJECTED", reason)

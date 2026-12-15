@@ -51,7 +51,7 @@ function tradeRow(t) {
   const open = () => selectTrade(t.id);
   return el("tr", { class: `pick${view.selected === t.id ? " sel" : ""}`, "data-id": t.id, tabindex: "0",
                     ...(view.selected === t.id ? { "aria-current": "true" } : {}), onclick: open, onkeydown: (ev) => onRowKey(ev, open) },
-    el("td", { class: "c-time num", text: fmtWib(t.filled_ts || t.created_ts, true) }),
+    el("td", { class: "c-time num", text: fmtWib(t.filled_ts || t.created_ts, true, true) }),
     el("td", { class: "c-acct", text: t.account }),
     el("td", { class: "c-side" }, sideSpan(t.side)),
     el("td", { class: "c-cat", text: t.category }),
@@ -198,9 +198,13 @@ function eventText(e) {
   }
 }
 
-function traceRow(ts, who, main, extra = [], warn = false) {
+function traceRow(ts, who, main, extra = [], warn = false, tsKind = "") {
+  const kindTitle = tsKind === "server" ? "jam server (keputusan AI)" : tsKind === "tick" ? "jam tick bursa" : "";
+  const timeCell = el("div", { class: "trace-ts", title: `${fmtWib(ts, true, true)} WIB${kindTitle ? ` · ${kindTitle}` : ""}` },
+    el("span", { class: "num muted", text: fmtWib(ts, false, true) }),
+    tsKind ? el("span", { class: "ts-kind", text: tsKind }) : null);
   return el("div", { class: `trace-row${warn ? " warn" : ""}` },
-    el("span", { class: "num muted", title: fmtWib(ts, true), text: fmtWib(ts) }),
+    timeCell,
     el("div", { class: "txt" }, el("span", { class: "who", text: `${who} ` }), main, ...extra));
 }
 
@@ -211,20 +215,24 @@ function decisionRow(d) {
   if (reasonOf(d)) extra.push(el("div", { class: "reason", text: reasonOf(d) }));
   if (d.guard_reason) extra.push(el("div", { class: "reason", text: `Risk Guard: ${d.guard_reason}` }));
   return traceRow(d.ts, d.agent, el("span", {}, decisionText(d), meta, status), extra,
-                  d.status === "REJECTED" || d.status === "FAILED");
+                  d.status === "REJECTED" || d.status === "FAILED", "server");
 }
 
 function eventRow(e) {
   const extra = [];
   if (CLOSE_KINDS.includes(e.kind) && e.detail.r != null) extra.push(" · ", fmtR(e.detail.r));
-  return traceRow(e.ts, e.actor, el("span", { text: eventText(e) }), extra);
+  return traceRow(e.ts, e.actor, el("span", { text: eventText(e) }), extra, false, "tick");
 }
 
 function renderTrace(detail) {
   const t = detail.trade;
+  const decisionTs = new Map(detail.decisions.map((d) => [d.id, d.ts]));
   const rows = [
     ...detail.decisions.map((d) => ({ ts: d.ts, order: 0, node: decisionRow(d) })),
-    ...detail.events.map((e) => ({ ts: e.ts, order: 1, node: eventRow(e) })),
+    ...detail.events.map((e) => {
+      const parentTs = e.decision_id != null ? decisionTs.get(e.decision_id) : null;
+      return { ts: parentTs != null ? Math.max(e.ts, parentTs) : e.ts, order: 1, node: eventRow(e) };
+    }),
   ];
   if (!detail.decisions.length) {
     const text = `order ${t.order_type} ${t.side} ${fmtPrice(t.entry_price)} · SL ${fmtPrice(t.sl_initial)} · TP ${fmtPrice(t.tp_initial)}`;
@@ -276,7 +284,7 @@ function ndRows(d) {
     el("td", { colspan: 7 }, el("pre", { class: "raw", text: d.raw_response || "(jawaban kosong)" })));
   const toggle = () => { raw.hidden = !raw.hidden; };
   const row = el("tr", { class: "pick", tabindex: "0", onclick: toggle, onkeydown: (ev) => onRowKey(ev, toggle) },
-    el("td", { class: "c-time num", text: fmtWib(d.ts, true) }),
+    el("td", { class: "c-time num", text: fmtWib(d.ts, true, true) }),
     el("td", { class: "c-role", text: d.role }),
     el("td", { class: "c-trig muted", text: d.trigger }),
     el("td", { class: "c-act", text: d.action }),

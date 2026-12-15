@@ -255,11 +255,15 @@ async def get_activity(request: Request, limit: int = Query(50, ge=1, le=200)):
     with request.app.state.session_factory() as s:
         decisions = s.query(AIDecision).order_by(AIDecision.ts.desc(), AIDecision.id.desc()).limit(limit).all()
         events = s.query(TradeEvent).order_by(TradeEvent.ts.desc(), TradeEvent.id.desc()).limit(limit).all()
-        items = [_decision_activity(d) for d in decisions]
-        items += [{"actor": e.actor, "text": _event_text(e), "ts": e.ts, "level": "info", "trade_id": e.trade_id}
-                  for e in events]
-    items.sort(key=lambda x: x["ts"], reverse=True)
-    return items[:limit]
+        decision_ts = {d.id: d.ts for d in decisions}
+        ranked = [((d.ts, 0), _decision_activity(d)) for d in decisions]
+        for e in events:
+            parent_ts = decision_ts.get(e.decision_id) if e.decision_id is not None else None
+            sort_ts = max(e.ts, parent_ts) if parent_ts is not None else e.ts
+            ranked.append(((sort_ts, 1),
+                           {"actor": e.actor, "text": _event_text(e), "ts": e.ts, "level": "info", "trade_id": e.trade_id}))
+    ranked.sort(key=lambda x: x[0], reverse=True)
+    return [item for _, item in ranked[:limit]]
 
 
 # ---- audit -------------------------------------------------------------------

@@ -271,11 +271,18 @@ async function loadState() {
 const refreshState = throttle(loadState, 2000);
 
 // ---- activity and summary -----------------------------------------------------------
+function activityTsKind(actor) {
+  return actor === "Paper Broker" || actor === "Trailing Stop" ? "tick" : "server";
+}
+
 function activityRow(a) {
+  const kind = activityTsKind(a.actor);
+  const kindTitle = kind === "tick" ? "jam tick bursa" : "jam server";
   return el("div", { class: `feed-row${a.level === "warn" ? " warn" : ""}` },
     el("div", { class: "feed-top" },
       el("span", { class: "who", text: a.actor }),
-      el("span", { class: "num muted", title: fmtWib(a.ts, true), text: ` · ${fmtWib(a.ts)}` })),
+      el("span", { class: "num muted", title: `${fmtWib(a.ts, true, true)} WIB · ${kindTitle}`,
+        text: ` · ${fmtWib(a.ts, false, true)} (${kind})` })),
     el("div", { class: "txt", text: a.text }));
 }
 

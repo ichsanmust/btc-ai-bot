@@ -28,9 +28,11 @@ git log --oneline -- bot/risk_guard.py
 ## 2026-12-15
 
 ### Perbaikan bug
+- Menyelaraskan timestamp `AIDecision` (`Entry Agent` / `Position Manager`) dengan jam pasar (`_latest`) di `agents.py` dan `ai_runner.py` agar selalu serasi dengan event `Paper Broker`, serta memperbaiki urutan tampilan berdasarkan `decision_id` di Audit dan `/api/activity`. Deploy: belum
 - `d011732` Risk Guard memberi toleransi 0.01 di bawah min R:R, dan AI diminta mengincar R:R minimal min_rr + 0.1. Sebelumnya dua sinyal SHORT (02:00 dan 03:00) ditolak `rr_too_low` karena R:R 1.4987 dan 1.4999999. Detail: [fixes/2026-12-15-rr-rounding.md](superpowers/fixes/2026-12-15-rr-rounding.md). Deploy: lokal sejak 06:49 WIB; VPS belum (down).
 
 ### Fitur
+- Pembaruan polish tampilan gaya X: tipografi seragam 4 skala, panel rounded gelap, navbar pil modern & hero ticker BTC, Status sistem bertumpuk rapi, custom styled dropdown & date picker, sticky nav & header tabel, scrollbar tipis, toggle switch Bot aktif, banner notifikasi inline, serta tampilan waktu sampai detik (`HH:MM:SS`) di Aktivitas terbaru dan Audit. Deploy: belum
 - `2c1ebc4..edf26db` tampilan gaya X: latar hitam pekat, nyaman di laptop, tablet, dan iPhone, dengan menu bawah di HP. Fitur dan logika bot tidak berubah. Detail: [spec](superpowers/specs/2026-12-15-ui-gaya-x-design.md), [plan](superpowers/plans/2026-12-15-ui-gaya-x.md). Rollback: `git revert 2c1ebc4^..edf26db`. Deploy: belum
 
 ### Dokumen

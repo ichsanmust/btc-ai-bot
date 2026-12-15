@@ -47,12 +47,13 @@ export function fmtR(v, suffix = "R") {
   return el("span", { class: `num ${n > 0 ? "up" : n < 0 ? "down" : ""}`, text: sign + fmtNum(n, 2) + suffix });
 }
 
-/** Unix seconds (UTC) to WIB text: "HH:MM", or "13 Des 09:00" with date. */
-export function fmtWib(ts, withDate = false) {
+/** Unix seconds (UTC) to WIB text: "HH:MM" (or "HH:MM:SS"), optionally prefixed with "13 Des ". */
+export function fmtWib(ts, withDate = false, withSeconds = false) {
   if (ts == null) return "—";
   const d = new Date((Number(ts) + WIB_OFFSET) * 1000);
-  const hm = `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
-  return withDate ? `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${hm}` : hm;
+  const hms = `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`
+    + (withSeconds ? `:${String(d.getUTCSeconds()).padStart(2, "0")}` : "");
+  return withDate ? `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${hms}` : hms;
 }
 
 /** Duration in seconds as "3j 12m". */
@@ -98,7 +99,7 @@ export async function api(path, opts = {}) {
 }
 
 // ---- nav ----------------------------------------------------------------------------
-const nav = { bot: null, feed: null, dot: null, price: null, botEnabled: null, health: null, wsOpen: false };
+const nav = { bot: null, feed: null, dot: null, price: null, priceWrap: null, base24: null, botEnabled: null, health: null, wsOpen: false };
 
 function renderBot() {
   if (!nav.bot) return;
@@ -131,7 +132,12 @@ function renderFeed() {
 }
 
 export function setNavPrice(price) {
-  if (nav.price && price != null) nav.price.textContent = fmtPrice(price);
+  if (!nav.price || price == null) return;
+  nav.price.textContent = fmtPrice(price);
+  if (nav.priceWrap && nav.base24 > 0) {
+    nav.priceWrap.classList.toggle("is-up", price > nav.base24);
+    nav.priceWrap.classList.toggle("is-down", price < nav.base24);
+  }
 }
 
 export function setBotEnabled(enabled) {
@@ -157,6 +163,9 @@ export async function initShell() {
   nav.feed = el("span", { class: "stat", text: "Menyambung…" });
   nav.dot = el("span", { class: "nav-dot", role: "img", title: "Bot … · Menyambung…", "aria-label": "Bot … · Menyambung…" });
   nav.price = el("span", { class: "num nav-price", text: "—" });
+  nav.priceWrap = el("span", { class: "nav-pricewrap" }, "BTC ", nav.price);
+  const cachedBase = Number(sessionStorage.getItem("btcbot.base24"));
+  if (cachedBase > 0) nav.base24 = cachedBase;
   const tabs = (cls, label) => el("nav", { class: cls, "aria-label": label },
     TABS.map(([href, label]) => el("a", { class: `tab${href === here ? " on" : ""}`, href, text: label })));
   host.replaceWith(el("header", { class: "nav", id: "nav" },
@@ -165,7 +174,7 @@ export async function initShell() {
     tabs("tabs", "Menu utama"),
     el("div", { class: "nav-right" },
       nav.bot, nav.feed,
-      el("span", { class: "nav-pricewrap" }, "BTC ", nav.price),
+      nav.priceWrap,
       nav.dot,
       el("button", { class: "linkbtn", type: "button", text: "Logout", onclick: logout }))));
   document.body.append(tabs("bottom-nav", "Menu bawah"));
@@ -175,6 +184,13 @@ export async function initShell() {
     const state = await api("/api/state");
     setBotEnabled(state.bot_enabled);
     setNavPrice(state.price);
+    api("/api/candles?tf=1h").then((c) => {
+      if (Array.isArray(c) && c.length >= 25 && c[c.length - 25].close > 0) {
+        nav.base24 = c[c.length - 25].close;
+        sessionStorage.setItem("btcbot.base24", String(nav.base24));
+        setNavPrice(state.price);
+      }
+    }).catch(() => {});
     return state;
   } catch (e) {
     if (e.status !== 401) console.warn("state:", e.message);

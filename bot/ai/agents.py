@@ -1,5 +1,6 @@
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from pydantic import BaseModel, ValidationError
@@ -53,7 +54,7 @@ class _Agent:
         return _Outcome(None, raw, ptok, ctok, lat)
 
     def _log(self, role: str, trigger: str, model: str, system: str, user: str, out: _Outcome,
-             trade_id: int | None = None) -> int:
+             trade_id: int | None = None, ts: int | Callable[[], int] | None = None) -> int:
         d = out.decision
         if d is None:
             action, status, parsed = "FAILED", "FAILED", None
@@ -62,9 +63,10 @@ class _Agent:
             # actionable decisions wait for Risk Guard: the runner's mark() sets ACCEPTED / REJECTED
             status = "NO_ACTION" if action in ("NO_TRADE", "HOLD") else "PENDING"
             parsed = json.dumps(d.model_dump(), ensure_ascii=False)
+        ts_val = ts() if callable(ts) else (int(time.time()) if ts is None else ts)
         with self.session_factory() as s:
             row = AIDecision(
-                ts=int(time.time()), role=role, agent=self.agent_name, trigger=trigger, model=model,
+                ts=ts_val, role=role, agent=self.agent_name, trigger=trigger, model=model,
                 prompt=f"{system}\n\n{user}", raw_response=out.raw, parsed=parsed, action=action,
                 status=status, prompt_tokens=out.prompt_tokens, completion_tokens=out.completion_tokens,
                 latency_ms=out.latency_ms, trade_id=trade_id)
@@ -84,20 +86,20 @@ class EntryAgent(_Agent):
     agent_name = "Entry Agent"
 
     async def decide(self, context: dict, status: dict, mode: str, trigger: str, model: str,
-                     sl_event: dict | None = None) -> tuple[EntryDecision | None, int]:
+                     sl_event: dict | None = None, ts: int | Callable[[], int] | None = None) -> tuple[EntryDecision | None, int]:
         system, user = build_entry_prompt(context, status, mode, sl_event)
         out = await self._call(model, system, user, EntryDecision)
-        return out.decision, self._log(mode, trigger, model, system, user, out)
+        return out.decision, self._log(mode, trigger, model, system, user, out, ts=ts)
 
 
 class PositionManager(_Agent):
     agent_name = "Position Manager"
 
     async def decide(self, context: dict, status: dict, position: dict, trigger: str, model: str,
-                     trade_id: int) -> tuple[ManageDecision, int]:
+                     trade_id: int, ts: int | Callable[[], int] | None = None) -> tuple[ManageDecision, int]:
         system, user = build_manage_prompt(context, status, position, trigger)
         out = await self._call(model, system, user, ManageDecision)
-        decision_id = self._log("MANAGE", trigger, model, system, user, out, trade_id)
+        decision_id = self._log("MANAGE", trigger, model, system, user, out, trade_id, ts=ts)
         if out.decision is None:
             return ManageDecision(action="HOLD", reason="AI gagal menjawab"), decision_id
         return out.decision, decision_id

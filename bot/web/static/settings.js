@@ -133,8 +133,38 @@ function renderPeriod(state) {
   setPeriodBlocked(busy.length ? `Tidak bisa: ${busy.join(" dan ")} masih punya posisi terbuka atau order pending.` : "");
 }
 
+function confirmDialog(title, message, confirmLabel = "Lanjutkan") {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      dlg.close();
+      dlg.remove();
+      resolve(ok);
+    };
+    const cancelBtn = el("button", { class: "btn", type: "button", text: "Batal", onclick: () => finish(false) });
+    const okBtn = el("button", { class: "btn primary", type: "button", text: confirmLabel, onclick: () => finish(true) });
+    const dlg = el("dialog", { class: "modal" },
+      el("div", { class: "modal-body" },
+        el("h3", { class: "modal-title", text: title }),
+        el("p", { class: "modal-text", text: message })),
+      el("div", { class: "modal-actions" }, cancelBtn, okBtn));
+    dlg.addEventListener("cancel", (ev) => { ev.preventDefault(); finish(false); });
+    dlg.addEventListener("click", (ev) => { if (ev.target === dlg) finish(false); });
+    document.body.append(dlg);
+    dlg.showModal();
+    okBtn.focus();
+  });
+}
+
 async function newPeriod() {
-  if (!confirm("Mulai periode paper baru? Saldo akun AI dan T1 kembali ke equity awal paper.")) return;
+  const ok = await confirmDialog(
+    "Mulai periode paper baru?",
+    "Saldo akun AI dan T1 kembali ke equity awal paper. Histori periode sebelumnya tetap tersimpan.",
+    "Mulai periode baru",
+  );
+  if (!ok) return;
   $("period-new").disabled = true;
   try {
     const p = await api("/api/periods", { body: {} });
