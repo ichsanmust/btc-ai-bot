@@ -459,3 +459,24 @@ async def test_status_carries_live_risk_rules(rig, session_factory):
     assert runner._status(T0)["risk_rules"] == {
         "min_rr": 2.5, "atr14_1h": None, "sl_dist_min": None, "sl_dist_max": None,
         "market_band": None, "tighten_min_dist": None}
+
+
+async def test_position_carries_routine_tighten_sl_range(rig):
+    from bot.risk_guard import check_tighten_sl
+
+    runner, broker, ea, pm, notifier, hub, market = rig
+    t = await open_long(runner, ea)  # fill ~100_000, sl_initial 99_500 (risk 500), ATR 500
+    # Too early (price 100_100 -> +0.2R): no valid routine tighten SL exists
+    assert runner._position(t, 100_100, T0 + 60)["routine_tighten_sl_range"] is None
+    # Price 100_600 (+1.2R): both endpoints must pass routine check_tighten_sl
+    lo, hi = runner._position(t, 100_600, T0 + 60)["routine_tighten_sl_range"]
+    assert lo <= hi
+    assert check_tighten_sl(t.side, t.fill_price, t.sl_initial, t.sl_current, lo, 100_600, ATR, emergency=False) is None
+    assert check_tighten_sl(t.side, t.fill_price, t.sl_initial, t.sl_current, hi, 100_600, ATR, emergency=False) is None
+    # Verify SHORT symmetry as well
+    t.side, t.fill_price, t.sl_initial, t.sl_current = "SHORT", 100_000.0, 100_500.0, 100_500.0
+    assert runner._position(t, 99_900, T0 + 60)["routine_tighten_sl_range"] is None
+    slo, shi = runner._position(t, 99_400, T0 + 60)["routine_tighten_sl_range"]
+    assert slo <= shi
+    assert check_tighten_sl("SHORT", 100_000.0, 100_500.0, 100_500.0, slo, 99_400, ATR, emergency=False) is None
+    assert check_tighten_sl("SHORT", 100_000.0, 100_500.0, 100_500.0, shi, 99_400, ATR, emergency=False) is None

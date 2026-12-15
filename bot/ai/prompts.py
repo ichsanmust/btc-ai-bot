@@ -41,7 +41,9 @@ MANAGE_SYSTEM = (
     '"reverse": null, "reason": "..."}\n'
     "- PARTIAL_CLOSE menutup 50%, maksimal sekali per posisi.\n"
     "- TIGHTEN_SL: new_stop_loss wajib; SL hanya boleh lebih dekat ke harga (tidak pernah melebar), "
-    "minimal 0.3x ATR14 1h dari harga. Pada pemicu rutin, SL yang mengunci <= +0.25R ditolak.\n"
+    "minimal 0.3x ATR14 1h dari harga. Pada pemicu rutin (HOUR_CLOSE), SL yang mengunci <= +0.25R ditolak: "
+    "wajib pilih new_stop_loss di dalam `routine_tighten_sl_range` pada data Posisi; "
+    "jika `routine_tighten_sl_range` bernilai null, jangan pilih TIGHTEN_SL (pilih HOLD atau aksi lain).\n"
     "- RELEASE_TP: lepas TP dan pindah ke Trailing Stop; hanya bila R berjalan >= +1.5R, sekali per posisi. "
     "SL langsung dikunci minimal +1R, lalu Trailing Stop mengikuti setiap candle 1h tutup.\n"
     "- TP tidak bisa diubah selain lewat RELEASE_TP.\n"

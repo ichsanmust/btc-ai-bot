@@ -411,12 +411,29 @@ class AIRunner:
             "risk_rules": self._risk_rules(settings),
         }
 
+    def _routine_tighten_range(self, t: Trade, price: float) -> list[float] | None:
+        """Valid [min, max] price interval for routine HOUR_CLOSE TIGHTEN_SL (> +0.25R and >= 0.3x ATR from price)."""
+        atr = self.market.atr1h()
+        risk = abs(t.fill_price - t.sl_initial)
+        if not _atr_ok(atr) or risk <= 0:
+            return None
+        if t.side == "LONG":
+            lo = max(t.sl_current + 0.1, t.fill_price + 0.26 * risk)
+            hi = price - 0.31 * atr
+        else:
+            lo = price + 0.31 * atr
+            hi = min(t.sl_current - 0.1, t.fill_price - 0.26 * risk)
+        if lo > hi:
+            return None
+        return [round(lo, 1), round(hi, 1)]
+
     def _position(self, t: Trade, price: float, now: int) -> dict:
         return {
             "side": t.side, "category": t.category, "entry": t.fill_price, "sl_initial": t.sl_initial,
             "sl_current": t.sl_current, "tp": "trailing" if t.trail_active else t.tp,
             "r_now": round(self.broker.unrealized_r(t, price), 2), "age_minutes": (now - t.filled_ts) // 60,
             "deadline_ts": t.deadline_ts, "partial_done": t.partial_done, "price": price,
+            "routine_tighten_sl_range": self._routine_tighten_range(t, price),
         }
 
     # ---- output ----------------------------------------------------------
