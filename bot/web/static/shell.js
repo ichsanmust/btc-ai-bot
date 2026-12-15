@@ -98,7 +98,7 @@ export async function api(path, opts = {}) {
 }
 
 // ---- nav ----------------------------------------------------------------------------
-const nav = { bot: null, feed: null, price: null, botEnabled: null, health: null, wsOpen: false };
+const nav = { bot: null, feed: null, dot: null, price: null, botEnabled: null, health: null, wsOpen: false };
 
 function renderBot() {
   if (!nav.bot) return;
@@ -109,6 +109,15 @@ function renderBot() {
   else if (nav.botEnabled) { label = "Bot aktif"; ok = true; }
   nav.bot.textContent = label;
   nav.bot.classList.toggle("ok", ok);
+  renderDot();
+}
+
+/** Satu titik gabungan untuk header HP: penuh jika bot aktif dan feed live. */
+function renderDot() {
+  if (!nav.dot || !nav.bot || !nav.feed) return;
+  const ok = nav.bot.classList.contains("ok") && nav.feed.classList.contains("ok");
+  nav.dot.classList.toggle("ok", ok);
+  nav.dot.title = `${nav.bot.textContent} · ${nav.feed.textContent}`;
 }
 
 function renderFeed() {
@@ -116,6 +125,7 @@ function renderFeed() {
   const live = nav.wsOpen && !!(nav.health && nav.health.feed_connected);
   nav.feed.textContent = !nav.wsOpen ? "Menyambung…" : live ? "Feed live" : "Feed putus";
   nav.feed.classList.toggle("ok", live);
+  renderDot();
 }
 
 export function setNavPrice(price) {
@@ -139,18 +149,26 @@ async function logout() {
 export async function initShell() {
   const host = document.getElementById("nav");
   const here = location.pathname.replace(/\/+$/, "") || "/";
+  const pageName = { "/": "dashboard", "/audit": "audit", "/performance": "performance", "/settings": "settings" }[here];
+  if (pageName) document.body.classList.add("page-" + pageName);
   nav.bot = el("span", { class: "stat", text: "Bot …" });
   nav.feed = el("span", { class: "stat", text: "Menyambung…" });
+  nav.dot = el("span", { class: "nav-dot", title: "Bot … · Menyambung…" });
   nav.price = el("span", { class: "num nav-price", text: "—" });
+  const tabs = (cls) => el("nav", { class: cls },
+    TABS.map(([href, label]) => el("a", { class: `tab${href === here ? " on" : ""}`, href, text: label })));
   host.replaceWith(el("header", { class: "nav", id: "nav" },
     el("span", { class: "brand", text: "BTC AI Bot" }),
     el("span", { class: "mode", text: "paper" }),
-    el("nav", { class: "tabs" },
-      TABS.map(([href, label]) => el("a", { class: `tab${href === here ? " on" : ""}`, href, text: label }))),
+    tabs("tabs"),
     el("div", { class: "nav-right" },
       nav.bot, nav.feed,
-      el("span", {}, "BTC ", nav.price),
+      el("span", { class: "nav-pricewrap" }, "BTC ", nav.price),
+      nav.dot,
       el("button", { class: "linkbtn", type: "button", text: "Logout", onclick: logout }))));
+  document.body.append(tabs("bottom-nav"));
+  renderBot();
+  renderFeed();
   try {
     const state = await api("/api/state");
     setBotEnabled(state.bot_enabled);
