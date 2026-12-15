@@ -36,6 +36,7 @@ git log --oneline -- bot/risk_guard.py
 - `2c1ebc4..edf26db` tampilan gaya X: latar hitam pekat, nyaman di laptop, tablet, dan iPhone, dengan menu bawah di HP. Fitur dan logika bot tidak berubah. Detail: [spec](superpowers/specs/2026-12-15-ui-gaya-x-design.md), [plan](superpowers/plans/2026-12-15-ui-gaya-x.md). Rollback: `git revert 2c1ebc4^..edf26db`. Deploy: belum
 
 ### Dokumen
+- Folder `.superpowers/` kembali di-ignore di `.gitignore` dan dilepas dari tracking git (file tetap ada di lokal).
 - Catatan diskusi pindah dari MySQL ke SQLite supaya migrasi, backup, export dan import lebih mudah; diputuskan tetap MySQL, tidak ada perubahan kode. Detail: [diskusi-database-portable.md](diskusi-database-portable.md).
 - Catatan bug fix di `docs/superpowers/fixes/`, changelog dirapikan jadi ringkasan, mockup brainstorming di `.superpowers/` masuk git.
 - `a390b0c` aturan label tingkat kesulitan dan model Claude per task plan di `CLAUDE.md`.
