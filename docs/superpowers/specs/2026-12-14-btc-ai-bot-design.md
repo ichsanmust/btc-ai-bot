@@ -1,7 +1,7 @@
 # BTC AI Bot — Dokumen Desain
 
 Tanggal: 2026-12-14 (revisi 2: trailing/lepas TP, nama komponen, 4 halaman + chart live, login, siap VPS)
-Status: disetujui pemilik (revisi 1); revisi 2 menunggu persetujuan
+Status: Selesai, dikerjakan 2026-12-14, commit `9391325..24fdade` (revisi 2 disetujui dan diimplementasikan; plan: `docs/superpowers/plans/2026-12-14-btc-ai-bot.md`)
 
 ## 1. Maksud dan alasan
 
