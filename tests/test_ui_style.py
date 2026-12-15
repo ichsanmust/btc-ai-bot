@@ -25,7 +25,8 @@ def test_css_no_slop():
 
 
 def test_js_hex_only_in_shell():
-    pattern = re.compile(r"#[0-9a-fA-F]{6}\b|rgba\(")
+    # Hanya string yang seluruhnya warna ("#fff", '#1d9bf0') atau rgb()/rgba(); selector seperti "#tf" tidak cocok.
+    pattern = re.compile(r"""(["'`])#[0-9a-fA-F]{3,8}\1|rgba?\(""")
     for path in STATIC.rglob("*.js"):
         if "vendor" in path.relative_to(STATIC).parts or path.name == "shell.js":
             continue
@@ -51,3 +52,14 @@ def test_no_11px_text():
 
 def test_accent_hover_token():
     assert "--accent-hover: #1a8cd8" in _root_block((STATIC / "app.css").read_text())
+
+
+def test_palette_matches_css():
+    root = _root_block((STATIC / "app.css").read_text())
+    shell = (STATIC / "shell.js").read_text()
+    block = re.search(r"PALETTE\s*=\s*\{(.*?)\};", shell, re.S).group(1)
+    for key in ("bg", "surface", "line", "text", "muted", "up", "down", "accent"):
+        js = re.search(rf"\b{key}\s*:\s*\"(#[0-9a-fA-F]{{6}})\"", block)
+        css = re.search(rf"--{key}\s*:\s*(#[0-9a-fA-F]{{6}})\s*;", root)
+        assert js and css, key
+        assert js.group(1).lower() == css.group(1).lower(), key

@@ -50,7 +50,7 @@ function onRowKey(ev, act) {
 function tradeRow(t) {
   const open = () => selectTrade(t.id);
   return el("tr", { class: `pick${view.selected === t.id ? " sel" : ""}`, "data-id": t.id, tabindex: "0",
-                    "aria-selected": String(view.selected === t.id), onclick: open, onkeydown: (ev) => onRowKey(ev, open) },
+                    ...(view.selected === t.id ? { "aria-current": "true" } : {}), onclick: open, onkeydown: (ev) => onRowKey(ev, open) },
     el("td", { class: "c-time num", text: fmtWib(t.filled_ts || t.created_ts, true) }),
     el("td", { class: "c-acct", text: t.account }),
     el("td", { class: "c-side" }, sideSpan(t.side)),
@@ -249,7 +249,7 @@ async function selectTrade(id, scroll = true) {
   for (const tr of $("trades").querySelectorAll("tr[data-id]")) {
     const on = Number(tr.dataset.id) === id;
     tr.classList.toggle("sel", on);
-    tr.setAttribute("aria-selected", String(on));
+    if (on) tr.setAttribute("aria-current", "true"); else tr.removeAttribute("aria-current");
   }
   history.replaceState(null, "", `#trade=${id}`);
   let detail;

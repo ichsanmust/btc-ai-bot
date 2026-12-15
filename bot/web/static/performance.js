@@ -110,7 +110,7 @@ function progressBar(value, target) {
 function renderProgress(p) {
   const beats = p.beats_t1 == null ? "belum bisa dinilai" : p.beats_t1 ? "ya" : "belum";
   const box = $("progress");
-  box.className = "card-body";
+  box.className = "sec-body";
   box.replaceChildren(
     kv([
       [`Trade AI (≥ ${p.target_trades})`, `${p.ai_trades} / ${p.target_trades}`],
@@ -122,7 +122,7 @@ function renderProgress(p) {
 
 function renderLlm(l) {
   const box = $("llm");
-  box.className = "card-body";
+  box.className = "sec-body";
   box.replaceChildren(kv([
     ["Panggilan", fmtNum(l.calls, 0)],
     ["Token prompt", fmtNum(l.prompt_tokens, 0)],
