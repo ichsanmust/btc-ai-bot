@@ -117,7 +117,9 @@ function renderDot() {
   if (!nav.dot || !nav.bot || !nav.feed) return;
   const ok = nav.bot.classList.contains("ok") && nav.feed.classList.contains("ok");
   nav.dot.classList.toggle("ok", ok);
-  nav.dot.title = `${nav.bot.textContent} · ${nav.feed.textContent}`;
+  const text = `${nav.bot.textContent} · ${nav.feed.textContent}`;
+  nav.dot.title = text;
+  nav.dot.setAttribute("aria-label", text);
 }
 
 function renderFeed() {
@@ -153,20 +155,20 @@ export async function initShell() {
   if (pageName) document.body.classList.add("page-" + pageName);
   nav.bot = el("span", { class: "stat", text: "Bot …" });
   nav.feed = el("span", { class: "stat", text: "Menyambung…" });
-  nav.dot = el("span", { class: "nav-dot", title: "Bot … · Menyambung…" });
+  nav.dot = el("span", { class: "nav-dot", role: "img", title: "Bot … · Menyambung…", "aria-label": "Bot … · Menyambung…" });
   nav.price = el("span", { class: "num nav-price", text: "—" });
-  const tabs = (cls) => el("nav", { class: cls },
+  const tabs = (cls, label) => el("nav", { class: cls, "aria-label": label },
     TABS.map(([href, label]) => el("a", { class: `tab${href === here ? " on" : ""}`, href, text: label })));
   host.replaceWith(el("header", { class: "nav", id: "nav" },
     el("span", { class: "brand", text: "BTC AI Bot" }),
     el("span", { class: "mode", text: "paper" }),
-    tabs("tabs"),
+    tabs("tabs", "Menu utama"),
     el("div", { class: "nav-right" },
       nav.bot, nav.feed,
       el("span", { class: "nav-pricewrap" }, "BTC ", nav.price),
       nav.dot,
       el("button", { class: "linkbtn", type: "button", text: "Logout", onclick: logout }))));
-  document.body.append(tabs("bottom-nav"));
+  document.body.append(tabs("bottom-nav", "Menu bawah"));
   renderBot();
   renderFeed();
   try {

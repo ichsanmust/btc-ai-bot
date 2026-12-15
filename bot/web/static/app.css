@@ -87,11 +87,14 @@ button, input, select { font: inherit; color: inherit; font-variant-numeric: tab
     padding: 0 4px; font-size: 13px;
   }
   .bottom-nav .tab.on::after { left: 30%; right: 30%; bottom: 6px; height: 4px; }
-  .page { padding-bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom) + 12px); }
+  .linkbtn { min-height: 44px; min-width: 44px; padding: 0 4px; }
 }
 
 /* ---- layout ---- */
 .page { padding: 12px; max-width: 1600px; margin: 0 auto; }
+@media (max-width: 767px) {
+  .page { padding-bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom) + 12px); }
+}
 .grid-main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; }
 .grid-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
