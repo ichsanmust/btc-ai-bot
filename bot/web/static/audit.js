@@ -11,6 +11,42 @@ const ACTION_LABEL = {
 };
 const STATUS_LABEL = { PENDING: "menunggu Risk Guard", ACCEPTED: "diterima", REJECTED: "ditolak Risk Guard", FAILED: "gagal", NO_ACTION: "tanpa aksi" };
 const ND_STATUS = { NO_ACTION: "NO_TRADE", REJECTED: "Ditolak", FAILED: "Gagal" };
+const GUARD_REASON = {
+  invalid_number: "angka harga atau indikator tidak valid",
+  sl_wrong_side: "posisi SL berada di sisi yang salah terhadap entry",
+  tp_wrong_side: "posisi TP berada di sisi yang salah terhadap entry",
+  limit_wrong_side: "harga limit tidak di sisi pullback terhadap harga sekarang",
+  sl_too_close: "jarak SL terlalu dekat (< 0.5× ATR 1h)",
+  sl_too_far: "jarak SL terlalu lebar (> 3× ATR 1h)",
+  rr_too_low: "rasio R:R di bawah batas minimum setting",
+  leverage_impossible: "leverage melebihi batas atau terlalu dekat likuidasi",
+  not_tighter: "SL baru tidak lebih ketat dari SL sekarang (tidak boleh melebar)",
+  wrong_side: "SL baru melewati harga sekarang (salah sisi)",
+  too_close_to_price: "SL baru terlalu dekat dengan harga sekarang (< 0.3× ATR 1h)",
+  bep_zone: "area BEP — pada cek rutin, SL baru harus mengunci profit > +0.25R",
+  already_released: "TP sudah dilepas sebelumnya (trailing stop sudah aktif)",
+  not_enough_profit: "profit berjalan belum mencapai +1.5R untuk melepas TP",
+  partial_done: "tutup 50% hanya boleh sekali per posisi",
+  trade_closed: "posisi sudah tertutup sebelum aksi dijalankan",
+  max_entries: "batas maksimal entry harian sudah tercapai",
+  losing_streak: "batas rugi berturut-turut sudah tercapai",
+  daily_loss: "batas rugi harian sudah tercapai",
+  sl_cooldown: "masih dalam masa cooldown setelah kena SL",
+  bot_disabled: "bot sedang dinonaktifkan di Setting",
+  atr_unavailable: "data ATR 1h belum tersedia",
+  trade_active: "masih ada posisi atau order aktif",
+};
+
+function fmtGuardReason(raw) {
+  if (!raw) return "";
+  if (raw.startsWith("reverse: ")) {
+    const inner = raw.slice(9);
+    const desc = GUARD_REASON[inner];
+    return desc ? `Balik arah ditolak: ${desc} (${inner})` : raw;
+  }
+  const desc = GUARD_REASON[raw];
+  return desc ? `${desc} (${raw})` : raw;
+}
 const SHORT_TF_MAX = 12 * 3600;  // trades up to 12 hours default to 5m candles, longer ones 15m
 const STEP = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
 
@@ -97,7 +133,7 @@ function decisionDot(d) {
     who: d.agent, timeText: `${fmtWib(d.ts, true, true)} WIB`,
     title: `${decisionText(d)} · ${d.trigger} · ${st}`,
     tone: d.status === "REJECTED" || d.status === "FAILED" ? "down" : "",
-    body: reasonOf(d) || (d.guard_reason ? `Risk Guard: ${d.guard_reason}` : ""),
+    body: reasonOf(d) || (d.guard_reason ? `Risk Guard: ${fmtGuardReason(d.guard_reason)}` : ""),
   };
 }
 
@@ -255,7 +291,7 @@ function decisionRow(d) {
   const status = el("span", { class: "st", text: STATUS_LABEL[d.status] || d.status });
   const extra = [];
   if (reasonOf(d)) extra.push(el("div", { class: "reason", text: reasonOf(d) }));
-  if (d.guard_reason) extra.push(el("div", { class: "reason", text: `Risk Guard: ${d.guard_reason}` }));
+  if (d.guard_reason) extra.push(el("div", { class: "reason", text: `Risk Guard: ${fmtGuardReason(d.guard_reason)}` }));
   return traceRow(d.ts, d.agent, el("span", {}, decisionText(d), meta, status), extra,
                   d.status === "REJECTED" || d.status === "FAILED");
 }
@@ -332,7 +368,7 @@ function ndRows(d) {
     el("td", { class: "c-trig muted", text: d.trigger }),
     el("td", { class: "c-act", text: d.action }),
     el("td", { class: `c-status${d.status === "NO_ACTION" ? "" : " down"}`, text: ND_STATUS[d.status] || d.status }),
-    el("td", { class: "c-reason txt" }, reasonOf(d) || "", d.guard_reason ? el("div", { class: "muted", text: `Risk Guard: ${d.guard_reason}` }) : null),
+    el("td", { class: "c-reason txt" }, reasonOf(d) || "", d.guard_reason ? el("div", { class: "muted", text: `Risk Guard: ${fmtGuardReason(d.guard_reason)}` }) : null),
     el("td", { class: "r c-tok num muted", ...(d.prompt_tokens == null ? {} : { "data-label": "token" }), text: d.prompt_tokens == null ? "—" : String((d.prompt_tokens || 0) + (d.completion_tokens || 0)) }));
   return [row, raw];
 }
