@@ -219,3 +219,81 @@ tr.sel td { background: var(--border); }
 .actions .btn { white-space: nowrap; flex: none; }
 .actions .error { margin: 0; min-height: 0; }
 .note { color: var(--muted); font-size: 12px; }
+
+/* ---- dashboard (spec 5.2-5.3) ---- */
+.dash { display: grid; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
+.dash .col-main, .dash .col-side { min-width: 0; }
+.dash .col-side { border-left: 1px solid var(--line); }
+.dash .section-head h3 { margin: 0; font-size: 15px; font-weight: 800; }
+.dash .empty { padding: 4px 16px 16px; }
+.dash .sec-body { padding: 0 16px 14px; }
+
+.price-head { padding: 12px 16px 8px; border-bottom: 1px solid var(--line); }
+.price-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.price-big { font-size: 28px; font-weight: 800; line-height: 1.2; }
+.price-chg { font-size: 14px; font-weight: 600; }
+
+.dash .pills { display: flex; gap: 8px; padding: 8px 16px; }
+.dash .chart { height: 420px; }
+.dash .legend { border-top: 0; padding: 8px 16px 12px; }
+.dash .legend-wib { margin-left: auto; }
+
+.dash .kv { gap: 8px 12px; }
+.dash .kv .v { font-weight: 500; overflow-wrap: anywhere; white-space: normal; }
+.dash .status-kv .v { text-align: right; }
+.dash .r-strong, .dash .r-strong .num { font-weight: 800; }
+.dash .status-watch { border-top: 1px solid var(--line); }
+.dash .reason { margin-top: 12px; padding: 0; border: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.dash .reason .who { display: block; color: var(--text); font-weight: 800; font-size: 13px; }
+.dash .bar { background: var(--line); }
+
+.dash .feed { max-height: 360px; overflow-y: auto; }
+.dash .feed-row { display: block; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.dash .feed-row:last-child { border-bottom: 0; }
+.dash .feed-top { font-size: 15px; }
+.dash .feed-top .who { font-weight: 800; }
+.dash .feed-top .muted { font-size: 13px; }
+.dash .feed-row .txt { margin-top: 2px; overflow-wrap: anywhere; }
+
+.dash table th { font-size: 13px; padding: 8px 16px; }
+.dash table td { padding: 10px 16px; }
+.dash table tbody tr:last-child td { border-bottom: 0; }
+
+@media (max-width: 1199px) {
+  .dash { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash .col-main, .dash .col-side { display: contents; }
+  .dash .col-side { border-left: 0; }
+  .dash > * > * { grid-column: 1 / -1; }
+  .price-head { order: 1; }
+  .dash .area-ai { order: 2; grid-column: 1; border-right: 1px solid var(--line); }
+  .dash .area-brake { order: 3; grid-column: 2; }
+  .dash .chart-sec { order: 4; }
+  .dash .area-activity { order: 5; }
+  .dash .area-t1 { order: 6; }
+  .dash .area-status { order: 7; }
+  .dash .area-summary { order: 8; }
+  .dash .chart { height: 360px; }
+}
+@media (max-width: 767px) {
+  .dash { grid-template-columns: minmax(0, 1fr); }
+  .dash .area-ai, .dash .area-brake { grid-column: 1; border-right: 0; }
+  .dash .chart { height: 300px; }
+  .dash .pills { overflow-x: auto; scrollbar-width: none; }
+  .dash .pills::-webkit-scrollbar { display: none; }
+  .dash .pills .pill { flex: none; }
+  .dash .status-kv { grid-template-columns: 1fr; gap: 0; }
+  .dash .status-kv .k { font-size: 13px; }
+  .dash .status-kv .v { text-align: left; margin-bottom: 10px; }
+}
+
+/* Tabel jadi blok bertumpuk di HP: baris 1 nama, baris 2 "label nilai" per kolom (dipakai ulang Task 4-5). */
+@media (max-width: 767px) {
+  .table-blocks thead { display: none; }
+  .table-blocks, .table-blocks tbody, .table-blocks tr { display: block; width: 100%; }
+  .table-blocks tr { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  .table-blocks tr:last-child { border-bottom: 0; }
+  .table-blocks td { display: block; padding: 0 !important; border: 0; text-align: left; }
+  .table-blocks td:first-child { flex: 0 0 100%; font-weight: 800; }
+  .table-blocks td:empty { display: none; }
+  .table-blocks td[data-label]::before { content: attr(data-label) " "; color: var(--muted); font-size: 13px; font-weight: 400; }
+}

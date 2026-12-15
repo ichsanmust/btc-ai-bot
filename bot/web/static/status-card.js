@@ -39,7 +39,7 @@ function render() {
   const d = view.data;
   const body = $("status-body");
   if (!d) return;
-  body.className = "card-body";
+  body.className = "sec-body";
   const llm = d.llm_today;
   const t1 = d.t1;
   body.replaceChildren(
