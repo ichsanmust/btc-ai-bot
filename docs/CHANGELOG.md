@@ -28,7 +28,7 @@ git log --oneline -- bot/risk_guard.py
 ## 2026-12-15
 
 ### Perbaikan bug
-- Position Manager kini diberi rentang harga valid `routine_tighten_sl_range` (di atas +0.25R & minimal 0.3× ATR dari harga) di konteks posisi dan prompt agar tidak lagi salah hitung dan ditolak `bep_zone` pada cek rutin `HOUR_CLOSE`; aturan Risk Guard tetap utuh. Detail: [fixes/2026-12-15-pm-bep-zone.md](superpowers/fixes/2026-12-15-pm-bep-zone.md). Deploy: belum
+- `824847e` Position Manager kini diberi rentang harga valid `routine_tighten_sl_range` (di atas +0.25R & minimal 0.3× ATR dari harga) di konteks posisi dan prompt agar tidak lagi salah hitung dan ditolak `bep_zone` pada cek rutin `HOUR_CLOSE`; aturan Risk Guard tetap utuh. Detail: [fixes/2026-12-15-pm-bep-zone.md](superpowers/fixes/2026-12-15-pm-bep-zone.md). Rollback: `git revert 824847e`. Deploy: belum
 - `7850084` Web UI otomatis men-unregister Service Worker sisa di origin yang sama agar browser tidak lagi memicu log `GET /sw.js 404 Not Found`. Deploy: belum
 - `b4c5f14` Timestamp keputusan AI diselaraskan dengan jam tick pasar supaya tidak mundur beberapa detik dibanding event Paper Broker, dan urutan di Audit serta Aktivitas terbaru mengutamakan keputusan AI sebelum eksekusi broker. Logika trading tidak berubah. Deploy: belum
 - `d011732` Risk Guard memberi toleransi 0.01 di bawah min R:R, dan AI diminta mengincar R:R minimal min_rr + 0.1. Sebelumnya dua sinyal SHORT (02:00 dan 03:00) ditolak `rr_too_low` karena R:R 1.4987 dan 1.4999999. Detail: [fixes/2026-12-15-rr-rounding.md](superpowers/fixes/2026-12-15-rr-rounding.md). Deploy: lokal sejak 06:49 WIB; VPS belum (down).

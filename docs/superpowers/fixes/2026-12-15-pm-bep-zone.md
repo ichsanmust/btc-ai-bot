@@ -2,7 +2,7 @@
 
 Status: Diperbaiki (belum aktif di lokal/VPS)
 Ditemukan: 2026-12-15, dari halaman Audit pada posisi LONG `#3`
-Diperbaiki: 2026-12-15
+Diperbaiki: 2026-12-15, commit `824847e`
 Tingkat: sedang (prompt & konteks Position Manager; Risk Guard tidak diubah)
 
 ## Gejala
@@ -32,7 +32,7 @@ Di field `reason`, LLM menulis *"mengunci profit sebagian di atas entry"*, padah
 - `.venv/bin/pytest -q`: seluruh test lulus termasuk `test_position_carries_routine_tighten_sl_range`.
 
 ## Rollback
-`git revert <hash>`, lalu restart bot.
+`git revert 824847e`, lalu restart bot.
 
 ## Pelajaran
 - Sama seperti `risk_rules` untuk Entry Agent, batas harga presisi untuk Position Manager sebaiknya dihitung oleh Python dan diberikan langsung di konteks JSON, jangan menyerahkan aritmetika batas ke LLM.

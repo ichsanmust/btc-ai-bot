@@ -56,4 +56,4 @@ Bug fix:
 | Tanggal | Bug | Catatan | Status | Commit |
 |---|---|---|---|---|
 | 2026-12-15 | Sinyal ditolak `rr_too_low` padahal R:R 1.5 (pembulatan) | [rr-rounding](fixes/2026-12-15-rr-rounding.md) | Aktif di lokal (VPS down) | `d011732` |
-| 2026-12-15 | Position Manager ditolak `bep_zone` saat `TIGHTEN_SL` (salah hitung batas +0.25R) | [pm-bep-zone](fixes/2026-12-15-pm-bep-zone.md) | Diperbaiki | belum di-commit |
+| 2026-12-15 | Position Manager ditolak `bep_zone` saat `TIGHTEN_SL` (salah hitung batas +0.25R) | [pm-bep-zone](fixes/2026-12-15-pm-bep-zone.md) | Diperbaiki | `824847e` |
