@@ -1,26 +1,57 @@
-# Spec dan plan
+# Spec, plan, dan catatan bug fix
 
-Hasil brainstorming untuk fitur yang cukup besar disimpan di sini:
+Folder ini menyimpan catatan kerja yang perlu bisa dilacak. Ringkasan semua perubahan ada di [`docs/CHANGELOG.md`](../CHANGELOG.md); folder ini menyimpan detailnya.
 
-- `specs/` berisi dokumen desain: apa yang dibuat dan kenapa. Ditulis setelah desain disetujui.
-- `plans/` berisi rencana pengerjaan: bagaimana desain itu dibuat, dipecah jadi task.
+| Folder | Isi | Kapan dibuat |
+|---|---|---|
+| `specs/` | desain: apa yang dibuat dan kenapa | fitur besar, setelah desain disetujui di brainstorming |
+| `plans/` | rencana pengerjaan: task demi task, dengan label tingkat dan model | setelah spec disetujui |
+| `fixes/` | catatan bug: gejala, akar masalah, perbaikan, dampak, rollback | setiap bug yang memengaruhi perilaku bot yang sedang jalan |
 
-Urutannya: brainstorming, lalu spec, lalu plan, lalu eksekusi jadi kode. Perubahan kecil (misalnya satu perbaikan) tidak membuat file di sini; cukup dicatat di [`docs/CHANGELOG.md`](../CHANGELOG.md).
+Mockup dari brainstorming (halaman HTML yang dipakai saat memilih tampilan) ada di `.superpowers/brainstorm/*/content/` di root repo.
+
+## Alur kerja
+
+**Fitur besar:** brainstorming → `specs/` → `plans/` → eksekusi → satu baris di changelog.
+
+**Bug fix:** laporan atau temuan → cari akar masalah → `fixes/` → perbaikan dengan test → satu baris di changelog yang menautkan ke file `fixes/`.
+
+Perubahan kecil yang bukan bug (misalnya mengubah teks atau dokumen) cukup satu baris di changelog, tanpa file di sini.
+
+Semua dikerjakan di branch baru dan baru di-merge ke `main` setelah disetujui (lihat `CLAUDE.md`).
 
 ## Status
 
-Setiap spec dan plan punya baris `Status:` di bagian atas, dan tabel di bawah ini harus sama dengan baris itu.
+Setiap file punya baris `Status:` di bagian atas, dan tabel di bawah harus sama dengan baris itu.
+
+Spec dan plan:
 
 | Status | Arti |
 |---|---|
 | Draft | sedang ditulis atau belum disetujui |
 | Disetujui | sudah disetujui, belum mulai dikerjakan |
-| Sedang dikerjakan | eksekusi plan sedang berjalan (sebut task terakhir yang selesai) |
+| Sedang dikerjakan | eksekusi plan berjalan (sebut task terakhir yang selesai) |
 | Selesai | semua task dikerjakan; sebut tanggal dan rentang commit |
 | Dibatalkan | tidak jadi dikerjakan; sebut alasannya |
 
-## Daftar
+Bug fix:
+
+| Status | Arti |
+|---|---|
+| Ditemukan | bug tercatat, akar masalah belum pasti |
+| Diperbaiki | perbaikan sudah di `main`, belum aktif di bot yang jalan |
+| Aktif di lokal | bot lokal sudah memakai perbaikan; sebut sejak kapan |
+| Aktif di VPS | bot VPS sudah memakai perbaikan; sebut sejak kapan |
+| Dibatalkan | bukan bug, atau perbaikannya di-revert; sebut alasannya |
+
+## Daftar spec dan plan
 
 | Tanggal | Topik | Spec | Plan | Status | Commit |
 |---|---|---|---|---|---|
 | 2026-12-14 | BTC AI Bot (desain revisi 2) | [design](specs/2026-12-14-btc-ai-bot-design.md) | [plan](plans/2026-12-14-btc-ai-bot.md) | Selesai | `9391325..24fdade` |
+
+## Daftar bug fix
+
+| Tanggal | Bug | Catatan | Status | Commit |
+|---|---|---|---|---|
+| 2026-12-15 | Sinyal ditolak `rr_too_low` padahal R:R 1.5 (pembulatan) | [rr-rounding](fixes/2026-12-15-rr-rounding.md) | Aktif di lokal (VPS down) | `d011732` |

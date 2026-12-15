@@ -1,71 +1,47 @@
 # Changelog
 
-Catatan update dan perbaikan bot, terbaru di atas. Tujuannya supaya setiap perubahan bisa dilacak: apa yang berubah, kenapa, file mana, dan cara membatalkannya kalau ternyata salah.
+Ringkasan semua perubahan bot, terbaru di atas. Satu baris per perubahan; detail ada di file yang ditautkan.
+
+- **Bug fix**: detail lengkap (gejala, akar masalah, perbaikan, dampak, rollback) di [`docs/superpowers/fixes/`](superpowers/fixes/).
+- **Fitur besar**: desain dan rencananya di [`docs/superpowers/specs/`](superpowers/specs/) dan [`plans/`](superpowers/plans/).
+- Status semuanya ada di [`docs/superpowers/README.md`](superpowers/README.md).
 
 ## Cara menulis entri
 
-Tambahkan entri baru di bagian paling atas (di bawah judul tanggal hari itu) untuk setiap perubahan yang memengaruhi perilaku bot. Perubahan dokumen saja cukup satu baris.
+Setiap tanggal punya kelompok **Perbaikan bug**, **Fitur**, dan **Dokumen** (yang kosong tidak ditulis). Format satu baris:
 
 ```
-### <judul singkat> (`<hash commit>`)
-- Jenis: fix | feat | docs | config
-- Gejala / alasan: apa yang terlihat salah, atau kenapa fitur ini perlu
-- Penyebab: akar masalahnya (untuk fix)
-- Perubahan: apa yang diubah, dengan file
-- Dampak ke trading: apa yang akan berbeda di perilaku bot
-- Verifikasi: test atau cara cek di dashboard
-- Rollback: `git revert <hash>`, lalu deploy ulang dan restart bot
+- `<hash>` <apa yang berubah, dari sisi perilaku bot>. Detail: <link>. Deploy: <belum | lokal sejak ... | VPS sejak ...>
 ```
 
-Cara mencari kapan suatu perilaku berubah:
+- Kolom Deploy hanya untuk perubahan kode, dan diperbarui saat perubahan aktif di lokal atau VPS.
+- Rollback perubahan apa pun: `git revert <hash>`, lalu restart bot.
+
+Mencari kapan suatu file berubah:
 
 ```bash
 git log --oneline -- bot/risk_guard.py
 ```
 
-```bash
-git show <hash>
-```
-
-Perubahan kode baru aktif di VPS setelah `git pull` dan restart service (lihat [deploy-vps.md](deploy-vps.md)). Catat di entri kalau sudah di-deploy.
-
 ---
 
 ## 2026-12-15
 
-### Toleransi pembulatan R:R dan buffer di prompt (`d011732`)
-- Jenis: fix
-- Gejala: dua sinyal SHORT di Audit (15 Des 02:00 dan 03:00, entry sekitar 46.7k sampai 46.8k) ditolak Risk Guard dengan alasan `rr_too_low`, padahal alasan AI menyebut R:R 1.5. Kedua TP kemudian tersentuh (BTC turun ke sekitar 45.6k), jadi dua trade yang seharusnya menang terlewat.
-- Penyebab:
-  - AI memasang TP pas di batas min R:R (1.5), tanpa sisa.
-  - Pembulatan float: sinyal 03:00 menghasilkan R:R `1.4999999999999813`, sedikit di bawah 1.5.
-  - TP dibulatkan AI: sinyal 02:00 R:R `1.4987`.
-  - Entry dalam 0.1×ATR dieksekusi market di harga live, jadi pergeseran harga kecil langsung menurunkan R:R.
-- Perubahan:
-  - `bot/risk_guard.py`: tambah `RR_TOLERANCE = 0.01`, sinyal ditolak bila R:R `< min_rr - 0.01` (dengan min 1.5, batas tolak efektif 1.49).
-  - `bot/ai/prompts.py`: AI diminta mengincar R:R minimal `min_rr + 0.1`.
-  - `tests/test_risk_guard.py`: test memakai dua sinyal asli tersebut (harus lolos) dan satu sinyal R:R sekitar 1.46 (harus tetap ditolak).
-- Dampak ke trading: sinyal yang R:R-nya pas di batas tidak lagi ditolak, dan TP dari AI akan sedikit lebih jauh (R:R sekitar 1.6).
-- Verifikasi: `.venv/bin/pytest`, 281 test lolos. Setelah deploy, pantau Audit: `rr_too_low` seharusnya hanya muncul untuk R:R yang jelas di bawah 1.49.
-- Status deploy: aktif di lokal (Mac) sejak 2026-12-15 06:49 WIB. VPS sedang down, belum di-deploy.
-- Rollback: `git revert d011732`.
+### Perbaikan bug
+- `d011732` Risk Guard memberi toleransi 0.01 di bawah min R:R, dan AI diminta mengincar R:R minimal min_rr + 0.1. Sebelumnya dua sinyal SHORT (02:00 dan 03:00) ditolak `rr_too_low` karena R:R 1.4987 dan 1.4999999. Detail: [fixes/2026-12-15-rr-rounding.md](superpowers/fixes/2026-12-15-rr-rounding.md). Deploy: lokal sejak 06:49 WIB; VPS belum (down).
 
-### Model per task
-- docs: aturan di `CLAUDE.md` untuk memberi label tingkat kesulitan dan model Claude (haiku, sonnet, opus) di setiap task plan, supaya subagent hemat token.
-
-### Status spec dan plan
-- docs: baris `Status:` di spec dan plan, daftar status di `docs/superpowers/README.md`, aturannya di `CLAUDE.md`. Spec dan plan 2026-12-14 ditandai Selesai (`9391325..24fdade`).
-
-### Dokumen aturan kerja
-- docs: `CLAUDE.md` berisi aturan kerja (branch dulu, merge ke `main` setelah disetujui; changelog di setiap perubahan; test sebelum merge).
-
-### Dokumen deploy
-- `207db77` docs: panduan VPS dan lokal dibuat bisa dijalankan langkah demi langkah oleh agent AI.
-- `3612954` docs: deploy berdampingan dengan aplikasi lain di VPS yang sama (subdomain Caddy lewat sslip.io).
+### Dokumen
+- Catatan bug fix di `docs/superpowers/fixes/`, changelog dirapikan jadi ringkasan, mockup brainstorming di `.superpowers/` masuk git.
+- `a390b0c` aturan label tingkat kesulitan dan model Claude per task plan di `CLAUDE.md`.
+- `2f190d8` baris `Status:` di spec dan plan, daftar di `docs/superpowers/README.md`; spec dan plan 2026-12-14 ditandai Selesai.
+- `a39b59a` `CLAUDE.md` berisi aturan kerja (branch dulu, merge setelah disetujui, changelog, test).
+- `796c527`, `ae5e8f3` changelog ini dibuat.
+- `207db77` panduan VPS dan lokal bisa dijalankan langkah demi langkah oleh agent AI.
+- `3612954` deploy berdampingan dengan aplikasi lain di VPS yang sama (subdomain Caddy lewat sslip.io).
 
 ## 2026-12-14
 
-Pembuatan awal bot (design, implementasi, dashboard, deploy). Ringkasan per kelompok; detail ada di `git log`.
+Pembuatan awal bot, dikerjakan dari spec dan plan 2026-12-14 ([spec](superpowers/specs/2026-12-14-btc-ai-bot-design.md), [plan](superpowers/plans/2026-12-14-btc-ai-bot.md)). Perbaikan bug di hari ini ditemukan saat pembuatan dan review, sebelum bot jalan, jadi tidak punya file di `fixes/`; detailnya ada di `git show <hash>`.
 
 ### Fitur
 - `9391325` kerangka proyek, config, model, migrasi, settings.
@@ -79,7 +55,7 @@ Pembuatan awal bot (design, implementasi, dashboard, deploy). Ringkasan per kelo
 - `08e49d0` tes koneksi Telegram dan model AI di halaman Setting.
 - `fdca409` kartu Status live di Dashboard (panggilan AI berjalan, cek berikutnya, watcher, LLM hari ini).
 
-### Perbaikan
+### Perbaikan bug
 - `ee643c3` float presisi ganda dan timestamp bigint.
 - `15b88f8`, `7528aad` feed: timestamp test realistis, fallback saat backoff dan reset backoff.
 - `f147de7` AI runner: konkurensi dan harga segar. `4b70ec9` snapshot trade sebelum await notifikasi.

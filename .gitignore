@@ -1,4 +1,6 @@
-.superpowers/
+.superpowers/brainstorm/.last-*
+.superpowers/brainstorm/*/state/
+.superpowers/sdd/
 .env
 .venv/
 __pycache__/

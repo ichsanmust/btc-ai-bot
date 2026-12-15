@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Pilihan warna — BTC AI Bot</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b0b0b;color:#ddd;font:13px/1.45 Inter,system-ui,-apple-system,sans-serif;padding:24px}
+.intro{max-width:1320px;margin:0 auto 16px;color:#999}
+.intro h1{color:#eee;font-size:18px;margin:0 0 4px;font-weight:600}
+.opts{max-width:1320px;margin:0 auto;display:grid;grid-template-columns:repeat(3,minmax(360px,1fr));gap:16px;overflow-x:auto}
+.opt{cursor:pointer;border:2px solid transparent;border-radius:10px;padding:6px}
+.opt.selected{border-color:#888}
+.cap{padding:8px 4px 10px;color:#bbb}
+.cap b{color:#eee;font-weight:600;margin-right:6px}
+.app{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;overflow:hidden;font-variant-numeric:tabular-nums}
+.nav{display:flex;align-items:center;gap:12px;white-space:nowrap;overflow:hidden;padding:0 12px;height:40px;border-bottom:1px solid var(--border);background:var(--panel)}
+.nav .t{color:var(--muted);padding:11px 0;border-bottom:2px solid transparent}
+.nav .t.on{color:var(--text);border-bottom-color:var(--accent)}
+.nav .p{margin-left:auto;font-weight:500}
+.nav .brand{font-weight:600;margin-right:4px}
+.paper{color:var(--muted);font-size:11px}
+.body{padding:10px;display:grid;gap:10px}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:4px}
+.ph{display:flex;justify-content:space-between;padding:8px 10px;border-bottom:1px solid var(--border);font-weight:500}
+.mut{color:var(--muted)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;padding:10px}
+.kv span:nth-child(even){text-align:right}
+.up{color:var(--up)}.dn{color:var(--down)}
+table{width:100%;border-collapse:collapse}
+th{font-weight:400;color:var(--muted);text-align:right;padding:6px 10px;border-bottom:1px solid var(--border);font-size:11px}
+th:first-child,td:first-child{text-align:left}
+td{text-align:right;padding:6px 10px;border-bottom:1px solid var(--border)}
+tr:last-child td{border-bottom:0}
+.reason{padding:0 10px 10px;color:var(--muted);font-size:12px}
+.reason em{font-style:normal;color:var(--text)}
+svg text{font-size:9px;font-family:Inter,system-ui,sans-serif}
+.foot{max-width:1320px;margin:18px auto 0;color:#999}
+</style>
+</head>
+<body>
+<div class="intro">
+  <h1>Pilihan warna yang lebih natural</h1>
+  Semua memakai font biasa (bukan monospace), tanpa badge berwarna, tanpa aksen amber. Warna hanya dipakai untuk naik/turun. Klik satu yang paling terasa pas.
+</div>
+<div class="opts">
+  <div class="opt" data-choice="a" onclick="toggleSelect(this)">
+    <div class="cap"><b>A · Terminal klasik</b>abu kebiruan, hijau toska / merah — nuansa platform chart pada umumnya</div>
+    <div class="app" style="--bg:#131722;--panel:#1a1e29;--border:#2a2e39;--text:#d1d4dc;--muted:#787b86;--up:#26a69a;--down:#ef5350;--accent:#5d7bd6" data-pal="a"></div>
+  </div>
+  <div class="opt" data-choice="b" onclick="toggleSelect(this)">
+    <div class="cap"><b>B · Graphite netral</b>abu murni tanpa rona warna, hijau / merah yang tenang</div>
+    <div class="app" style="--bg:#141414;--panel:#1b1b1b;--border:#2a2a2a;--text:#ececec;--muted:#8c8c8c;--up:#3fb68b;--down:#e5534b;--accent:#ececec" data-pal="b"></div>
+  </div>
+  <div class="opt" data-choice="c" onclick="toggleSelect(this)">
+    <div class="cap"><b>C · Hangat redup</b>abu hangat seperti kertas gelap, hijau sage / merah bata</div>
+    <div class="app" style="--bg:#191817;--panel:#201f1d;--border:#33302c;--text:#e6e2da;--muted:#9a948a;--up:#74ab80;--down:#cf6a5c;--accent:#bfae8c" data-pal="c"></div>
+  </div>
+</div>
+<div class="foot">Pilihan ini berlaku untuk semua halaman (Dashboard, Audit, Performa, Setting). Susunan halaman tetap seperti mockup sebelumnya.</div>
+
+<template id="tpl">
+  <div class="nav"><span class="brand">BTC AI Bot</span><span class="paper">paper</span><span class="t on">Dashboard</span><span class="t">Audit</span><span class="t">Performa</span><span class="t">Setting</span><span class="p">101,842.5</span></div>
+  <div class="body">
+    <div class="panel"><div class="ph"><span>BTC_USDT · 15m</span><span class="mut">feed live</span></div><svg class="ch" width="100%" height="190" viewBox="0 0 400 190" preserveAspectRatio="none"></svg></div>
+    <div class="panel"><div class="ph"><span>Posisi AI</span><span class="up">Long</span></div>
+      <div class="kv"><span class="mut">Entry</span><span>101,250.0</span><span class="mut">SL</span><span>100,400.0</span><span class="mut">TP</span><span>102,950.0</span><span class="mut">R berjalan</span><span class="up">+0.70R</span></div>
+      <div class="reason"><em>Entry Agent</em> — Pullback ke EMA20 1h searah trend 4h.</div></div>
+    <div class="panel"><table><tr><th></th><th>Trade</th><th>Win</th><th>Total R</th></tr>
+      <tr><td>AI</td><td>18</td><td>44%</td><td class="up">+3.10</td></tr>
+      <tr><td>T1 Baseline</td><td>3</td><td>33%</td><td class="up">+1.95</td></tr>
+      <tr><td class="mut">Risk Guard tolak</td><td>4</td><td></td><td class="dn">—</td></tr></table></div>
+  </div>
+</template>
+
+<script>
+function rnd(s){return function(){s=(s*16807)%2147483647;return (s-1)/2147483646}}
+const r=rnd(7);let p=100600;const cs=[];for(let i=0;i<46;i++){const o=p,c=o+(r()-0.44)*260,h=Math.max(o,c)+r()*140,l=Math.min(o,c)-r()*140;cs.push({o,h,l,c});p=c}
+document.querySelectorAll('.app').forEach(app=>{
+  app.innerHTML=document.getElementById('tpl').innerHTML;
+  const st=getComputedStyle(app);const v=n=>st.getPropertyValue(n).trim();
+  const svg=app.querySelector('svg');const W=400,H=190,pad=44;let lo=Infinity,hi=-Infinity;cs.forEach(c=>{lo=Math.min(lo,c.l);hi=Math.max(hi,c.h)});
+  const e=cs[30].c;lo=Math.min(lo,e-850)-80;hi=Math.max(hi,e+1700)+80;
+  const y=q=>8+(H-16)*(hi-q)/(hi-lo),bw=(W-pad)/cs.length,x=i=>i*bw+bw/2;let s='';
+  for(let g=0;g<4;g++){const q=lo+(hi-lo)*(g+.5)/4;s+=`<line x1="0" x2="${W-pad}" y1="${y(q)}" y2="${y(q)}" stroke="${v('--border')}" stroke-width=".6"/><text x="${W-pad+4}" y="${y(q)+3}" fill="${v('--muted')}">${Math.round(q).toLocaleString('en-US')}</text>`}
+  cs.forEach((c,i)=>{const col=c.c>=c.o?v('--up'):v('--down');s+=`<line x1="${x(i)}" x2="${x(i)}" y1="${y(c.h)}" y2="${y(c.l)}" stroke="${col}" stroke-width=".8"/><rect x="${x(i)-bw*.33}" width="${bw*.66}" y="${y(Math.max(c.o,c.c))}" height="${Math.max(1,Math.abs(y(c.o)-y(c.c)))}" fill="${col}"/>`});
+  [[e,v('--text'),''],[e-850,v('--down'),'3 3'],[e+1700,v('--up'),'3 3']].forEach(([q,col,d])=>{s+=`<line x1="${x(30)}" x2="${W-pad}" y1="${y(q)}" y2="${y(q)}" stroke="${col}" stroke-dasharray="${d}" stroke-width=".9" opacity=".85"/>`});
+  s+=`<path d="M${x(30)} ${y(cs[30].l)+5} l4 7 h-8z" fill="${v('--up')}"/>`;
+  svg.innerHTML=s;
+});
+</script>
+</body>
+</html>

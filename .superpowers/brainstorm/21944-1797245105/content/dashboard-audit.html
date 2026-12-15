@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Mockup — BTC AI Bot</title>
+<style>
+:root{--bg:#0e1013;--surface:#15181d;--surface2:#1b1f26;--border:#262b33;--text:#e6e8eb;--muted:#8a919c;--accent:#d4a24c;--up:#2fbf71;--down:#e5484d;--mono:ui-monospace,"JetBrains Mono",SFMono-Regular,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#08090b;color:var(--text);font:13px/1.45 Inter,system-ui,-apple-system,sans-serif;padding:24px}
+.intro{max-width:1280px;margin:0 auto 18px;color:var(--muted)}
+.intro h1{color:var(--text);font-size:18px;margin:0 0 4px;font-weight:600}
+.frame-label{max-width:1280px;margin:28px auto 8px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.app{max-width:1280px;margin:0 auto;background:var(--bg);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.nav{display:flex;align-items:center;gap:20px;padding:0 16px;height:48px;border-bottom:1px solid var(--border);background:var(--surface)}
+.brand{font-weight:600}
+.badge{font:600 10px var(--mono);letter-spacing:.06em;padding:2px 6px;border:1px solid var(--accent);color:var(--accent);border-radius:4px}
+.tabs{display:flex;gap:4px;margin-left:8px}
+.tab{padding:6px 10px;border-radius:5px;color:var(--muted)}
+.tab.on{color:var(--text);background:var(--surface2)}
+.navr{margin-left:auto;display:flex;gap:18px;align-items:center;color:var(--muted)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--up);margin-right:6px}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.price{color:var(--text);font-size:15px}
+.grid{display:grid;grid-template-columns:1fr 340px;gap:12px;padding:12px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:6px}
+.ch{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid var(--border)}
+.ch h3{margin:0;font-size:12px;font-weight:600;letter-spacing:.02em}
+.muted{color:var(--muted)}
+.tf{display:flex;gap:2px}
+.tf span{font:11px var(--mono);padding:3px 7px;border-radius:4px;color:var(--muted)}
+.tf span.on{background:var(--surface2);color:var(--text)}
+.cb{padding:12px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 12px}
+.kv .k{color:var(--muted)}
+.kv .v{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.up{color:var(--up)}.down{color:var(--down)}.acc{color:var(--accent)}
+.pill{font:600 10px var(--mono);padding:2px 6px;border-radius:4px}
+.pill.long{background:rgba(47,191,113,.12);color:var(--up)}
+.pill.short{background:rgba(229,72,77,.12);color:var(--down)}
+.bar{height:4px;background:var(--surface2);border-radius:2px;overflow:hidden;margin-top:4px}
+.bar i{display:block;height:100%;background:var(--accent)}
+.row3{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:0 12px 12px}
+table{width:100%;border-collapse:collapse}
+th{font-weight:500;color:var(--muted);text-align:left;padding:7px 12px;border-bottom:1px solid var(--border);font-size:11px}
+td{padding:7px 12px;border-bottom:1px solid var(--border)}
+td.r,th.r{text-align:right}
+tr:last-child td{border-bottom:0}
+tr.sel td{background:var(--surface2)}
+.feed div{display:grid;grid-template-columns:44px 120px 1fr;gap:8px;padding:7px 12px;border-bottom:1px solid var(--border)}
+.feed div:last-child{border-bottom:0}
+.who{color:var(--accent)}
+.reason{color:var(--muted);font-size:12px;margin-top:6px;border-left:2px solid var(--border);padding-left:8px}
+svg text{font-family:var(--mono);font-size:10px}
+.agrid{display:grid;grid-template-columns:420px 1fr;gap:12px;padding:12px}
+.filters{display:flex;gap:6px;padding:10px 12px;border-bottom:1px solid var(--border)}
+.filters span{font-size:11px;padding:3px 8px;border:1px solid var(--border);border-radius:4px;color:var(--muted)}
+.filters span.on{color:var(--text);border-color:#3a414c}
+.tl div{display:grid;grid-template-columns:52px 1fr;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border)}
+.tl div:last-child{border-bottom:0}
+.cmp{display:flex;gap:24px;padding:10px 12px;border-top:1px solid var(--border)}
+.legend{display:flex;gap:14px;padding:8px 12px;color:var(--muted);font-size:11px;border-top:1px solid var(--border)}
+.legend b{font-weight:400}
+.ask{max-width:1280px;margin:24px auto 0;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="intro">
+  <h1>Mockup tampilan — BTC AI Bot</h1>
+  Data di sini contoh. Yang dinilai: susunan, isi tiap halaman, dan nuansa visual. Menu bot: <b style="color:var(--text)">Dashboard · Audit · Performa · Setting</b>.
+</div>
+
+<!-- ================= DASHBOARD ================= -->
+<div class="frame-label">1 · Dashboard (live lewat WebSocket)</div>
+<div class="app">
+  <div class="nav">
+    <span class="brand">BTC AI Bot</span><span class="badge">PAPER</span>
+    <div class="tabs"><span class="tab on">Dashboard</span><span class="tab">Audit</span><span class="tab">Performa</span><span class="tab">Setting</span></div>
+    <div class="navr">
+      <span><span class="dot"></span>Bot aktif</span>
+      <span><span class="dot"></span>Feed live</span>
+      <span>BTC <span class="num price">101,842.5</span></span>
+    </div>
+  </div>
+  <div class="grid">
+    <div class="card">
+      <div class="ch"><h3>BTC_USDT · Perpetual</h3>
+        <div class="tf"><span>1m</span><span>5m</span><span class="on">15m</span><span>1h</span><span>4h</span></div></div>
+      <svg id="chart1" width="100%" height="360" viewBox="0 0 860 360" preserveAspectRatio="none"></svg>
+      <div class="legend"><span><b class="acc">━</b> Entry</span><span><b class="down">┄</b> SL</span><span><b class="up">┄</b> TP</span><span><b class="up">▲</b>/<b class="down">▼</b> entry Entry Agent</span><span><b class="acc">◆</b> aksi Position Manager</span><span><b>●</b> exit</span></div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="card">
+        <div class="ch"><h3>Posisi AI</h3><span class="pill long">LONG · FIRST</span></div>
+        <div class="cb">
+          <div class="kv">
+            <span class="k">Entry</span><span class="v">101,250.0</span>
+            <span class="k">SL</span><span class="v">100,400.0</span>
+            <span class="k">TP</span><span class="v">102,950.0</span>
+            <span class="k">Size · Lev</span><span class="v">0.0118 · 3x</span>
+            <span class="k">R berjalan</span><span class="v up">+0.70R</span>
+            <span class="k">Umur</span><span class="v">3j 12m / 24j</span>
+          </div>
+          <div class="bar"><i style="width:41%"></i></div>
+          <div class="reason"><span class="who">Entry Agent:</span> Pullback ke EMA20 1h searah trend 4h, SL di bawah low sesi Asia.</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="ch"><h3>T1 Baseline</h3><span class="muted">tanpa posisi</span></div>
+        <div class="cb kv">
+          <span class="k">Stop beli (kanal 55·4h)</span><span class="v">103,480.0</span>
+          <span class="k">Stop jual</span><span class="v">96,215.0</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="ch"><h3>Daily Brake</h3><span class="muted">reset 00:00 WIB</span></div>
+        <div class="cb kv">
+          <span class="k">Entry hari ini</span><span class="v">2 / 5</span>
+          <span class="k">Rugi berturut</span><span class="v">0 / 3</span>
+          <span class="k">PnL hari ini</span><span class="v down">−0.8% / −5%</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="row3">
+    <div class="card">
+      <div class="ch"><h3>Aktivitas terbaru</h3><span class="muted">Entry Agent · Position Manager · Risk Guard</span></div>
+      <div class="feed">
+        <div><span class="num muted">14:00</span><span class="who">Position Manager</span><span>TAHAN — struktur 1h masih higher-low</span></div>
+        <div><span class="num muted">11:00</span><span class="who">Entry Agent</span><span>LONG 101,250 · SL 100,400 · TP 102,950</span></div>
+        <div><span class="num muted">10:00</span><span class="who">Risk Guard</span><span class="down">Tolak: R:R 1.2 &lt; 1.5</span></div>
+        <div><span class="num muted">07:42</span><span class="who">Paper Broker</span><span>SHORT kena SL · <span class="down num">−1.02R</span></span></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="ch"><h3>Ringkas periode ini</h3><a class="muted">Performa →</a></div>
+      <table>
+        <tr><th></th><th class="r">Trade</th><th class="r">Win</th><th class="r">Total R</th><th class="r">PF</th></tr>
+        <tr><td>AI</td><td class="r num">18</td><td class="r num">44%</td><td class="r num up">+3.10</td><td class="r num">1.31</td></tr>
+        <tr><td>T1 Baseline</td><td class="r num">3</td><td class="r num">33%</td><td class="r num up">+1.95</td><td class="r num">1.97</td></tr>
+        <tr><td class="muted">AI manajemen vs tahan</td><td class="r num">7</td><td></td><td class="r num up">+1.40</td><td></td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ================= AUDIT ================= -->
+<div class="frame-label">2 · Audit (pilih trade → chart dengan titik keputusan + jejak AI)</div>
+<div class="app">
+  <div class="nav">
+    <span class="brand">BTC AI Bot</span><span class="badge">PAPER</span>
+    <div class="tabs"><span class="tab">Dashboard</span><span class="tab on">Audit</span><span class="tab">Performa</span><span class="tab">Setting</span></div>
+    <div class="navr"><span>BTC <span class="num price">101,842.5</span></span></div>
+  </div>
+  <div class="agrid">
+    <div class="card">
+      <div class="filters"><span class="on">AI</span><span>T1</span><span>|</span><span class="on">Semua</span><span>FIRST</span><span>REENTRY</span><span>FLIP</span><span>|</span><span>7 hari</span></div>
+      <table>
+        <tr><th>Waktu</th><th>Arah</th><th>Jenis</th><th>Keluar</th><th class="r">R</th></tr>
+        <tr class="sel"><td class="num">13 Des 09:00</td><td><span class="pill long">LONG</span></td><td>FIRST</td><td>TRAIL</td><td class="r num up">+2.40</td></tr>
+        <tr><td class="num">13 Des 04:10</td><td><span class="pill short">SHORT</span></td><td>REENTRY</td><td>TP</td><td class="r num up">+1.88</td></tr>
+        <tr><td class="num">13 Des 02:00</td><td><span class="pill short">SHORT</span></td><td>FIRST</td><td>SL</td><td class="r num down">−1.02</td></tr>
+        <tr><td class="num">12 Des 19:00</td><td><span class="pill long">LONG</span></td><td>FIRST</td><td>AI_CLOSE</td><td class="r num down">−0.35</td></tr>
+        <tr><td class="num">12 Des 15:30</td><td><span class="pill short">SHORT</span></td><td>FLIP</td><td>TIME</td><td class="r num up">+0.22</td></tr>
+        <tr><td class="num">12 Des 11:00</td><td><span class="pill long">LONG</span></td><td>FIRST</td><td>SL</td><td class="r num down">−1.01</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <div class="ch"><h3>LONG · 13 Des 09:00 → 20:40 · <span class="up num">+2.40R</span></h3><span class="muted num">entry 100,120 · SL awal 99,450 · TP awal 101,460</span></div>
+      <svg id="chart2" width="100%" height="300" viewBox="0 0 760 300" preserveAspectRatio="none"></svg>
+      <div class="cmp">
+        <span><span class="muted">Aktual</span> <span class="num up">+2.40R</span></span>
+        <span><span class="muted">Jika ditahan (SL/TP awal)</span> <span class="num up">+1.98R</span></span>
+        <span><span class="muted">Selisih Position Manager</span> <span class="num up">+0.42R</span></span>
+      </div>
+      <div class="tl" style="border-top:1px solid var(--border)">
+        <div><span class="num muted">09:00</span><span><span class="who">Entry Agent</span> LONG 100,120 · SL 99,450 · TP 101,460<div class="reason">Reclaim high hari sebelumnya, funding netral, OI naik.</div></span></div>
+        <div><span class="num muted">13:00</span><span><span class="who">Position Manager</span> TAHAN<div class="reason">Pullback dangkal, struktur 1h utuh.</div></span></div>
+        <div><span class="num muted">16:00</span><span><span class="who">Position Manager</span> LEPAS TP · SL dikunci +1R (100,790)<div class="reason">Momentum kuat menembus 101,000, volume di atas rata-rata.</div></span></div>
+        <div><span class="num muted">17:00–20:00</span><span><span class="who">Trailing Stop</span> SL naik 4× → 101,730</span></div>
+        <div><span class="num muted">20:40</span><span><span class="who">Paper Broker</span> SL trailing kena 101,725 · <span class="num up">+2.40R</span></span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="ask">Halaman <b style="color:var(--text)">Performa</b> (kurva equity AI vs T1, tabel per kategori, AI vs tahan) dan <b style="color:var(--text)">Setting</b> (form sederhana) belum digambar — kalau arah ini cocok, saya lanjutkan ke sana.</div>
+
+<script>
+function rnd(s){return function(){s=(s*16807)%2147483647;return (s-1)/2147483646}}
+function candles(n,start,seed,drift){const r=rnd(seed);let p=start,out=[];for(let i=0;i<n;i++){const o=p;const c=o+(r()-0.5+drift)*260;const h=Math.max(o,c)+r()*140;const l=Math.min(o,c)-r()*140;out.push({o,h,l,c});p=c}return out}
+function draw(id,W,H,cs,lines,marks){
+  const svg=document.getElementById(id);const pad=56;let lo=1e9,hi=-1e9;
+  cs.forEach(c=>{lo=Math.min(lo,c.l);hi=Math.max(hi,c.h)});lines.forEach(l=>{(l.pts||[[0,l.y]]).forEach(p=>{lo=Math.min(lo,p[1]);hi=Math.max(hi,p[1])})});
+  lo-=120;hi+=120;const y=v=>12+(H-28)*(hi-v)/(hi-lo);const bw=(W-pad-8)/cs.length;const x=i=>4+i*bw+bw/2;let s='';
+  for(let g=0;g<5;g++){const v=lo+(hi-lo)*g/4;s+=`<line x1="0" x2="${W-pad}" y1="${y(v)}" y2="${y(v)}" stroke="#1d2128"/><text x="${W-pad+6}" y="${y(v)+3}" fill="#6b727d">${Math.round(v).toLocaleString('en-US')}</text>`}
+  cs.forEach((c,i)=>{const col=c.c>=c.o?'#2fbf71':'#e5484d';s+=`<line x1="${x(i)}" x2="${x(i)}" y1="${y(c.h)}" y2="${y(c.l)}" stroke="${col}"/><rect x="${x(i)-bw*0.35}" width="${bw*0.7}" y="${y(Math.max(c.o,c.c))}" height="${Math.max(1,Math.abs(y(c.o)-y(c.c)))}" fill="${col}"/>`});
+  lines.forEach(l=>{if(l.pts){let d='';l.pts.forEach((p,k)=>{d+=(k?'L':'M')+x(p[0])+' '+y(p[1])});s+=`<path d="${d}" fill="none" stroke="${l.c}" stroke-dasharray="${l.dash||''}" stroke-width="1.2"/>`}else{s+=`<line x1="${x(l.from||0)}" x2="${x(l.to||cs.length-1)}" y1="${y(l.y)}" y2="${y(l.y)}" stroke="${l.c}" stroke-dasharray="${l.dash||''}" stroke-width="1.2"/>`;s+=`<rect x="${W-pad}" y="${y(l.y)-8}" width="${pad}" height="16" fill="${l.c}"/><text x="${W-pad+5}" y="${y(l.y)+4}" fill="#0e1013">${Math.round(l.y).toLocaleString('en-US')}</text>`}});
+  marks.forEach(m=>{const cx=x(m.i),cy=y(m.v);if(m.t==='up')s+=`<path d="M${cx} ${cy+6} l6 10 h-12z" fill="#2fbf71"/>`;else if(m.t==='down')s+=`<path d="M${cx} ${cy-6} l6 -10 h-12z" fill="#e5484d"/>`;else if(m.t==='pm')s+=`<rect x="${cx-5}" y="${cy-20}" width="10" height="10" transform="rotate(45 ${cx} ${cy-15})" fill="#d4a24c"/>`;else s+=`<circle cx="${cx}" cy="${cy}" r="5" fill="none" stroke="#e6e8eb" stroke-width="1.5"/>`;if(m.label)s+=`<text x="${cx+8}" y="${cy+(m.t==='up'?16:-12)}" fill="#8a919c">${m.label}</text>`});
+  svg.innerHTML=s}
+const c1=candles(64,100600,7,0.06);const e1=c1[40].c;
+draw('chart1',860,360,c1,[{y:e1,c:'#d4a24c',from:40},{y:e1-850,c:'#e5484d',dash:'4 3',from:40},{y:e1+1700,c:'#2fbf71',dash:'4 3',from:40}],[{i:40,v:c1[40].l,t:'up',label:'Entry Agent LONG'},{i:22,v:c1[22].h,t:'down'},{i:31,v:c1[31].h,t:'exit'},{i:52,v:c1[52].h,t:'pm',label:'TAHAN'}]);
+const c2=candles(48,99800,11,0.14);const e2=c2[6].c;const r2=670;
+const trail=[[6,e2-r2],[28,e2-r2],[28,e2+r2],[34,e2+r2],[34,e2+r2+300],[38,e2+r2+300],[38,e2+r2+620],[42,e2+r2+620],[42,e2+r2+900],[45,e2+r2+900]];
+draw('chart2',760,300,c2,[{y:e2,c:'#d4a24c',from:6,to:45},{pts:trail,c:'#e5484d',dash:'4 3'},{y:e2+2*r2,c:'#2fbf71',dash:'4 3',from:6,to:28}],[{i:6,v:c2[6].l,t:'up',label:'Entry'},{i:16,v:c2[16].h,t:'pm',label:'TAHAN'},{i:28,v:c2[28].h,t:'pm',label:'LEPAS TP'},{i:45,v:e2+r2+900,t:'exit',label:'Exit +2.40R'}]);
+</script>
+</body>
+</html>
