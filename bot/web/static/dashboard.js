@@ -68,13 +68,13 @@ function renderPrice() {
   }
   const pct = ((view.price - b) / b) * 100;
   chg.textContent = `${pct > 0 ? "+" : ""}${fmtNum(pct, 2)}% 24j`;
-  chg.className = `price-chg num ${pct > 0 ? "up" : pct < 0 ? "down" : ""}`;
+  chg.className = ["price-chg", "num", pct > 0 ? "up" : pct < 0 ? "down" : ""].filter(Boolean).join(" ");
 }
 
 async function loadChange24h() {
   try {
     const c = await api("/api/candles?tf=1h");
-    view.base24 = c.length >= 24 ? c[c.length - 24].close : null;
+    view.base24 = c.length >= 25 ? c[c.length - 25].close : null;
   } catch (e) {
     console.warn("24h:", e.message);
   }
