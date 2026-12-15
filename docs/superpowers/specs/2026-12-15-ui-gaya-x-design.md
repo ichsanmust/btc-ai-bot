@@ -1,6 +1,6 @@
 # Tampilan baru gaya X (hitam pekat) — desain
 
-Status: Draft
+Status: Disetujui (2026-12-15)
 
 Mengganti §6.11 "Tampilan" di [spec utama](2026-12-14-btc-ai-bot-design.md). Bagian lain spec utama tidak berubah.
 
