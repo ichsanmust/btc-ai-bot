@@ -8,10 +8,10 @@
 </head>
 <body>
 <header id="nav"></header>
-<main class="page">
-  <div class="tf seg" id="view">
-    <button type="button" data-view="trades" class="on">Trade</button>
-    <button type="button" data-view="nodecision">Keputusan tanpa trade</button>
+<main class="page audit">
+  <div class="audit-pills" id="view">
+    <button type="button" data-view="trades" class="pill on">Trade</button>
+    <button type="button" data-view="nodecision" class="pill">Keputusan tanpa trade</button>
   </div>
 
   <div class="grid-audit" id="pane-trades">
@@ -30,14 +30,14 @@
         <input type="date" name="to" aria-label="Sampai tanggal (WIB)" title="Sampai (WIB)">
       </form>
       <div class="scroll">
-        <table>
+        <table class="table-blocks table-trades">
           <thead><tr><th>Waktu</th><th>Akun</th><th>Arah</th><th>Jenis</th><th>Keluar</th><th class="r">R</th></tr></thead>
           <tbody id="trades"><tr><td colspan="6" class="muted">Memuat&hellip;</td></tr></tbody>
         </table>
       </div>
     </section>
     <section class="card">
-      <div class="card-head"><h3 id="detail-title">Pilih trade</h3><span class="muted num" id="detail-sub"></span></div>
+      <div class="section-head"><h3 id="detail-title">Pilih trade</h3><span class="aside" id="detail-sub"></span></div>
       <div class="chart chart-sm" id="chart"></div>
       <div class="legend">
         <span><span>&#9473;</span> Entry</span>
@@ -63,7 +63,7 @@
       </select>
       <span class="note">klik baris untuk jawaban mentah</span>
     </form>
-    <table>
+    <table class="table-blocks table-nd">
       <thead><tr><th>Waktu</th><th>Peran</th><th>Pemicu</th><th>Aksi</th><th>Status</th><th>Alasan</th><th class="r">Token</th></tr></thead>
       <tbody id="nodecisions"><tr><td colspan="7" class="muted">Memuat&hellip;</td></tr></tbody>
     </table>

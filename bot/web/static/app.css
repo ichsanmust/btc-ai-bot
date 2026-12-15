@@ -195,7 +195,7 @@ th.r, td.r { text-align: right; }
 
 /* ---- audit / performance / settings ---- */
 .grid-audit { display: grid; grid-template-columns: 460px minmax(0, 1fr); gap: 12px; align-items: start; }
-@media (max-width: 1100px) { .grid-audit { grid-template-columns: 1fr; } }
+@media (max-width: 1199px) { .grid-audit { grid-template-columns: minmax(0, 1fr); } }
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 9px 12px; border-bottom: 1px solid var(--border); }
 select, .filters input {
   color-scheme: dark;
@@ -302,4 +302,56 @@ tr.sel td { background: var(--border); }
   .table-blocks td:first-child { flex: 0 0 100%; font-weight: 800; }
   .table-blocks td:empty { display: none; }
   .table-blocks td[data-label]::before { content: attr(data-label) " "; color: var(--muted); font-size: 13px; font-weight: 400; }
+}
+
+/* ---- audit (spec 5.4) ---- */
+.audit-pills { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 4px 12px; }
+.audit .grid-audit { gap: 0; }
+.audit .filters { gap: 8px; padding: 8px 16px 12px; border-bottom: 1px solid var(--line); }
+.audit select, .audit .filters input {
+  min-height: var(--pill-h); padding: 0 14px; font-size: 13px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 999px; color: var(--text);
+}
+.audit select:focus, .audit .filters input:focus { border-color: var(--accent); }
+.audit .filters .note { flex: 1 1 100%; font-size: 13px; }
+.audit .section-head { flex-wrap: wrap; }
+.audit .section-head h3 { margin: 0; font-size: 15px; font-weight: 800; overflow-wrap: anywhere; }
+.audit #detail-sub { white-space: normal; }
+.audit th, .audit td { border-bottom-color: var(--line); }
+.audit tr.pick:hover td { background: var(--surface); }
+.audit tr.sel td { background: var(--surface); }
+.audit .cmp, .audit .legend { padding: 10px 16px; border-top: 1px solid var(--line); }
+.audit .trace-row { padding: 10px 16px; border-top: 1px solid var(--line); }
+.audit .empty { padding: 12px 16px; }
+.audit .raw { padding: 8px 16px 12px; font-size: 13px; background: var(--surface); }
+
+@media (max-width: 767px) {
+  .audit .filters select, .audit .filters input { flex: 1 1 140px; min-width: 0; }
+  .audit .table-blocks td[colspan] { flex: 0 0 100%; font-weight: 400; }
+  .audit .table-blocks tr.pick:hover, .audit .table-blocks tr.sel { background: var(--surface); }
+  .audit .table-blocks tr.pick:hover td, .audit .table-blocks tr.sel td { background: none; }
+  .audit .table-blocks tr::before { content: ""; flex: 0 0 100%; order: 5; height: 0; }
+  .audit .table-blocks td:first-child { flex: 0 0 auto; }
+  /* trade: baris 1 Waktu - Akun; baris 2 Arah - Jenis - Keluar, R di kanan */
+  .table-trades .c-time { order: 1; }
+  .table-trades .c-acct { order: 2; }
+  .table-trades .c-side, .table-trades .c-cat, .table-trades .c-exit { order: 6; }
+  .table-trades .c-r { order: 6; margin-left: auto; font-weight: 800; }
+  .table-trades .c-acct { color: var(--muted); }
+  /* keputusan tanpa trade: Waktu - Peran - Status (token di kanan); Pemicu -> Aksi; alasan 2 baris */
+  .table-nd .c-time { order: 1; }
+  .table-nd .c-role { order: 2; }
+  .table-nd .c-status { order: 3; }
+  .table-nd .c-tok { order: 4; margin-left: auto; color: var(--muted); }
+  .table-nd .c-trig { order: 6; }
+  .table-nd .c-act { order: 7; }
+  .table-nd .c-act::before { content: "\2192\00a0"; color: var(--muted); }
+  .table-nd .c-reason {
+    order: 8; flex: 0 0 100%; margin-top: 2px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  }
+  .table-nd .c-reason:empty { display: none; }
+  .table-blocks tr.raw-row { padding: 0; }
+  .table-blocks tr.raw-row td { flex: 0 0 100%; font-weight: 400; }
+  .audit .raw { font-size: 13px; }
 }

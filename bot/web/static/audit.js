@@ -35,17 +35,17 @@ function wibDate(value) {
 
 // ---- trade list ---------------------------------------------------------------------
 function outcomeCell(t) {
-  if (t.status === "CLOSED") return el("td", { class: "r" }, fmtR(t.r_multiple, ""));
-  return el("td", { class: "r muted", text: t.status });
+  if (t.status === "CLOSED") return el("td", { class: "r c-r" }, fmtR(t.r_multiple, ""));
+  return el("td", { class: "r c-r muted", text: t.status });
 }
 
 function tradeRow(t) {
   return el("tr", { class: `pick${view.selected === t.id ? " sel" : ""}`, "data-id": t.id, onclick: () => selectTrade(t.id) },
-    el("td", { class: "num", text: fmtWib(t.filled_ts || t.created_ts, true) }),
-    el("td", { text: t.account }),
-    el("td", {}, sideSpan(t.side)),
-    el("td", { text: t.category }),
-    el("td", { class: "muted", text: t.exit_reason || "—" }),
+    el("td", { class: "c-time num", text: fmtWib(t.filled_ts || t.created_ts, true) }),
+    el("td", { class: "c-acct", text: t.account }),
+    el("td", { class: "c-side" }, sideSpan(t.side)),
+    el("td", { class: "c-cat", text: t.category }),
+    el("td", { class: "c-exit muted", "data-label": "Keluar", text: t.exit_reason || "—" }),
     outcomeCell(t));
 }
 
@@ -233,7 +233,7 @@ function renderHead(t) {
     `entry ${fmtPrice(t.fill_price ?? t.entry_price)} · SL awal ${fmtPrice(t.sl_initial)} · TP awal ${fmtPrice(t.tp_initial)}`;
 }
 
-async function selectTrade(id) {
+async function selectTrade(id, scroll = true) {
   const token = ++view.token;
   view.selected = id;
   for (const tr of $("trades").querySelectorAll("tr[data-id]")) tr.classList.toggle("sel", Number(tr.dataset.id) === id);
@@ -249,21 +249,25 @@ async function selectTrade(id) {
   renderHead(detail.trade);
   renderCmp(detail.trade, detail.counterfactual);
   renderTrace(detail);
+  // Di bawah 1200px detail ada di bawah daftar: gulir ke sana. Di layar lebar dua kolom, tidak perlu.
+  if (scroll && window.matchMedia("(max-width: 1199px)").matches) {
+    $("detail-title").closest(".card").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
   await drawChart(detail, token);
 }
 
 // ---- decisions without a trade -------------------------------------------------------------
 function ndRows(d) {
-  const raw = el("tr", { hidden: true },
+  const raw = el("tr", { class: "raw-row", hidden: true },
     el("td", { colspan: 7 }, el("pre", { class: "raw", text: d.raw_response || "(jawaban kosong)" })));
   const row = el("tr", { class: "pick", onclick: () => { raw.hidden = !raw.hidden; } },
-    el("td", { class: "num", text: fmtWib(d.ts, true) }),
-    el("td", { text: d.role }),
-    el("td", { class: "muted", text: d.trigger }),
-    el("td", { text: d.action }),
-    el("td", { class: d.status === "NO_ACTION" ? "" : "down", text: ND_STATUS[d.status] || d.status }),
-    el("td", { class: "txt" }, reasonOf(d) || "", d.guard_reason ? el("div", { class: "muted", text: `Risk Guard: ${d.guard_reason}` }) : null),
-    el("td", { class: "r num muted", text: d.prompt_tokens == null ? "—" : String((d.prompt_tokens || 0) + (d.completion_tokens || 0)) }));
+    el("td", { class: "c-time num", text: fmtWib(d.ts, true) }),
+    el("td", { class: "c-role", text: d.role }),
+    el("td", { class: "c-trig muted", text: d.trigger }),
+    el("td", { class: "c-act", text: d.action }),
+    el("td", { class: `c-status${d.status === "NO_ACTION" ? "" : " down"}`, text: ND_STATUS[d.status] || d.status }),
+    el("td", { class: "c-reason txt" }, reasonOf(d) || "", d.guard_reason ? el("div", { class: "muted", text: `Risk Guard: ${d.guard_reason}` }) : null),
+    el("td", { class: "r c-tok num muted", "data-label": "token", text: d.prompt_tokens == null ? "—" : String((d.prompt_tokens || 0) + (d.completion_tokens || 0)) }));
   return [row, raw];
 }
 
@@ -302,7 +306,7 @@ async function main() {
   connectWs(() => {});  // nav price and status only
   await loadTrades();
   const m = /^#trade=(\d+)$/.exec(location.hash);
-  if (m) selectTrade(Number(m[1]));
+  if (m) selectTrade(Number(m[1]), false);
 }
 
 main();
