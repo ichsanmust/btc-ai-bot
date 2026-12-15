@@ -139,7 +139,7 @@ async def test_hour_close_opens_first_entry(rig, session_factory):
     t = broker.active_trade()
     assert (t.category, t.side, t.order_type, t.status) == ("FIRST", "LONG", "MARKET", "OPEN")
     assert t.entry_decision_id == 1 and ea.marks[1] == ("ACCEPTED", None)
-    assert any("order LONG MARKET" in m for m in notifier.sent)
+    assert any("order LONG" in m and "MARKET" in m for m in notifier.sent)
     assert any("LONG terisi" in m for m in notifier.sent)
     assert pm.calls == []
 
@@ -163,7 +163,7 @@ async def test_guard_rejection_logged_and_notified(rig):
     await runner.on_hour_close(T0, PRICE)
     assert broker.active_trade() is None
     assert ea.marks[1] == ("REJECTED", "sl_too_close")
-    assert "[PAPER] Risk Guard menolak Entry Agent: sl_too_close" in notifier.sent
+    assert any("Risk Guard menolak Entry Agent" in m and "sl_too_close" in m for m in notifier.sent)
 
     market.atr = math.nan
     ea.answers.append(long_entry())
@@ -180,7 +180,7 @@ async def test_brakes_block_after_three_losses(rig):
     await runner.on_hour_close(T0 + 4 * 3600, PRICE)
     assert len(ea.calls) == 3 and broker.active_trade() is None
     brakes = [m for m in notifier.sent if "Daily Brake" in m]
-    assert brakes == ["[PAPER] Daily Brake: aktif - losing_streak"]
+    assert len(brakes) == 1 and "losing_streak" in brakes[0]
     assert state(runner, "brakes_notified")["reasons"] == ["losing_streak"]
 
 
@@ -197,7 +197,7 @@ async def test_close_now_with_reverse_opens_flip(rig):
     assert pm.marks[1001] == ("ACCEPTED", None)
     assert len(ea.calls) == 1
     assert any("TUTUP SEKARANG" in m for m in notifier.sent)
-    assert any("LONG ditutup, alasan keluar AI_CLOSE" in m and "saldo" in m for m in notifier.sent)
+    assert any("LONG ditutup (AI_CLOSE)" in m and "Saldo:" in m for m in notifier.sent)
 
 
 def spike_candles(now):
@@ -212,7 +212,7 @@ async def test_tighten_bep_zone_rejected_on_routine_allowed_on_emergency(rig):
     await runner.on_hour_close(T0 + 3600, 100_600)
     assert pm.marks[1001] == ("REJECTED", "bep_zone")
     assert broker.active_trade().sl_current == t.sl_current
-    assert "[PAPER] Risk Guard menolak Position Manager: bep_zone" in notifier.sent
+    assert any("Risk Guard menolak Position Manager" in m and "bep_zone" in m for m in notifier.sent)
 
     await runner.on_5m_close(spike_candles(T0 + 3900), T0 + 3900, 100_600)
     assert pm.calls[-1]["trigger"] == "EMERGENCY_VOLUME"
@@ -251,7 +251,7 @@ async def test_stop_hunt_triggers_single_reentry(rig):
     assert broker.active_trade() is None
     pr = state(runner, "pending_reentry")
     assert pr == {"trade_id": t.id, "side": "LONG", "sl_price": 99_300, "ts": T0 + 600, "used": False}
-    assert any("alasan keluar SL" in m and "saldo" in m for m in notifier.sent)
+    assert any("ditutup (SL)" in m and "Saldo:" in m for m in notifier.sent)
 
     await tick(runner, 99_280, T0 + 700)  # still below SL: no stop hunt
     assert len(ea.calls) == 1
@@ -323,7 +323,7 @@ async def test_events_published_to_hub(rig):
     hub.msgs.clear()
     await runner.on_tick(99_250, T0 + 600)
     acts = [d for k, d in hub.msgs if k == "activity"]
-    assert any("alasan keluar SL" in d["text"] and d["trade_id"] == t.id for d in acts)
+    assert any("ditutup (SL)" in d["text"] and d["trade_id"] == t.id for d in acts)
     assert ("position", {"account": "AI", "trade": None}) in hub.msgs
 
 
@@ -401,7 +401,7 @@ async def test_sl_cooldown_blocks_first_not_reentry(rig):
     await tick(runner, 99_250, T0 + 600)
     await runner.on_hour_close(T0 + 3600, 99_250)  # 50 min after SL
     assert len(ea.calls) == 1
-    assert "[PAPER] Daily Brake: aktif - sl_cooldown" in notifier.sent
+    assert any("Daily Brake" in m and "sl_cooldown" in m for m in notifier.sent)
     await tick(runner, 99_400, T0 + 3700)
     assert len(ea.calls) == 2 and ea.calls[-1]["mode"] == "REENTRY"
 
@@ -439,7 +439,7 @@ async def test_release_tp_notice_survives_sl_during_notification(rig, session_fa
     pm.answers.append(manage("RELEASE_TP"))
     await runner.on_hour_close(T0 + 3600, 101_200)
     lock = t.fill_price + (t.fill_price - t.sl_initial)
-    assert f"[PAPER] Position Manager: TP dilepas, trailing aktif, SL {lock:.1f}" in notifier.sent
+    assert any("TP dilepas" in m and f"SL {lock:,.1f}" in m for m in notifier.sent)
     assert pm.marks[1001] == ("ACCEPTED", None)
     with session_factory() as s:
         assert s.get(Trade, t.id).exit_reason == "TRAIL"

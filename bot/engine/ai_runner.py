@@ -442,7 +442,7 @@ class AIRunner:
             await self.notifier.send(fmt_error(f"{name} gagal menjawab 3x berturut-turut"))
 
     async def _rejected(self, agent: str, decision, reason: str, now: int, trade_id: int | None = None) -> None:
-        await self._say("Risk Guard", fmt_rejected(agent, decision, reason), now, "warn", trade_id, guard_reason=reason)
+        await self._say("Risk Guard", fmt_rejected(agent, decision, reason, trade_id=trade_id), now, "warn", trade_id, guard_reason=reason)
 
     async def _say(self, actor: str, text: str, now: int, level: str = "info", trade_id: int | None = None,
                    guard_reason: str | None = None) -> None:

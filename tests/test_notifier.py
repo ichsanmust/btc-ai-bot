@@ -14,6 +14,8 @@ def trade(**kw):
     base = dict(id=7, account="AI", category="FIRST", side="LONG", order_type="LIMIT",
                 entry_price=100000.0, fill_price=100010.0, sl_current=99000.0, tp=102000.0,
                 sl_initial=99000.0, tp_initial=102000.0, exit_price=102000.0, exit_reason="TP",
+                qty=0.01, qty_open=0.01, leverage=2, risk_usdt=10.0,
+                fees_usdt=0.40, funding_usdt=0.10, filled_ts=1_700_000_000, closed_ts=1_700_008_100,
                 r_multiple=1.987, ai_reason="breakout valid", realized_pnl_usdt=19.87)
     base.update(kw)
     return SimpleNamespace(**base)
@@ -22,26 +24,33 @@ def trade(**kw):
 def test_fmt_closed_contains_r_and_reason():
     text = fmt_closed(trade(), balance=1019.87)
     assert text.startswith("[PAPER] ")
-    assert "TP" in text and "+1.99R" in text and "1019.87" in text
+    assert "#7 LONG ditutup (TP)" in text and "+1.99R" in text and "1,019.87 USDT" in text
+    assert "+19.87 USDT" in text and "0.50 USDT" in text and "2j 15m" in text
     assert "T1 Baseline" in fmt_closed(trade(account="T1"))
     assert "-0.50R" in fmt_closed(trade(r_multiple=-0.5, exit_reason="SL"))
 
 
 def test_fmt_rejected_names_risk_guard_and_agent():
-    d = EntryDecision(action="LONG", entry=1, stop_loss=1, take_profit=2, reason="x")
-    text = fmt_rejected("Entry Agent", d, "R:R 1.2 < 1.5")
-    assert text == "[PAPER] Risk Guard menolak Entry Agent: R:R 1.2 < 1.5"
+    d = EntryDecision(action="LONG", entry=100000, stop_loss=99500, take_profit=101000, reason="x")
+    text = fmt_rejected("Entry Agent", d, "rr_too_low")
+    assert text.startswith("[PAPER] Risk Guard menolak Entry Agent")
+    assert "LONG @ 100,000.0" in text and "(rr_too_low)" in text
+    pm = ManageDecision(action="TIGHTEN_SL", new_stop_loss=99800, reason="x")
+    pm_txt = fmt_rejected("Position Manager", pm, "bep_zone", trade_id=7)
+    assert "(#7)" in pm_txt and "PERKETAT SL → 99,800.0" in pm_txt and "(bep_zone)" in pm_txt
 
 
 def test_other_formats_prefixed_and_named():
-    assert "Entry Agent" in fmt_order(trade()) and "LONG" in fmt_order(trade())
-    assert "T1 Baseline" in fmt_filled(trade(account="T1"))
+    o = fmt_order(trade())
+    assert "Entry Agent" in o and "#7 order LONG (FIRST · LIMIT)" in o and "Margin: 500.00 USDT" in o and "2.00R" in o
+    f = fmt_filled(trade(account="T1"))
+    assert "T1 Baseline" in f and "Margin: 500.05 USDT" in f and "Risk: 10.00 USDT" in f
     assert "kedaluwarsa" in fmt_expired(trade())
-    d = ManageDecision(action="CLOSE_NOW", reason="momentum habis")
-    m = fmt_manage(trade(), d, "ditutup")
-    assert m.startswith("[PAPER] Position Manager:") and "momentum habis" in m
-    assert "Position Manager" in fmt_tp_released(trade())
-    assert fmt_brakes("maks entry").startswith("[PAPER] Daily Brake")
+    d = ManageDecision(action="TIGHTEN_SL", new_stop_loss=100500, reason="kunci profit")
+    m = fmt_manage(trade(), d, "diterima")
+    assert m.startswith("[PAPER] Position Manager:") and "PERKETAT SL → 100,500.0" in m and "kunci profit" in m
+    assert "Position Manager" in fmt_tp_released(trade()) and "TP awal 102,000.0" in fmt_tp_released(trade())
+    assert fmt_brakes("max_entries").startswith("[PAPER] Daily Brake") and "(max_entries)" in fmt_brakes("max_entries")
     assert fmt_error("feed putus") == "[PAPER] Error: feed putus"
 
 
