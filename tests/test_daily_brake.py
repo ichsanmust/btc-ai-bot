@@ -1,8 +1,8 @@
 import pytest
 
-from bot.daily_brake import DayState, brakes_block, load_day_state
+from bot.daily_brake import DayState, brakes_block, load_day_state, reset_brakes
 from bot.models import Account, Trade
-from bot.settings_store import BotSettings, current_period
+from bot.settings_store import BotSettings, current_period, get_state, set_state, start_new_period
 from bot.timeutil import wib_day_start
 
 NOW = 1_797_000_000
@@ -84,3 +84,37 @@ def test_day_state_resets_at_wib_midnight(session):
     after = load_day_state(session, "AI", midnight + 60)
     assert (after.entries, after.losing_streak, after.realized_pnl_usdt) == (0, 0, 0.0)
     assert after.last_sl_ts == t
+
+
+def test_manual_reset_counts_only_trades_after_reset(session):
+    session.get(Account, "AI").balance = 980.0
+    t0 = DAY0 + 100
+    add_trade(session, t0, closed=t0 + 10, r=-1.0, pnl=-10.0, reason="SL")
+    add_trade(session, t0 + 20, closed=t0 + 30, r=-1.0, pnl=-10.0, reason="SL")
+    set_state(session, "brakes_notified", {"day": DAY0, "reasons": ["losing_streak"]})
+    reset_brakes(session, t0 + 40)
+    d = load_day_state(session, "AI", t0 + 50)
+    assert (d.entries, d.losing_streak, d.realized_pnl_usdt, d.last_sl_ts) == (0, 0, 0.0, None)
+    assert d.start_equity == 980.0
+    assert get_state(session, "brake_reset_ts") == t0 + 40
+    assert get_state(session, "brakes_notified") is None  # brake notices go out again after a reset
+    # Trades after the reset count as usual.
+    add_trade(session, t0 + 60, closed=t0 + 70, r=-1.0, pnl=-10.0, reason="SL")
+    d = load_day_state(session, "AI", t0 + 80)
+    assert (d.entries, d.losing_streak, d.realized_pnl_usdt, d.last_sl_ts) == (1, 1, -10.0, t0 + 70)
+
+
+def test_reset_from_yesterday_does_not_reach_into_today(session):
+    reset_brakes(session, DAY0 - 3600)
+    add_trade(session, DAY0 - 1800, closed=DAY0 - 900, r=-1.0, pnl=-10.0, reason="SL")  # after reset, yesterday
+    add_trade(session, DAY0 + 100, closed=DAY0 + 200, r=-1.0, pnl=-10.0, reason="SL")
+    d = load_day_state(session, "AI", NOW)
+    assert (d.entries, d.losing_streak, d.last_sl_ts) == (1, 1, DAY0 + 200)
+
+
+def test_new_period_resets_brakes(session):
+    t0 = DAY0 + 100
+    add_trade(session, t0, closed=t0 + 10, r=-1.0, pnl=-10.0, reason="SL")
+    start_new_period(session, t0 + 20)
+    d = load_day_state(session, "AI", t0 + 30)
+    assert (d.entries, d.losing_streak, d.realized_pnl_usdt, d.last_sl_ts) == (0, 0, 0.0, None)

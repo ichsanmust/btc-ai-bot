@@ -118,4 +118,7 @@ def start_new_period(session: Session, now: int) -> PaperPeriod:
     for acc in session.query(Account):
         acc.balance = equity
     session.commit()
+    from bot.daily_brake import reset_brakes  # daily_brake imports this module
+
+    reset_brakes(session, now)  # old-period trades from today no longer hold the Daily Brake
     return period
