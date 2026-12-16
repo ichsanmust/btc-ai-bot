@@ -93,6 +93,7 @@ class AIDecision(Base):
     action: Mapped[str] = mapped_column(String(32))
     status: Mapped[str] = mapped_column(String(12))  # PENDING|ACCEPTED|REJECTED|FAILED|NO_ACTION
     guard_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    guard_detail: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON: numbers behind guard_reason
     prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)

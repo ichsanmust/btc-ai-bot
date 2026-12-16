@@ -3,7 +3,7 @@ import logging
 
 import httpx
 
-from bot.guard_text import explain_guard_reason
+from bot.guard_text import explain_guard_reason, guard_lines
 
 log = logging.getLogger(__name__)
 # httpx logs full request URLs at INFO; the bot token lives in the URL path.
@@ -106,8 +106,8 @@ def _size_line(trade, price) -> str | None:
     return " · ".join(parts) if parts else None
 
 
-def _explain_reason(reason: str) -> str:
-    return explain_guard_reason(reason) if reason else "-"
+def _explain_reason(reason: str, detail: dict | None = None) -> str:
+    return explain_guard_reason(reason, detail) if reason else "-"
 
 
 def _decision_summary(decision) -> str:
@@ -194,18 +194,22 @@ def fmt_tp_released(trade) -> str:
     return _p("Position Manager", f"{_tid(trade)}TP dilepas{init_txt}, trailing aktif, SL {_px(trade.sl_current)}")
 
 
-def fmt_rejected(agent: str, decision, reason: str, trade_id: int | None = None) -> str:
+def fmt_rejected(agent: str, decision, reason: str, trade_id: int | None = None,
+                 detail: dict | None = None) -> str:
     tid = f" (#{trade_id})" if trade_id is not None else ""
     lines = [f"[PAPER] Risk Guard menolak {agent}{tid}"]
     summary = _decision_summary(decision)
     if summary:
         lines.append(f"Aksi: {summary}")
-    lines.append(f"Alasan tolak: {_explain_reason(reason)}")
+    if reason:
+        lines.extend(guard_lines(reason, detail))
+    else:
+        lines.append("Alasan tolak: -")
     return "\n".join(lines)
 
 
-def fmt_brakes(reason: str) -> str:
-    return _p("Daily Brake", f"aktif — {_explain_reason(reason)}")
+def fmt_brakes(reason: str, detail: dict | None = None) -> str:
+    return _p("Daily Brake", f"aktif — {_explain_reason(reason, detail)}")
 
 
 def fmt_error(text: str) -> str:

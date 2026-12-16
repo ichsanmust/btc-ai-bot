@@ -37,6 +37,7 @@ class FakeAgent:
         self.answers: list = []
         self.calls: list[dict] = []
         self.marks: dict[int, tuple[str, str | None]] = {}
+        self.details: dict[int, dict | None] = {}
         self.consecutive_failures = 0
         self.gate: asyncio.Event | None = None  # set -> decide() waits for it (LLM call in flight)
 
@@ -48,8 +49,9 @@ class FakeAgent:
         self.consecutive_failures = self.consecutive_failures + 1 if d is None else 0
         return d, len(self.calls)
 
-    def mark(self, decision_id, status, guard_reason=None):
+    def mark(self, decision_id, status, guard_reason=None, guard_detail=None):
         self.marks[decision_id] = (status, guard_reason)
+        self.details[decision_id] = guard_detail
 
 
 class FakePM(FakeAgent):
@@ -480,3 +482,87 @@ async def test_position_carries_routine_tighten_sl_range(rig):
     assert slo <= shi
     assert check_tighten_sl("SHORT", 100_000.0, 100_500.0, 100_500.0, slo, 99_400, ATR, emergency=False) is None
     assert check_tighten_sl("SHORT", 100_000.0, 100_500.0, 100_500.0, shi, 99_400, ATR, emergency=False) is None
+
+
+# ---- guard detail flows to mark, Telegram formatters and activity ------------------------------------
+@pytest.fixture
+def rec_fmt(monkeypatch):
+    import bot.engine.ai_runner as mod
+
+    calls = {"rejected": [], "brakes": []}
+
+    def fake_rejected(agent, decision, reason, trade_id=None, detail=None):
+        calls["rejected"].append((agent, reason, trade_id, detail))
+        return f"REJ {reason}"
+
+    def fake_brakes(reason, detail=None):
+        calls["brakes"].append((reason, detail))
+        return f"[PAPER] Daily Brake ({reason})"
+
+    monkeypatch.setattr(mod, "fmt_rejected", fake_rejected)
+    monkeypatch.setattr(mod, "fmt_brakes", fake_brakes)
+    monkeypatch.setattr(mod, "activity", lambda *a, guard_reason=None, guard_detail=None, **kw: {
+        "text": a[1], "guard_reason": guard_reason, "guard_detail": guard_detail})
+    return calls
+
+
+async def test_entry_rejection_passes_detail(rig, rec_fmt):
+    runner, broker, ea, pm, notifier, hub, market = rig
+    ea.answers.append(long_entry(sl=99_300.0, tp=100_500.0))  # risk 700, reward 500
+    await runner.on_hour_close(T0, PRICE)
+    assert broker.active_trade() is None and ea.marks[1] == ("REJECTED", "rr_too_low")
+    d = ea.details[1]
+    assert d["rr"] == pytest.approx(500 / 700) and d["tp_needed"] == pytest.approx(101_050)
+    assert d["order_type"] == "MARKET" and d["side"] == "LONG"
+    assert rec_fmt["rejected"] == [("Entry Agent", "rr_too_low", None, d)]
+    acts = [m for t, m in hub.msgs if t == "activity" and m["guard_reason"] == "rr_too_low"]
+    assert len(acts) == 1 and acts[0]["guard_detail"] == d
+
+
+async def test_brake_notice_passes_detail(rig, rec_fmt):
+    runner, broker, ea, pm, notifier, *_ = rig
+    for i in range(3):
+        t = await open_long(runner, ea, now=T0 + i * 3600)
+        broker.close(t.id, PRICE - 300, T0 + i * 3600 + 60)
+    await runner.on_hour_close(T0 + 3 * 3600, PRICE)
+    assert rec_fmt["brakes"] == [("losing_streak", {"streak": 3, "max": 3})]
+
+
+async def test_tighten_rejection_passes_detail(rig, rec_fmt):
+    runner, broker, ea, pm, notifier, hub, market = rig
+    t = await open_long(runner, ea)
+    pm.answers.append(manage("TIGHTEN_SL", new_stop_loss=100_100))
+    await runner.on_hour_close(T0 + 3600, 100_600)
+    assert pm.marks[1001] == ("REJECTED", "bep_zone")
+    lock_r = (100_100 - t.fill_price) / (t.fill_price - t.sl_initial)
+    assert pm.details[1001] == {"lock_r": pytest.approx(lock_r), "min_r": 0.25}
+    assert rec_fmt["rejected"] == [("Position Manager", "bep_zone", t.id, pm.details[1001])]
+
+
+async def test_trade_closed_rejection_has_no_detail(rig, rec_fmt):
+    runner, broker, ea, pm, notifier, *_ = rig
+    t = await open_long(runner, ea)
+    pm.gate = asyncio.Event()
+    pm.answers.append(manage("TIGHTEN_SL", new_stop_loss=100_100))
+    hour = asyncio.create_task(runner.on_hour_close(T0 + 3600, 100_600))
+    await until(lambda: len(pm.calls) == 1)
+    await runner.on_tick(99_250, T0 + 3601)
+    pm.gate.set()
+    await hour
+    assert pm.marks[1001] == ("REJECTED", "trade_closed") and pm.details[1001] is None
+    assert rec_fmt["rejected"] == [("Position Manager", "trade_closed", t.id, None)]
+
+
+async def test_reverse_rejection_uses_colon_prefix_and_detail(rig, rec_fmt):
+    runner, broker, ea, pm, notifier, hub, market = rig
+    await open_long(runner, ea)
+    rev = EntryDecision(action="SHORT", entry=99_000, stop_loss=99_700, take_profit=98_500, reason="balik")
+    pm.answers.append(manage("CLOSE_NOW", reverse=rev))
+    await runner.on_hour_close(T0 + 3600, 99_000)
+    assert broker.active_trade() is None
+    assert pm.marks[1001] == ("ACCEPTED", "reverse: rr_too_low")
+    d = pm.details[1001]
+    assert d["rr"] == pytest.approx(500 / 700) and d["side"] == "SHORT"
+    assert rec_fmt["rejected"] == [("Position Manager", "reverse: rr_too_low", None, d)]
+    acts = [m for t, m in hub.msgs if t == "activity" and m["guard_reason"] == "reverse: rr_too_low"]
+    assert len(acts) == 1 and acts[0]["guard_detail"] == d

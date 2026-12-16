@@ -46,17 +46,20 @@ def load_day_state(session: Session, account: str, now: int) -> DayState:
     return DayState(entries, streak, realized, balance - realized, last_sl[0] if last_sl else None)
 
 
-def brakes_block(day: DayState, s: BotSettings, now: int, category: str) -> str | None:
+def brakes_block(day: DayState, s: BotSettings, now: int, category: str) -> tuple[str, dict] | None:
+    """None if a new entry is allowed, else (reason, detail with the numbers behind it)."""
     if day.entries >= s.max_entries_per_day:
-        return "max_entries"
+        return "max_entries", {"entries": day.entries, "max": s.max_entries_per_day}
     if day.losing_streak >= s.max_losing_streak:
-        return "losing_streak"
+        return "losing_streak", {"streak": day.losing_streak, "max": s.max_losing_streak}
     if -day.realized_pnl_usdt >= day.start_equity * s.max_daily_loss_pct / 100:
-        return "daily_loss"
+        pnl_pct = day.realized_pnl_usdt / day.start_equity * 100 if day.start_equity else None
+        return "daily_loss", {"pnl_pct": pnl_pct, "max_pct": s.max_daily_loss_pct}
     if (
         category == "FIRST"
         and day.last_sl_ts is not None
         and now - day.last_sl_ts < s.sl_cooldown_minutes * 60
     ):
-        return "sl_cooldown"
+        return "sl_cooldown", {"remaining_s": s.sl_cooldown_minutes * 60 - (now - day.last_sl_ts),
+                               "cooldown_min": s.sl_cooldown_minutes}
     return None

@@ -51,6 +51,7 @@ Bug fix:
 | 2026-12-14 | BTC AI Bot (desain revisi 2) | [design](specs/2026-12-14-btc-ai-bot-design.md) | [plan](plans/2026-12-14-btc-ai-bot.md) | Selesai | `9391325..24fdade` |
 | 2026-12-15 | Tampilan baru gaya X (hitam pekat) | [design](specs/2026-12-15-ui-gaya-x-design.md) | [plan](plans/2026-12-15-ui-gaya-x.md) | Selesai | `7c17360..edf26db` |
 | 2026-12-16 | Polish UI hasil Gemini (9 temuan review) | — | [plan](plans/2026-12-16-ui-polish-gemini.md) | Selesai | `0590d34..89aa39a` |
+| 2026-12-16 | Pesan penolakan Risk Guard yang informatif (angka, batas, syarat lolos) | — | [plan](plans/2026-12-16-guard-detail.md) | Selesai | `12ca85f..8a28885` |
 
 ## Daftar bug fix
 
