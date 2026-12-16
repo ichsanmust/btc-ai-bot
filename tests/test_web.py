@@ -470,3 +470,25 @@ def test_decisions_carry_guard_text(rig, sf):
     rej = next(x for x in d if x["status"] == "REJECTED")
     assert rej["guard_text"] == "jarak SL terlalu lebar (> 3x ATR 1h) (sl_too_far)"
     assert next(x for x in d if x["status"] == "NO_ACTION")["guard_text"] is None
+
+
+def test_guard_text_uses_stored_detail(rig, sf, monkeypatch):
+    import bot.web.api as api
+
+    seen = []
+    monkeypatch.setattr(api, "explain_guard_reason", lambda raw, detail=None: seen.append((raw, detail)) or "TXT")
+    login(rig.client)
+    detail = {"rr": 1.2, "min_rr": 1.5}
+    with sf() as s:
+        _decision(s, action="LONG", status="REJECTED", guard_reason="rr_too_low",
+                  guard_detail=json.dumps(detail), ts=NOW + 2)
+        _decision(s, action="LONG", status="REJECTED", guard_reason="trade_active", ts=NOW + 1)
+    d = rig.client.get("/api/decisions", params={"status": "REJECTED"}).json()
+    assert [(x["guard_reason"], x["guard_detail"], x["guard_text"]) for x in d] == [
+        ("rr_too_low", detail, "TXT"), ("trade_active", None, "TXT")]
+    assert ("rr_too_low", detail) in seen and ("trade_active", None) in seen
+    seen.clear()
+    act = rig.client.get("/api/activity").json()
+    rej = next(a for a in act if a.get("guard_reason") == "rr_too_low")
+    assert rej["guard_text"] == "TXT" and rej["guard_detail"] == detail
+    assert ("rr_too_low", detail) in seen

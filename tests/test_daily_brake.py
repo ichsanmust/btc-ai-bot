@@ -1,3 +1,5 @@
+import pytest
+
 from bot.daily_brake import DayState, brakes_block, load_day_state
 from bot.models import Account, Trade
 from bot.settings_store import BotSettings, current_period
@@ -5,6 +7,10 @@ from bot.timeutil import wib_day_start
 
 NOW = 1_797_000_000
 DAY0 = wib_day_start(NOW)
+
+
+def brakes_block_code(result):
+    return None if result is None else result[0]
 
 
 def add_trade(session, created, status="CLOSED", closed=None, r=None, pnl=0.0, reason=None, account="AI"):
@@ -22,14 +28,26 @@ def test_brakes_reasons():
     s = BotSettings()
     ok = DayState(entries=0, losing_streak=0, realized_pnl_usdt=0.0, start_equity=1000.0, last_sl_ts=None)
     assert brakes_block(ok, s, NOW, "FIRST") is None
-    assert brakes_block(DayState(5, 0, 0.0, 1000.0, None), s, NOW, "FIRST") == "max_entries"
-    assert brakes_block(DayState(1, 3, 0.0, 1000.0, None), s, NOW, "FIRST") == "losing_streak"
-    assert brakes_block(DayState(1, 0, -50.0, 1000.0, None), s, NOW, "FIRST") == "daily_loss"
+    assert brakes_block_code(brakes_block(DayState(5, 0, 0.0, 1000.0, None), s, NOW, "FIRST")) == "max_entries"
+    assert brakes_block_code(brakes_block(DayState(1, 3, 0.0, 1000.0, None), s, NOW, "FIRST")) == "losing_streak"
+    assert brakes_block_code(brakes_block(DayState(1, 0, -50.0, 1000.0, None), s, NOW, "FIRST")) == "daily_loss"
     assert brakes_block(DayState(1, 0, -49.9, 1000.0, None), s, NOW, "FIRST") is None
     cool = DayState(1, 0, 0.0, 1000.0, NOW - 60 * 60)
-    assert brakes_block(cool, s, NOW, "FIRST") == "sl_cooldown"
+    assert brakes_block_code(brakes_block(cool, s, NOW, "FIRST")) == "sl_cooldown"
     assert brakes_block(cool, s, NOW, "REENTRY") is None
     assert brakes_block(DayState(1, 0, 0.0, 1000.0, NOW - 120 * 60), s, NOW, "FIRST") is None
+
+
+def test_brakes_detail():
+    s = BotSettings()
+    assert brakes_block(DayState(5, 0, 0.0, 1000.0, None), s, NOW, "FIRST") == (
+        "max_entries", {"entries": 5, "max": 5})
+    assert brakes_block(DayState(1, 3, 0.0, 1000.0, None), s, NOW, "FIRST") == (
+        "losing_streak", {"streak": 3, "max": 3})
+    code, d = brakes_block(DayState(1, 0, -50.0, 1000.0, None), s, NOW, "FIRST")
+    assert code == "daily_loss" and d == {"pnl_pct": pytest.approx(-5.0), "max_pct": 5.0}
+    assert brakes_block(DayState(1, 0, 0.0, 1000.0, NOW - 60 * 60), s, NOW, "FIRST") == (
+        "sl_cooldown", {"remaining_s": 3600, "cooldown_min": 120})
 
 
 def test_day_state_counts_and_streak(session):

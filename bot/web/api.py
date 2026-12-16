@@ -60,11 +60,16 @@ def _loads(raw: str | None):
         return None
 
 
+def _guard_text(d: AIDecision) -> str | None:
+    return explain_guard_reason(d.guard_reason, _loads(d.guard_detail)) if d.guard_reason else None
+
+
 def decision_dict(d: AIDecision) -> dict:
     """Never includes the prompt; raw response capped at RAW_MAX characters."""
     return {"id": d.id, "ts": d.ts, "role": d.role, "agent": d.agent, "trigger": d.trigger, "model": d.model,
             "action": d.action, "status": d.status, "guard_reason": d.guard_reason,
-            "guard_text": explain_guard_reason(d.guard_reason) if d.guard_reason else None, "parsed": _loads(d.parsed),
+            "guard_detail": _loads(d.guard_detail),
+            "guard_text": _guard_text(d), "parsed": _loads(d.parsed),
             "raw_response": (d.raw_response or "")[:RAW_MAX], "prompt_tokens": d.prompt_tokens,
             "completion_tokens": d.completion_tokens, "latency_ms": d.latency_ms, "trade_id": d.trade_id}
 
@@ -85,7 +90,10 @@ def _decision_activity(d: AIDecision) -> dict:
     out = {"actor": d.agent, "text": text_, "ts": d.ts, "level": level, "trade_id": d.trade_id}
     if d.guard_reason:
         out["guard_reason"] = d.guard_reason
-        out["guard_text"] = explain_guard_reason(d.guard_reason)
+        out["guard_text"] = _guard_text(d)
+        detail = _loads(d.guard_detail)
+        if detail:
+            out["guard_detail"] = detail
     return out
 
 

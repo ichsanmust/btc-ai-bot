@@ -29,3 +29,16 @@ def test_column_types_double_and_bigint(tmp_path):
     run_migrations(url, now=1)
     src = open("migrations/versions/0001_initial.py").read()
     assert "sa.Float()" not in src and "created_ts', sa.BigInteger()" in src
+
+
+def test_0002_adds_guard_detail(tmp_path):
+    url = f"sqlite:///{tmp_path / 'g.db'}"
+    run_migrations(url, now=1)
+    cols = {c["name"]: c for c in inspect(create_engine(url)).get_columns("ai_decisions")}
+    assert "guard_detail" in cols and cols["guard_detail"]["nullable"]
+    from alembic.script import ScriptDirectory
+    from alembic.config import Config
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("script_location", "migrations")
+    rev = ScriptDirectory.from_config(cfg).get_revision("0002")
+    assert rev.down_revision == "0001"

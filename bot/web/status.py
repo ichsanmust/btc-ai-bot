@@ -63,8 +63,9 @@ def build_status(s: Session, runner, now: int) -> dict:
         if not settings.bot_enabled:
             blocked = "bot nonaktif (Setting)"
         else:
-            reason = brakes_block(load_day_state(s, "AI", now), settings, next_ts, "FIRST")
-            if reason is not None:
+            brake = brakes_block(load_day_state(s, "AI", now), settings, next_ts, "FIRST")
+            if brake is not None:
+                reason = brake[0]
                 blocked = f"Daily Brake: {BRAKE_LABEL.get(reason, reason)}"
         next_ai = {"ts": next_ts, "agent": "Entry Agent", "trade_id": None, "blocked": blocked,
                    "note": "cari setup entry"}

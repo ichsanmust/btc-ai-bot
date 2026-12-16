@@ -12,6 +12,11 @@ from bot.settings_store import BotSettings
 S = BotSettings()
 
 
+def code(result):
+    """Reason code of a (code, detail) rejection, None when allowed."""
+    return None if result is None else result[0]
+
+
 def test_market_entry_sized_at_one_percent():
     r = check_entry(EntryProposal("LONG", 100_020, 99_500, 101_400), 100_000, 500, 1000, S, 0.004, 0.2)
     assert r.ok and r.order.order_type == "MARKET"
@@ -64,23 +69,23 @@ def test_leverage_impossible_reason():
 
 
 def test_tighten_rules():
-    assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, 98_500, 100_500, 500, False) == "not_tighter"
-    assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, 100_100, 101_500, 500, False) == "bep_zone"
+    assert code(check_tighten_sl("LONG", 100_000, 99_000, 99_000, 98_500, 100_500, 500, False)) == "not_tighter"
+    assert code(check_tighten_sl("LONG", 100_000, 99_000, 99_000, 100_100, 101_500, 500, False)) == "bep_zone"
     assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, 100_100, 101_500, 500, True) is None
     assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, 100_400, 101_500, 500, False) is None
-    assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, 101_400, 101_500, 500, True) == "too_close_to_price"
+    assert code(check_tighten_sl("LONG", 100_000, 99_000, 99_000, 101_400, 101_500, 500, True)) == "too_close_to_price"
 
 
 def test_tighten_wrong_side_and_short():
-    assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, 101_600, 101_500, 500, True) == "wrong_side"
-    assert check_tighten_sl("SHORT", 100_000, 101_000, 101_000, 101_500, 99_000, 500, False) == "not_tighter"
+    assert code(check_tighten_sl("LONG", 100_000, 99_000, 99_000, 101_600, 101_500, 500, True)) == "wrong_side"
+    assert code(check_tighten_sl("SHORT", 100_000, 101_000, 101_000, 101_500, 99_000, 500, False)) == "not_tighter"
     assert check_tighten_sl("SHORT", 100_000, 101_000, 101_000, 99_600, 98_500, 500, False) is None
 
 
 def test_release_tp_rules():
-    assert check_release_tp("LONG", 100_000, 99_000, 101_400, False) == "not_enough_profit"
+    assert code(check_release_tp("LONG", 100_000, 99_000, 101_400, False)) == "not_enough_profit"
     assert check_release_tp("LONG", 100_000, 99_000, 101_600, False) is None
-    assert check_release_tp("LONG", 100_000, 99_000, 101_600, True) == "already_released"
+    assert code(check_release_tp("LONG", 100_000, 99_000, 101_600, True)) == "already_released"
     assert release_lock_sl("LONG", 100_000, 99_000, 99_000) == 101_000
     assert release_lock_sl("SHORT", 100_000, 101_000, 99_500) == 99_000
 
@@ -105,13 +110,13 @@ def test_entry_rejects_non_finite_market(price, atr):
 
 @pytest.mark.parametrize("new_sl", [NAN, INF, -INF])
 def test_tighten_rejects_non_finite(new_sl):
-    assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, new_sl, 101_500, 500, True) == "invalid_number"
-    assert check_tighten_sl("SHORT", 100_000, 101_000, 101_000, new_sl, 98_500, 500, True) == "invalid_number"
+    assert code(check_tighten_sl("LONG", 100_000, 99_000, 99_000, new_sl, 101_500, 500, True)) == "invalid_number"
+    assert code(check_tighten_sl("SHORT", 100_000, 101_000, 101_000, new_sl, 98_500, 500, True)) == "invalid_number"
 
 
 @pytest.mark.parametrize("price", [NAN, INF])
 def test_release_tp_rejects_non_finite(price):
-    assert check_release_tp("LONG", 100_000, 99_000, price, False) == "invalid_number"
+    assert code(check_release_tp("LONG", 100_000, 99_000, price, False)) == "invalid_number"
 
 
 def test_market_drift_toward_tp_falls_back_to_limit_at_ai_entry():
@@ -135,3 +140,103 @@ def test_market_drift_no_fallback_when_ai_rr_itself_too_low():
     # AI's own levels are under min R:R: no LIMIT fallback, still rr_too_low.
     r = check_entry(EntryProposal("SHORT", 43439.6, 43950.25, 42800.0), 43400.0, 510.65, 1000, S, 0.004, 0.2)
     assert r.reason == "rr_too_low"
+
+
+# ---- detail: the numbers behind each rejection (same values the decision used) ----------------------
+def _entry(side, entry, sl, tp, price, atr, s=S):
+    return check_entry(EntryProposal(side, entry, sl, tp), price, atr, 1000, s, 0.004, 0.2)
+
+
+def test_rr_too_low_detail_long_market():
+    r = _entry("LONG", 100, 90, 112, 100, 10)
+    assert r.reason == "rr_too_low"
+    assert r.detail == {"rr": pytest.approx(1.2), "min_rr": 1.5, "order_type": "MARKET", "entry": 100,
+                        "risk": 10, "reward": 12, "atr1h": 10, "tp_needed": pytest.approx(115), "side": "LONG"}
+
+
+def test_rr_too_low_detail_short():
+    r = _entry("SHORT", 100, 110, 88, 100, 10)
+    assert r.reason == "rr_too_low"
+    assert r.detail["tp_needed"] == pytest.approx(85) and r.detail["side"] == "SHORT"
+
+
+def test_rr_too_low_detail_limit():
+    r = _entry("LONG", 99_800, 99_300, 100_300, 100_000, 500)
+    assert r.reason == "rr_too_low"
+    d = r.detail
+    assert (d["order_type"], d["entry"], d["risk"], d["reward"]) == ("LIMIT", 99_800, 500, 500)
+    assert d["rr"] == pytest.approx(1.0) and d["tp_needed"] == pytest.approx(100_550)
+
+
+def test_rr_too_low_detail_from_returned_market_result():
+    # MARKET re-checked as LIMIT also fails: the returned MARKET result (live price) carries the detail.
+    r = _entry("SHORT", 43439.6, 43950.25, 42800.0, 43400.0, 510.65)
+    assert r.reason == "rr_too_low"
+    d = r.detail
+    assert d["order_type"] == "MARKET" and d["entry"] == 43400.0
+    assert d["risk"] == pytest.approx(550.25) and d["reward"] == pytest.approx(600.0)
+    assert d["rr"] == pytest.approx(600.0 / 550.25)
+    assert d["tp_needed"] == pytest.approx(43400.0 - 1.5 * 550.25)
+
+
+@pytest.mark.parametrize("sl,reason,mult,limit_mult,limit_dist,dist", [
+    (99_800, "sl_too_close", 0.4, 0.5, 250, 200),
+    (98_000, "sl_too_far", 4.0, 3, 1500, 2000),
+])
+def test_sl_distance_detail(sl, reason, mult, limit_mult, limit_dist, dist):
+    r = _entry("LONG", 100_000, sl, 104_000, 100_000, 500)
+    assert r.reason == reason
+    assert r.detail == {"sl_dist": dist, "atr1h": 500, "atr_mult": pytest.approx(mult), "limit_mult": limit_mult,
+                        "limit_dist": pytest.approx(limit_dist), "entry": 100_000, "order_type": "MARKET"}
+
+
+def test_wrong_side_details():
+    r = _entry("LONG", 100_000, 100_400, 101_000, 100_000, 500)
+    assert r.reason == "sl_wrong_side"
+    assert r.detail == {"side": "LONG", "entry": 100_000, "level": 100_400, "order_type": "MARKET"}
+    r = _entry("SHORT", 100_000, 100_500, 100_200, 100_000, 500)
+    assert r.reason == "tp_wrong_side"
+    assert r.detail == {"side": "SHORT", "entry": 100_000, "level": 100_200, "order_type": "MARKET"}
+    r = _entry("LONG", 100_800, 100_300, 102_000, 100_000, 500)
+    assert r.reason == "limit_wrong_side"
+    assert r.detail == {"side": "LONG", "limit": 100_800, "price": 100_000}
+
+
+def test_leverage_impossible_detail():
+    r = _entry("LONG", 100_000, 99_500, 101_400, 100_000, 500, BotSettings(max_leverage=1))
+    assert r.reason == "leverage_impossible"
+    assert r.detail == {"max_leverage": 1, "sl_dist_pct": pytest.approx(0.5)}
+
+
+def test_invalid_number_and_accept_have_no_detail():
+    assert _entry("LONG", NAN, 99_500, 101_400, 100_000, 500).detail is None
+    assert _entry("LONG", 100_020, 99_500, 101_400, 100_000, 500).detail is None
+
+
+def test_tighten_details():
+    assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, 98_500, 100_500, 500, False) == (
+        "not_tighter", {"sl_current": 99_000, "new_sl": 98_500, "side": "LONG"})
+    assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, 101_600, 101_500, 500, True) == (
+        "wrong_side", {"new_sl": 101_600, "price": 101_500, "side": "LONG"})
+    code_, d = check_tighten_sl("LONG", 100_000, 99_000, 99_000, 101_400, 101_500, 500, True)
+    assert code_ == "too_close_to_price"
+    assert d == {"dist": 100, "atr1h": 500, "atr_mult": pytest.approx(0.2), "limit_mult": 0.3,
+                 "limit_dist": pytest.approx(150)}
+    code_, d = check_tighten_sl("LONG", 100_000, 99_000, 99_000, 100_100, 101_500, 500, False)
+    assert code_ == "bep_zone" and d == {"lock_r": pytest.approx(0.1), "min_r": 0.25}
+    code_, d = check_tighten_sl("SHORT", 100_000, 101_000, 101_000, 99_900, 98_500, 500, False)
+    assert code_ == "bep_zone" and d["lock_r"] == pytest.approx(0.1)
+    assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, NAN, 101_500, 500, True) == ("invalid_number", None)
+
+
+def test_release_tp_details():
+    code_, d = check_release_tp("LONG", 100_000, 99_000, 101_400, False)
+    assert code_ == "not_enough_profit" and d == {"profit_r": pytest.approx(1.4), "need_r": 1.5}
+    assert check_release_tp("LONG", 100_000, 99_000, 101_600, True) == ("already_released", None)
+    assert check_release_tp("LONG", 100_000, 99_000, NAN, False) == ("invalid_number", None)
+
+
+def test_zero_atr_detail_does_not_raise():
+    # check_entry accepts atr 0 (finite): still sl_too_far as before, ratio unknown instead of a crash
+    r = _entry("LONG", 100_000, 99_500, 101_400, 100_000, 0)
+    assert r.reason == "sl_too_far" and r.detail["atr_mult"] is None

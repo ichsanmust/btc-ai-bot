@@ -170,9 +170,9 @@ class AIRunner:
             settings = load_settings(s)
         if not settings.bot_enabled:
             return
-        reason, new = self._brake(category, now)
+        reason, detail, new = self._brake(category, now)
         if reason is not None:
-            await self._brake_notice(reason, new, now)
+            await self._brake_notice(reason, new, now, detail)
             return
         mode = "REENTRY" if category == "REENTRY" else "ENTRY"
         model = self._model(settings)
@@ -187,30 +187,30 @@ class AIRunner:
         self._activity("Entry Agent", f"{d.action} - {d.reason}", now)
         if d.action == "NO_TRADE":
             return
-        trade, reason = await self._open(d, category, did, price, now)
+        trade, reason, detail = await self._open(d, category, did, price, now)
         if trade is None:
-            self.entry_agent.mark(did, "REJECTED", reason)
-            await self._rejected("Entry Agent", d, reason, now)
+            self.entry_agent.mark(did, "REJECTED", reason, detail)
+            await self._rejected("Entry Agent", d, reason, now, detail=detail)
         else:
             self.entry_agent.mark(did, "ACCEPTED")
 
     async def _open(self, d, category: str, decision_id: int, price: float,
-                    now: int) -> tuple[Trade | None, str | None]:
+                    now: int) -> tuple[Trade | None, str | None, dict | None]:
         """Brakes + Risk Guard, then broker.open with no await in between; notifies afterwards.
-        Returns (trade, None) or (None, reason)."""
+        Returns (trade, None, None) or (None, reason, detail)."""
         now, price = self._latest(now, price)
         with self.session_factory() as s:
             settings = load_settings(s)
             balance = s.get(Account, ACCOUNT).balance
-        reason, new_brake = (("bot_disabled", False) if not settings.bot_enabled
-                             else self._brake(category, now))
+        reason, detail, new_brake = (("bot_disabled", None, False) if not settings.bot_enabled
+                                     else self._brake(category, now))
         atr = self.market.atr1h()
         if reason is None and not _atr_ok(atr):
             reason = "atr_unavailable"
         if reason is None:
             g = check_entry(EntryProposal(d.action, d.entry, d.stop_loss, d.take_profit), price, atr, balance,
                             settings, self.market.mmr, self.env.liq_buffer_pct)
-            reason = g.reason
+            reason, detail = g.reason, g.detail
         if reason is None:
             try:
                 t = self.broker.open(g.order, category, settings.max_hold_hours, now, ai_reason=d.reason,
@@ -218,8 +218,8 @@ class AIRunner:
             except RuntimeError:
                 reason = "trade_active"
         if reason is not None:
-            await self._brake_notice(reason, new_brake, now)
-            return None, reason
+            await self._brake_notice(reason, new_brake, now, detail)
+            return None, reason, detail
         if self._pending is not None and not self._pending["used"]:
             self._set_pending(self._pending | {"used": True})
         msgs = [("Entry Agent", fmt_order(t), now, t.id, True)]
@@ -227,25 +227,26 @@ class AIRunner:
             msgs.append(("Paper Broker", fmt_filled(t), now, t.id, True))
         self._publish_position()
         await self._emit(msgs)
-        return t, None
+        return t, None, None
 
-    def _brake(self, category: str, now: int) -> tuple[str | None, bool]:
-        """Daily Brake check -> (reason, first time today). Remembered in bot_state per WIB day."""
+    def _brake(self, category: str, now: int) -> tuple[str | None, dict | None, bool]:
+        """Daily Brake check -> (reason, detail, first time today). Remembered in bot_state per WIB day."""
         with self.session_factory() as s:
-            reason = brakes_block(load_day_state(s, ACCOUNT, now), load_settings(s), now, category)
-            if reason is None:
-                return None, False
+            brake = brakes_block(load_day_state(s, ACCOUNT, now), load_settings(s), now, category)
+            if brake is None:
+                return None, None, False
+            reason, detail = brake
             day = wib_day_start(now)
             sent = get_state(s, "brakes_notified") or {}
             reasons = sent.get("reasons", []) if sent.get("day") == day else []
             if reason in reasons:
-                return reason, False
+                return reason, detail, False
             set_state(s, "brakes_notified", {"day": day, "reasons": reasons + [reason]})
-            return reason, True
+            return reason, detail, True
 
-    async def _brake_notice(self, reason: str, new: bool, now: int) -> None:
+    async def _brake_notice(self, reason: str, new: bool, now: int, detail: dict | None = None) -> None:
         if new:
-            await self._say("Daily Brake", fmt_brakes(reason), now, level="warn")
+            await self._say("Daily Brake", fmt_brakes(reason, detail), now, level="warn")
 
     # ---- Position Manager ------------------------------------------------
     async def _manage(self, trade_id: int, trigger: str, price: float, now: int) -> None:
@@ -264,10 +265,10 @@ class AIRunner:
         if d.action == "HOLD":
             self._activity("Position Manager", fmt_manage(t, d, trigger), now, trade_id=t.id)
             return
-        reason, ev = self._apply(t.id, d, did, trigger, price, now)
+        reason, detail, ev = self._apply(t.id, d, did, trigger, price, now)
         if reason is not None:
-            self.position_manager.mark(did, "REJECTED", reason)
-            await self._rejected("Position Manager", d, reason, now, t.id)
+            self.position_manager.mark(did, "REJECTED", reason, detail)
+            await self._rejected("Position Manager", d, reason, now, t.id, detail=detail)
             return
         # Build every message from a snapshot before the first await: a tick may close the trade later.
         msgs = [("Position Manager", fmt_manage(t, d, "diterima"), now, t.id, True)]
@@ -282,45 +283,45 @@ class AIRunner:
             await self._flip(d, did, price, now)
 
     def _apply(self, trade_id: int, d, did: int, trigger: str, price: float,
-               now: int) -> tuple[str | None, BrokerEvent | None]:
+               now: int) -> tuple[str | None, dict | None, BrokerEvent | None]:
         """Re-check the trade, guard and mutate the broker synchronously (no await).
-        Returns (rejection reason, None) or (None, broker event)."""
+        Returns (rejection reason, detail, None) or (None, None, broker event)."""
         t = self.broker.active_trade()
         if t is None or t.id != trade_id or t.status != "OPEN":
-            return "trade_closed", None
+            return "trade_closed", None, None
         atr = self.market.atr1h()
         entry = t.fill_price
         if d.action == "PARTIAL_CLOSE" and t.partial_done:
-            return "partial_done", None
+            return "partial_done", None, None
         if d.action == "TIGHTEN_SL":
             if not _atr_ok(atr):
-                return "atr_unavailable", None
-            reason = check_tighten_sl(t.side, entry, t.sl_initial, t.sl_current, d.new_stop_loss, price, atr,
-                                      emergency=trigger != HOUR_CLOSE)
-            if reason is not None:
-                return reason, None
+                return "atr_unavailable", None, None
+            rejected = check_tighten_sl(t.side, entry, t.sl_initial, t.sl_current, d.new_stop_loss, price, atr,
+                                        emergency=trigger != HOUR_CLOSE)
+            if rejected is not None:
+                return rejected[0], rejected[1], None
         if d.action == "RELEASE_TP":
-            reason = check_release_tp(t.side, entry, t.sl_initial, price, t.trail_active)
-            if reason is not None:
-                return reason, None
+            rejected = check_release_tp(t.side, entry, t.sl_initial, price, t.trail_active)
+            if rejected is not None:
+                return rejected[0], rejected[1], None
         try:
             if d.action == "CLOSE_NOW":
-                return None, self.broker.close(t.id, price, now, decision_id=did)
+                return None, None, self.broker.close(t.id, price, now, decision_id=did)
             if d.action == "PARTIAL_CLOSE":
-                return None, self.broker.partial_close(t.id, price, now, decision_id=did)
+                return None, None, self.broker.partial_close(t.id, price, now, decision_id=did)
             if d.action == "TIGHTEN_SL":
-                return None, self.broker.set_sl(t.id, d.new_stop_loss, now, actor="Position Manager",
-                                                decision_id=did)
+                return None, None, self.broker.set_sl(t.id, d.new_stop_loss, now, actor="Position Manager",
+                                                      decision_id=did)
             new_sl = release_lock_sl(t.side, entry, t.sl_initial, t.sl_current)
-            return None, self.broker.release_tp(t.id, new_sl, price, now, decision_id=did)
+            return None, None, self.broker.release_tp(t.id, new_sl, price, now, decision_id=did)
         except ValueError:  # closed underneath us
-            return "trade_closed", None
+            return "trade_closed", None, None
 
     async def _flip(self, d, did: int, price: float, now: int) -> None:
-        trade, reason = await self._open(d.reverse, "FLIP", did, price, now)
+        trade, reason, detail = await self._open(d.reverse, "FLIP", did, price, now)
         if trade is None:
-            self.position_manager.mark(did, "ACCEPTED", f"reverse: {reason}")
-            await self._rejected("Position Manager", d.reverse, f"reverse {reason}", now)
+            self.position_manager.mark(did, "ACCEPTED", f"reverse: {reason}", detail)
+            await self._rejected("Position Manager", d.reverse, f"reverse: {reason}", now, detail=detail)
 
     def _counterfactual(self, trade_id: int, action: str, now: int) -> None:
         with self.session_factory() as s:
@@ -442,17 +443,20 @@ class AIRunner:
         if agent.consecutive_failures == 3:
             await self.notifier.send(fmt_error(f"{name} gagal menjawab 3x berturut-turut"))
 
-    async def _rejected(self, agent: str, decision, reason: str, now: int, trade_id: int | None = None) -> None:
-        await self._say("Risk Guard", fmt_rejected(agent, decision, reason, trade_id=trade_id), now, "warn", trade_id, guard_reason=reason)
+    async def _rejected(self, agent: str, decision, reason: str, now: int, trade_id: int | None = None,
+                        detail: dict | None = None) -> None:
+        await self._say("Risk Guard", fmt_rejected(agent, decision, reason, trade_id=trade_id, detail=detail), now,
+                        "warn", trade_id, guard_reason=reason, guard_detail=detail)
 
     async def _say(self, actor: str, text: str, now: int, level: str = "info", trade_id: int | None = None,
-                   guard_reason: str | None = None) -> None:
+                   guard_reason: str | None = None, guard_detail: dict | None = None) -> None:
         await self.notifier.send(text)
-        self._activity(actor, text, now, level, trade_id, guard_reason=guard_reason)
+        self._activity(actor, text, now, level, trade_id, guard_reason=guard_reason, guard_detail=guard_detail)
 
     def _activity(self, actor: str, text: str, now: int, level: str = "info", trade_id: int | None = None,
-                  guard_reason: str | None = None) -> None:
-        self.hub.publish("activity", activity(actor, text, now, level, trade_id, guard_reason=guard_reason))
+                  guard_reason: str | None = None, guard_detail: dict | None = None) -> None:
+        self.hub.publish("activity", activity(actor, text, now, level, trade_id, guard_reason=guard_reason,
+                                              guard_detail=guard_detail))
 
     def _publish_position(self) -> None:
         t = self.broker.active_trade()

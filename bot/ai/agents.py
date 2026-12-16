@@ -74,11 +74,13 @@ class _Agent:
             s.commit()
             return row.id
 
-    def mark(self, decision_id: int, status: str, guard_reason: str | None = None) -> None:
+    def mark(self, decision_id: int, status: str, guard_reason: str | None = None,
+             guard_detail: dict | None = None) -> None:
         with self.session_factory() as s:
             row = s.get(AIDecision, decision_id)
             row.status = status
             row.guard_reason = guard_reason[:255] if guard_reason else None
+            row.guard_detail = json.dumps(guard_detail) if guard_detail else None
             s.commit()
 
 

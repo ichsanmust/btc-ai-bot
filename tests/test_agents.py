@@ -59,7 +59,13 @@ async def test_agent_logs_tokens_and_agent_name(session_factory, session):
     ea.mark(did, "REJECTED", "R:R rendah")
     session.expire_all()
     row = session.get(AIDecision, did)
-    assert row.status == "REJECTED" and row.guard_reason == "R:R rendah"
+    assert row.status == "REJECTED" and row.guard_reason == "R:R rendah" and row.guard_detail is None
+
+    ea.mark(did, "REJECTED", "rr_too_low", {"rr": 1.2, "min_rr": 1.5, "order_type": "MARKET"})
+    session.expire_all()
+    row = session.get(AIDecision, did)
+    assert row.guard_reason == "rr_too_low"
+    assert json.loads(row.guard_detail) == {"rr": 1.2, "min_rr": 1.5, "order_type": "MARKET"}
 
     ea2 = EntryAgent(FakeLLM([json.dumps({"action": "NO_TRADE", "reason": "sepi"})]), session_factory)
     _, did2 = await ea2.decide({}, {}, "ENTRY", "T", "m")
