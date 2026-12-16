@@ -341,16 +341,19 @@ async function loadState() {
 const refreshState = throttle(loadState, 2000);
 
 // ---- activity and summary -----------------------------------------------------------
+const AI_AGENTS = new Set(["Entry Agent", "Position Manager"]);
 function activityRow(a) {
   const guarded = Boolean(a.guard_reason);
   const failed = !guarded && a.level === "warn";
+  // Warn tanpa guard_reason: AI gagal menjawab (Entry Agent / Position Manager) atau peringatan lain (mis. Daily Brake).
+  const failTag = AI_AGENTS.has(a.actor) ? "Gagal" : "Peringatan";
   const cls = guarded ? " warn" : failed ? " fail" : "";
   return el("div", { class: `feed-row${cls}` },
     el("div", { class: "feed-top" },
       el("span", { class: "who", text: a.actor }),
       el("span", { class: "num muted", title: `${fmtWib(a.ts, true, true)} WIB`,
         text: ` · ${fmtWib(a.ts, false, true)}` }),
-      failed ? el("span", { class: "fail-tag", text: "Gagal" }) : null),
+      failed ? el("span", { class: "fail-tag", text: failTag }) : null),
     el("div", { class: "txt", text: a.text }),
     guarded
       ? el("div", { class: "feed-guard" },
