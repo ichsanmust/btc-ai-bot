@@ -32,7 +32,7 @@ Fakta saat itu:
 Audit ke-12 setting menemukan semua ditegakkan kode sesuai spec. Ada dua celah kecil di sekitar fix ini:
 - `bot/ai/prompts.py` (Position Manager): `daily_brake.active` dihitung sebelum CLOSE_NOW. Bila penutupan itu rugi, `losing_streak` atau rugi harian bisa mencapai batas dan reverse ditolak. Prompt kini menjelaskan hal ini. Test: `test_manage_prompt_explains_reverse_checked_by_daily_brake_after_close`.
 - `bot/engine/ai_runner.py` `_risk_rules` mengambil `SL_MIN_ATR`, `SL_MAX_ATR`, `MARKET_BAND_ATR` (baru), dan `TIGHTEN_MIN_ATR` dari `bot/risk_guard.py`, tidak lagi menulis ulang 0.5/3/0.1/0.3. Angka yang dikirim ke AI tidak bisa lagi berbeda dari aturan Risk Guard. Tanpa perubahan perilaku.
-- Tidak diubah: trade periode lama di hari yang sama tetap dihitung Daily Brake setelah "Mulai periode baru" (kasus jarang, spec tidak mengatur).
+- Trade periode lama di hari yang sama yang tetap dihitung Daily Brake setelah "Mulai periode baru" diselesaikan oleh fitur [Reset Daily Brake](../plans/2026-12-17-daily-brake-reset.md) (`1bc30b9`).
 
 ## Dampak ke trading
 - Entry Agent tidak lagi melewatkan entry yang diizinkan karena salah mengira brake aktif. Batas tetap ditegakkan kode.

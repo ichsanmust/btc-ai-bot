@@ -336,7 +336,24 @@ function renderBrake(b) {
     ["PnL hari ini", el("span", {},
       el("span", { class: pnl > 0 ? "up" : pnl < 0 ? "down" : "", text: `${pnl > 0 ? "+" : ""}${fmtNum(pnl, 2)}%` }),
       ` / ${fmtNum(-b.max_daily_loss_pct, 0)}%`)],
-  ]));
+  ]), el("div", { class: "brake-actions" },
+    el("button", { class: "btn", type: "button", text: "Reset Daily Brake", onclick: resetBrake }),
+    el("span", { id: "brake-msg", class: "error", role: "alert" })));
+}
+
+async function resetBrake(ev) {
+  const btn = ev.currentTarget;
+  if (!confirm("Reset Daily Brake? Entry, rugi berturut, rugi harian, dan cooldown SL dihitung ulang dari sekarang. "
+    + "Setting dan riwayat trade tidak berubah.")) return;
+  btn.disabled = true;
+  try {
+    renderBrake(await api("/api/brakes/reset", { body: {} }));
+  } catch (e) {
+    btn.disabled = false;
+    const msg = $("brake-msg");
+    msg.className = "error";
+    msg.textContent = `Gagal: ${e.message}`;
+  }
 }
 
 function applyState(state) {

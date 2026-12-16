@@ -16,9 +16,10 @@ from sqlalchemy import or_, text
 from bot import auth, diagnostics
 from bot.auth import LoginFailed, LoginLocked, check_origin, require_user
 from bot.broker import ACTIVE
-from bot.daily_brake import load_day_state
+from bot.daily_brake import load_day_state, reset_brakes
 from bot.guard_text import explain_guard_reason
 from bot.engine.ai_runner import CLOSE_KINDS
+from bot.events import activity
 from bot.market.feed import STEP, TF
 from bot.models import Account, AIDecision, Counterfactual, PaperPeriod, Trade, TradeEvent
 from bot.performance import account_flows, performance_summary
@@ -185,6 +186,16 @@ def _position(s, runner, account: str, price: float | None) -> dict | None:
     return d
 
 
+def _brakes(settings, day, now: int) -> dict:
+    return {
+        "entries": day.entries, "max_entries": settings.max_entries_per_day,
+        "losing_streak": day.losing_streak, "max_losing_streak": settings.max_losing_streak,
+        "realized_today_pct": 100 * day.realized_pnl_usdt / day.start_equity if day.start_equity else 0.0,
+        "max_daily_loss_pct": settings.max_daily_loss_pct,
+        "reset_ts": wib_day_start(now) + 86400,
+    }
+
+
 @router.get("/state", dependencies=authed)
 async def get_state_(request: Request):
     st = request.app.state
@@ -203,13 +214,7 @@ async def get_state_(request: Request):
             "period": {"id": period.id, "started_ts": period.started_ts},
             "positions": {name: _position(s, runner, name, price) for name in ("AI", "T1")},
             "t1_arm": get_state(s, "t1_arm"),
-            "brakes": {
-                "entries": day.entries, "max_entries": settings.max_entries_per_day,
-                "losing_streak": day.losing_streak, "max_losing_streak": settings.max_losing_streak,
-                "realized_today_pct": 100 * day.realized_pnl_usdt / day.start_equity if day.start_equity else 0.0,
-                "max_daily_loss_pct": settings.max_daily_loss_pct,
-                "reset_ts": wib_day_start(now) + 86400,
-            },
+            "brakes": _brakes(settings, day, now),
         }
 
 
@@ -374,6 +379,25 @@ async def post_period(request: Request):
         except PeriodBlocked as e:
             raise HTTPException(409, str(e)) from None
         return {"id": p.id, "started_ts": p.started_ts}
+
+
+BRAKE_RESET_TEXT = ("[PAPER] Daily Brake di-reset manual dari web. Entry, rugi berturut, rugi harian, "
+                    "dan cooldown SL dihitung ulang dari sekarang.")
+
+
+@router.post("/brakes/reset", dependencies=mutating)
+async def post_brakes_reset(request: Request):
+    st = request.app.state
+    now = _now()
+    with st.session_factory() as s:
+        reset_brakes(s, now)
+        brakes = _brakes(load_settings(s), load_day_state(s, "AI", now), now)
+    st.hub.publish("activity", activity("Daily Brake", BRAKE_RESET_TEXT, now, "warn"))
+    try:
+        await st.runner.notifier.send(BRAKE_RESET_TEXT)
+    except Exception:  # Telegram trouble must not fail the reset
+        log.warning("brake reset notice failed", exc_info=True)
+    return brakes
 
 
 # ---- settings ----------------------------------------------------------------

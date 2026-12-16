@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from bot.models import Account, Trade
-from bot.settings_store import BotSettings
+from bot.settings_store import BotSettings, get_state, set_state
 from bot.timeutil import wib_day_start
 
 
@@ -19,8 +19,19 @@ class DayState:
     last_sl_ts: int | None
 
 
+RESET_KEY = "brake_reset_ts"
+
+
+def reset_brakes(session: Session, now: int) -> None:
+    """Manual reset (paper test): only trades after `now` count toward the brakes and the SL cooldown.
+    Clears the once-per-day brake notices so a brake hit again today is announced again."""
+    set_state(session, RESET_KEY, now)
+    set_state(session, "brakes_notified", None)
+
+
 def load_day_state(session: Session, account: str, now: int) -> DayState:
-    day0 = wib_day_start(now)
+    reset_ts = get_state(session, RESET_KEY)
+    day0 = max(wib_day_start(now), reset_ts or 0)
     entries = (
         session.query(Trade).filter(Trade.account == account, Trade.created_ts >= day0).count()
     )
@@ -38,7 +49,8 @@ def load_day_state(session: Session, account: str, now: int) -> DayState:
     realized = sum(t.realized_pnl_usdt for t in closed)
     last_sl = (
         session.query(Trade.closed_ts)
-        .filter(Trade.account == account, Trade.exit_reason == "SL", Trade.closed_ts.isnot(None))
+        .filter(Trade.account == account, Trade.exit_reason == "SL", Trade.closed_ts.isnot(None),
+                Trade.closed_ts >= (reset_ts or 0))
         .order_by(Trade.closed_ts.desc())
         .first()
     )
