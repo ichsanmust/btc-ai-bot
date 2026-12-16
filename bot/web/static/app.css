@@ -575,6 +575,8 @@ tr.sel td.muted, tr.sel td .muted, tr.pick:hover td.muted, tr.pick:hover td .mut
 .dash .section-head h3 { margin: 0; font-size: var(--fs-title); font-weight: 700; letter-spacing: -0.01em; }
 .dash .empty { padding: 4px 18px 16px; }
 .dash .sec-body { padding: 0 18px 16px; }
+.dash .sec-body.wallet { padding-bottom: 12px; margin: 0 18px 12px; padding-left: 0; padding-right: 0; border-bottom: 1px solid var(--line); }
+.dash .sec-body.wallet:empty { display: none; }
 
 @media (min-width: 1200px) {
   .dash { align-items: start; }

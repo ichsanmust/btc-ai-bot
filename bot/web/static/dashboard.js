@@ -302,6 +302,29 @@ function renderT1(t, arm) {
   body.replaceChildren(kv([["Stop beli (kanal 55 · 4h)", fmtPrice(arm.hi)], ["Stop jual", fmtPrice(arm.lo)]]));
 }
 
+function usd(v, sign = false) {
+  const s = sign && v > 0 ? "+" : v < 0 ? "−" : "";
+  return `${s}${fmtNum(Math.abs(v), 2)}`;
+}
+
+/** Paper balance of one account this period, with inflow (winning closes) and outflow (losing closes). */
+function renderWallet(account, a) {
+  const box = $(`${account.toLowerCase()}-wallet`);
+  if (!box || !a) return;
+  const chg = a.balance - a.start;
+  const pct = a.start ? (100 * chg) / a.start : 0;
+  const cls = chg > 0 ? "up" : chg < 0 ? "down" : "";
+  box.replaceChildren(kv([
+    ["Saldo paper", el("span", {}, `${usd(a.balance)} USDT `,
+      el("span", { class: cls, text: `(${pct > 0 ? "+" : ""}${fmtNum(pct, 2)}%)` }))],
+    ["Modal awal periode", `${usd(a.start)} USDT`],
+    ["Inflow / Outflow", el("span", {},
+      el("span", { class: a.inflow > 0 ? "up" : "", text: `+${fmtNum(a.inflow, 2)}` }), " / ",
+      el("span", { class: a.outflow > 0 ? "down" : "", text: `−${fmtNum(a.outflow, 2)}` }))],
+    ["Fee · funding", `${usd(a.fees)} · ${usd(a.funding)} (${a.closed} trade tutup)`],
+  ]));
+}
+
 function renderBrake(b) {
   $("brake-head").textContent = `reset ${fmtWib(b.reset_ts)} WIB`;
   const pnl = b.realized_today_pct;
@@ -327,6 +350,8 @@ function applyState(state) {
   setBase("T1", T1, T1 && T1.unrealized_r, state.price);
   renderAI(AI);
   renderT1(T1, state.t1_arm);
+  renderWallet("AI", state.accounts && state.accounts.AI);
+  renderWallet("T1", state.accounts && state.accounts.T1);
   renderBrake(state.brakes);
   renderLiveR();
 }

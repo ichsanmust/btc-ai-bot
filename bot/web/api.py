@@ -21,7 +21,7 @@ from bot.guard_text import explain_guard_reason
 from bot.engine.ai_runner import CLOSE_KINDS
 from bot.market.feed import STEP, TF
 from bot.models import Account, AIDecision, Counterfactual, PaperPeriod, Trade, TradeEvent
-from bot.performance import performance_summary
+from bot.performance import account_flows, performance_summary
 from bot.settings_store import (PeriodBlocked, current_period, get_state, load_settings, save_settings,
                                 start_new_period)
 from bot.timeutil import wib_day_start
@@ -199,7 +199,7 @@ async def get_state_(request: Request):
             "bot_enabled": settings.bot_enabled,
             "price": price,
             "feed_connected": bool(runner is not None and runner.stream.connected),
-            "accounts": {name: s.get(Account, name).balance for name in ("AI", "T1")},
+            "accounts": {name: account_flows(s, name, period.id) for name in ("AI", "T1")},
             "period": {"id": period.id, "started_ts": period.started_ts},
             "positions": {name: _position(s, runner, name, price) for name in ("AI", "T1")},
             "t1_arm": get_state(s, "t1_arm"),

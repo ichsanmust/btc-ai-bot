@@ -99,7 +99,9 @@ def test_state_shape(rig, sf):
     assert set(st) == {"bot_enabled", "price", "feed_connected", "accounts", "period", "positions", "t1_arm",
                        "brakes"}
     assert st["bot_enabled"] is True and st["price"] == 100_500.0 and st["feed_connected"] is False
-    assert st["accounts"] == {"AI": 1000.0, "T1": 1000.0}
+    zero = {"balance": 1000.0, "start": 1000.0, "inflow": 0.0, "outflow": 0.0, "fees": 0.0, "funding": 0.0,
+            "closed": 0}
+    assert st["accounts"] == {"AI": zero, "T1": zero}
     assert st["period"]["id"] == 1 and st["period"]["started_ts"] == NOW
     ai = st["positions"]["AI"]
     assert ai["status"] == "OPEN" and ai["side"] == "LONG" and ai["unrealized_r"] > 0

@@ -180,3 +180,19 @@ async def test_resolve_counterfactual_waits_for_data(session):
     cf = session.get(Counterfactual, t.id)
     assert cf.resolved and cf.actual_r == pytest.approx(0.4) and cf.hold_r == pytest.approx((20 - 0.2) / 10)
     assert session.get(Counterfactual, open_t.id).resolved is False
+
+
+def test_account_flows(session):
+    from bot.models import Account
+    from bot.performance import account_flows
+    s = session
+    s.get(Account, "AI").balance = 1000.0 + 20.0 - 5.0
+    s.commit()
+    add_trade(s, 2.0, fees_usdt=1.5, funding_usdt=0.25)    # +20 net
+    add_trade(s, -0.5, fees_usdt=0.5, funding_usdt=-0.1)   # -5 net
+    add_trade(s, -3.0, period_id=0)                        # previous period: ignored
+    add_trade(s, 1.0, account="T1")                        # other account: ignored
+    add_trade(s, None, status="OPEN", closed_ts=NOW)       # open: not counted
+    f = account_flows(s, "AI", 1)
+    assert f == {"balance": 1015.0, "start": 1000.0, "inflow": 20.0, "outflow": 5.0,
+                 "fees": 2.0, "funding": 0.15, "closed": 2}
