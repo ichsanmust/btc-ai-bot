@@ -25,6 +25,12 @@ git log --oneline -- bot/risk_guard.py
 
 ---
 
+## 2026-12-17
+
+### Fitur
+
+- `350d6c0` Dashboard menampilkan saldo paper saat ini, modal awal periode, inflow (total PnL bersih trade untung) / outflow (total rugi bersih trade rugi), serta fee dan funding, untuk akun AI dan T1; data dari `/api/state` (`accounts`). Detail: commit. Deploy: belum
+
 ## 2026-12-16
 
 ### Perbaikan bug

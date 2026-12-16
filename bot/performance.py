@@ -6,12 +6,30 @@ from sqlalchemy.orm import Session
 
 from bot.broker import FeeConfig
 from bot.market.types import Candle
-from bot.models import AIDecision, Counterfactual, PaperPeriod, Trade
+from bot.models import Account, AIDecision, Counterfactual, PaperPeriod, Trade
 
 T1_EXPECTED = {"pf": 1.24, "win_rate": 32.2, "trades_per_month": 4.6, "avg_r": 0.165}
 TARGET_TRADES = 50
 TARGET_PF = 1.2
 ACTIONS = ("CLOSE_NOW", "PARTIAL_CLOSE", "TIGHTEN_SL", "RELEASE_TP")
+
+
+def account_flows(session: Session, account: str, period_id: int) -> dict:
+    """Paper balance and where it came from this period: inflow = net PnL of winning closes,
+    outflow = net loss of losing closes (both already net of fees and funding)."""
+    pnls = [(t.realized_pnl_usdt, t.fees_usdt, t.funding_usdt) for t in session.query(Trade).filter(
+        Trade.account == account, Trade.period_id == period_id, Trade.status == "CLOSED")]
+    balance = session.get(Account, account).balance
+    net = sum(p for p, _, _ in pnls)
+    return {
+        "balance": round(balance, 2),
+        "start": round(balance - net, 2),
+        "inflow": round(sum(p for p, _, _ in pnls if p > 0), 2),
+        "outflow": round(-sum(p for p, _, _ in pnls if p < 0), 2),
+        "fees": round(sum(f for _, f, _ in pnls), 2),
+        "funding": round(sum(f for _, _, f in pnls), 2),
+        "closed": len(pnls),
+    }
 
 
 @dataclass
