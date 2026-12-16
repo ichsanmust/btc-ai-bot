@@ -1,6 +1,6 @@
 # Plan: Reset Daily Brake manual (paper test)
 
-Status: Sedang dikerjakan
+Status: Selesai (2026-12-17, `1bc30b9..2f093b4`; belum di `main`, tombol belum dicoba di browser)
 Tanggal: 2026-12-17
 Disetujui pemilik repo: 2026-12-17 ("lanjut aja")
 

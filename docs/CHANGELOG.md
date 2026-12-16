@@ -27,6 +27,9 @@ git log --oneline -- bot/risk_guard.py
 
 ## 2026-12-17
 
+### Fitur
+- `1bc30b9..2f093b4` Tombol **Reset Daily Brake** di kartu Daily Brake Dashboard (`POST /api/brakes/reset`): entry, rugi berturut, rugi harian, dan cooldown SL dihitung ulang dari waktu reset, dicatat di Aktivitas dan Telegram. "Mulai periode baru" juga me-reset Daily Brake. Setting dan riwayat trade tidak berubah. Detail: [plan](superpowers/plans/2026-12-17-daily-brake-reset.md). Rollback: `git revert 1bc30b9^..2f093b4`. Deploy: belum
+
 ### Perbaikan bug
 - `63b03b0` Prompt Position Manager menjelaskan reverse dicek Daily Brake setelah posisi ditutup (CLOSE_NOW rugi bisa membuat reverse ditolak), dan angka ATR di `risk_rules` kini diambil dari konstanta Risk Guard, bukan ditulis ulang. Hasil audit semua setting; perilaku Risk Guard tidak berubah. Detail: [fixes/2026-12-17-ai-brake-limits-in-status.md](superpowers/fixes/2026-12-17-ai-brake-limits-in-status.md). Rollback: `git revert 63b03b0`. Deploy: belum
 - `ee6d9a7` Status bot untuk AI kini memuat `daily_brake` (`active`, `max_entries_per_day`, `max_losing_streak`, `max_daily_loss_pct`, `reason`) dan prompt menegaskan Daily Brake sudah dicek kode, sehingga Entry Agent tidak lagi memilih NO_TRADE "Daily Brake aktif" saat `losing_streak` 2 dari batas 3 (#54–#56). Logika Daily Brake tidak berubah. Detail: [fixes/2026-12-17-ai-brake-limits-in-status.md](superpowers/fixes/2026-12-17-ai-brake-limits-in-status.md). Rollback: `git revert ee6d9a7`. Deploy: belum
