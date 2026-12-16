@@ -59,3 +59,4 @@ Bug fix:
 | 2026-12-15 | Position Manager ditolak `bep_zone` saat `TIGHTEN_SL` (salah hitung batas +0.25R) | [pm-bep-zone](fixes/2026-12-15-pm-bep-zone.md) | Aktif di lokal sejak 16 Des 14:31 | `824847e` |
 | 2026-12-16 | Entry Agent ditolak `rr_too_low` (menghitung TP pas 1.5x lalu kena slippage market) | [entry-rr-anchoring](fixes/2026-12-16-entry-rr-anchoring.md) | Aktif di lokal sejak 16 Des 14:31 (belum cukup) | `787278f` |
 | 2026-12-16 | Entry MARKET ditolak `rr_too_low` saat harga geser ke arah TP di dalam band market | [entry-rr-market-drift](fixes/2026-12-16-entry-rr-market-drift.md) | Diperbaiki | `9705219` |
+| 2026-12-16 | Entry Agent memilih NO_TRADE karena membaca `market_band` sebagai larangan | [entry-market-band-prompt](fixes/2026-12-16-entry-market-band-prompt.md) | Diperbaiki di branch, belum di `main` | `fix/entry-market-band-prompt` |

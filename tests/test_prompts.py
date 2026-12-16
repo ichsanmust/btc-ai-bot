@@ -29,3 +29,15 @@ def test_prompts_carry_live_risk_numbers():
         assert "risk_rules" in s and "0.1x ATR" in s
         assert '"min_rr": 2.5' in u and '"sl_dist_min": 250' in u and '"sl_dist_max": 1500' in u
         assert '"market_band": 50' in u
+
+
+def test_market_band_explained_as_order_type_not_a_restriction():
+    # Decisions #7, #8, #26, #35 chose NO_TRADE because price was "inside the market band" of a
+    # support/EMA/round number. The band only picks MARKET vs LIMIT, measured from the current price.
+    s, _ = build_entry_prompt(CTX, STATUS, "ENTRY")
+    rules = s[s.index("Aturan kode"):]
+    hard, after = rules.split("Jenis order", 1)
+    assert "market_band" not in hard  # not listed among the rules that discard an answer
+    assert "bukan syarat atau larangan" in after and "dari harga sekarang" in after
+    assert "support" in after  # not measured from a support / EMA / round-number level
+    assert "LONG di bawah harga sekarang" in after and "SHORT di atas harga sekarang" in after
