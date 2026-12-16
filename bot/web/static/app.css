@@ -818,7 +818,7 @@ body:has(.price-chg.down) .nav-pricewrap::before,
   .dash .pills { padding: 10px 14px; overflow-x: auto; scrollbar-width: none; }
   .dash .pills::-webkit-scrollbar { display: none; }
   .dash .pills .pill { flex: none; }
-  .dash .pills .pill-reset, .audit .pills .pill-reset { position: sticky; right: 0; z-index: 1; background: var(--card); }
+  .dash .pills .pill-reset, .audit .pills .pill-reset { position: sticky; right: 0; z-index: 1; background: var(--card); outline: 14px solid var(--card); clip-path: inset(-1px -14px -1px -6px); }
 }
 
 /* Tabel jadi blok bertumpuk di HP */
