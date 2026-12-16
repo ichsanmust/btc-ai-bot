@@ -13,12 +13,16 @@ _RULES = (
     "dan R:R ke TP minimal sesuai batas min R:R. "
     "Jangan menghitung TP dengan `min_rr` karena order market memakai harga live yang bisa bergeser saat AI berpikir: "
     "WAJIB hitung jarak TP minimal sebesar `target_rr_min` × jarak SL (pakai angka `target_rr_min` di `risk_rules`). "
-    "Entry dalam 0.1x ATR dari harga sekarang dieksekusi market di harga sekarang; selain itu order limit. "
     "Angka live ada di `risk_rules` pada Status bot: min_rr, target_rr_min, atr14_1h, sl_dist_min/sl_dist_max "
-    "(jarak SL dalam USDT), market_band, tighten_min_dist. "
+    "(jarak SL dalam USDT), tighten_min_dist. "
     "Daily Brake memblokir entry baru bila batas entry harian, rugi berturut-turut, atau rugi harian tercapai. "
     "Letakkan SL di luar level yang jelas jadi sasaran stop hunt (high/low terdekat, angka bulat) "
-    "dengan jarak minimal berbasis ATR."
+    "dengan jarak minimal berbasis ATR.\n"
+    "Jenis order (bukan syarat atau larangan, hanya menentukan cara eksekusi): `market_band` (0.1x ATR) "
+    "diukur dari harga sekarang ke `entry` yang kamu tulis, bukan dari level support, resistance, EMA, "
+    "atau angka bulat. Entry dalam `market_band` dieksekusi market di harga sekarang, jadi masuk di harga "
+    "sekarang selalu boleh. Entry lebih jauh menjadi order limit dan wajib di sisi pullback: "
+    "LONG di bawah harga sekarang, SHORT di atas harga sekarang."
 )
 
 ENTRY_SYSTEM = (
