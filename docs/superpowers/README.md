@@ -57,3 +57,4 @@ Bug fix:
 |---|---|---|---|---|
 | 2026-12-15 | Sinyal ditolak `rr_too_low` padahal R:R 1.5 (pembulatan) | [rr-rounding](fixes/2026-12-15-rr-rounding.md) | Aktif di lokal (VPS down) | `d011732` |
 | 2026-12-15 | Position Manager ditolak `bep_zone` saat `TIGHTEN_SL` (salah hitung batas +0.25R) | [pm-bep-zone](fixes/2026-12-15-pm-bep-zone.md) | Diperbaiki | `824847e` |
+| 2026-12-16 | Entry Agent ditolak `rr_too_low` (menghitung TP pas 1.5x lalu kena slippage market) | [entry-rr-anchoring](fixes/2026-12-16-entry-rr-anchoring.md) | Diperbaiki | belum di-commit |

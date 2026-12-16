@@ -453,11 +453,11 @@ async def test_status_carries_live_risk_rules(rig, session_factory):
         save_settings(s, {"min_rr": 2.5})
     await runner.on_hour_close(T0, PRICE)
     assert ea.calls[-1]["status"]["risk_rules"] == {
-        "min_rr": 2.5, "atr14_1h": ATR, "sl_dist_min": 0.5 * ATR, "sl_dist_max": 3 * ATR,
+        "min_rr": 2.5, "target_rr_min": 2.7, "atr14_1h": ATR, "sl_dist_min": 0.5 * ATR, "sl_dist_max": 3 * ATR,
         "market_band": 0.1 * ATR, "tighten_min_dist": 0.3 * ATR}
     market.atr = float("nan")
     assert runner._status(T0)["risk_rules"] == {
-        "min_rr": 2.5, "atr14_1h": None, "sl_dist_min": None, "sl_dist_max": None,
+        "min_rr": 2.5, "target_rr_min": 2.7, "atr14_1h": None, "sl_dist_min": None, "sl_dist_max": None,
         "market_band": None, "tighten_min_dist": None}
 
 

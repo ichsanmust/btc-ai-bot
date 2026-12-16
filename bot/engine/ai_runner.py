@@ -391,7 +391,8 @@ class AIRunner:
         def dist(k: float) -> float | None:
             return round(k * atr, 2) if ok else None
 
-        return {"min_rr": settings.min_rr, "atr14_1h": round(atr, 2) if ok else None,
+        return {"min_rr": settings.min_rr, "target_rr_min": round(settings.min_rr + 0.2, 2),
+                "atr14_1h": round(atr, 2) if ok else None,
                 "sl_dist_min": dist(0.5), "sl_dist_max": dist(3), "market_band": dist(0.1),
                 "tighten_min_dist": dist(0.3)}
 
