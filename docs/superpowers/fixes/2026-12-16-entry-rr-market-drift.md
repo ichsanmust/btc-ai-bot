@@ -42,6 +42,19 @@ Buffer di prompt tidak bisa menutup ini. Dengan TP di `k×R`, pergeseran maksimu
 
 ## Verifikasi
 - `.venv/bin/pytest -q`: 294 test lulus; test `#46` gagal sebelum perbaikan (`rr_too_low`) dan lulus sesudahnya.
+- Replay ke database lokal (16 Des 22:10 WIB, hanya baca): 12 keputusan entry LONG/SHORT dijalankan ke Risk Guard lama (`main`) dan baru, dengan 11 skenario harga geser (−1 s.d. +1.2× band market dari harga di prompt). Harga live asli tidak tersimpan, jadi ini perkiraan.
+  - Satu-satunya perubahan: 56 kasus `rr_too_low` → LIMIT di entry AI. Tidak ada keputusan yang dulu diterima menjadi ditolak, dan tidak ada alasan tolak lain yang berubah.
+  - Setup 1.5R (#4, #5, #18, #27, #32, #33, #37): di guard lama, geser sekecil apa pun ke arah TP sudah ditolak. Setup 1.7R (#38, #41, #46): zona mati di ~0.85–1.0× band.
+- Nasib LIMIT dari 4 penolakan asli setelah toleransi `d011732`, disimulasikan dengan candle 1m MEXC (fee dan slippage diabaikan; TP dan SL di candle yang sama dianggap SL):
+
+  | Keputusan | LIMIT | Terisi | Hasil |
+  |---|---|---|---|
+  | #27 SHORT 44,997.1 | ya, 16 Des 00:01 | SL 01:06 | −1R |
+  | #32 SHORT 45,230.9 | ya, 16 Des 05:18 | TP 06:19 | +1.50R |
+  | #37 SHORT 44,386.1 | ya, 16 Des 14:42 | TP 16:18 | +1.50R |
+  | #46 SHORT 43,439.6 | belum (baru 12 menit saat dicek) | - | - |
+
+  Catatan: hanya boleh ada satu posisi aktif. LIMIT #37 akan menghalangi entry #38 (trade #5, TP +1.66R di jam yang sama), jadi selisih bersih kira-kira +1.5 − 1 + (1.5 − 1.66) ≈ +0.3R. Sampel 3 trade terlalu kecil untuk menilai untung-rugi; replay ini hanya membuktikan perilaku Guard konsisten.
 - Di bot: pantau `rr_too_low` pada entry MARKET di Audit setelah restart; harusnya hanya muncul bila R:R di angka AI sendiri < 1.49.
 
 ## Rollback
