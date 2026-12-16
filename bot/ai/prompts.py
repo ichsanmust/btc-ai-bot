@@ -56,7 +56,9 @@ MANAGE_SYSTEM = (
     "- TP tidak bisa diubah selain lewat RELEASE_TP.\n"
     "- reverse (opsional, hanya bersama CLOSE_NOW) berisi objek seperti jawaban Entry Agent "
     '{"action": "LONG|SHORT", "entry": 0, "stop_loss": 0, "take_profit": 0, "reason": "..."} '
-    "untuk balik arah langsung; selain itu null."
+    "untuk balik arah langsung; selain itu null. "
+    "reverse dicek Daily Brake setelah posisi ditutup: bila CLOSE_NOW rugi, `losing_streak` atau rugi harian "
+    "bisa mencapai batas sehingga reverse ditolak walau `daily_brake.active` tadinya false."
 )
 
 

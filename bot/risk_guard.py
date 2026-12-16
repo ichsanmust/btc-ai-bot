@@ -12,6 +12,7 @@ RR_TOLERANCE = 0.01
 SL_MIN_ATR = 0.5          # entry SL distance bounds, in ATR 1h
 SL_MAX_ATR = 3
 TIGHTEN_MIN_ATR = 0.3     # tightened SL at least this far from price, in ATR 1h
+MARKET_BAND_ATR = 0.1      # entry within this distance of price fills MARKET, in ATR 1h
 BEP_MIN_R = 0.25          # routine tighten must lock more than this many R
 RELEASE_MIN_R = 1.5       # RELEASE_TP needs at least this much open profit, in R
 
@@ -59,7 +60,7 @@ def check_entry(
 ) -> GuardResult:
     if not _finite(p.entry, p.stop_loss, p.take_profit, price, atr1h):
         return _reject("invalid_number")
-    market = abs(p.entry - price) <= 0.1 * atr1h
+    market = abs(p.entry - price) <= MARKET_BAND_ATR * atr1h
     r = _check_levels(p, price, atr1h, equity, s, mmr, liq_buffer_pct, market)
     if market and r.reason == "rr_too_low":
         # Price drifted toward TP inside the market band while the AI answered: at the live price the
