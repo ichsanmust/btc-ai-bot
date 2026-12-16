@@ -45,6 +45,11 @@ def _minus(t: str) -> str:
     return t.replace("-", "\u2212")
 
 
+def _signed(v) -> str:
+    t = f"{float(v):+.2f}"
+    return t[1:] if float(t) == 0 else t
+
+
 def _need(d: dict, *keys) -> bool:
     return d is not None and all(d.get(k) is not None for k in keys)
 
@@ -81,7 +86,8 @@ def _wrong_side(noun):
     def f(d):
         if not _need(d, "side", "entry", "level"):
             return None
-        pos = "di bawah" if d["side"] == "LONG" else "di atas"
+        below = (d["side"] == "LONG") == (noun == "SL")  # SL LONG & TP SHORT di bawah entry
+        pos = "di bawah" if below else "di atas"
         return f"{noun} {_n(d['level'])} seharusnya {pos} entry {_n(d['entry'])} untuk {d['side']}", None, None
     return f
 
@@ -96,8 +102,8 @@ def _limit_wrong(d):
 def _lev(d):
     if not _need(d, "max_leverage", "sl_dist_pct"):
         return None
-    return (f"jarak SL {_x(d['sl_dist_pct'])}% dari entry, leverage maksimal yang aman "
-            f"{_g(d['max_leverage'])}x tidak cukup"), None, None
+    return (f"SL hanya {_x(d['sl_dist_pct'])}% dari entry: dengan risiko per trade, leverage yang "
+            f"dibutuhkan melebihi maksimal {_g(d['max_leverage'])}x atau terlalu dekat likuidasi"), None, None
 
 
 def _not_tighter(d):
@@ -125,7 +131,7 @@ def _too_close(d):
 def _bep(d):
     if not _need(d, "lock_r", "min_r"):
         return None
-    return f"SL baru mengunci {float(d['lock_r']):+.2f}R, minimal {float(d['min_r']):+.2f}R pada cek rutin", None, None
+    return f"SL baru mengunci {_signed(d['lock_r'])}R, minimal {float(d['min_r']):+.2f}R pada cek rutin", None, None
 
 
 def _profit(d):
@@ -146,13 +152,16 @@ def _streak(d):
 def _daily(d):
     if not _need(d, "pnl_pct", "max_pct"):
         return None
-    return f"PnL hari ini {_minus(_x(d['pnl_pct']))}% (batas {_minus(_g(d['max_pct']))}%)", None, None
+    pnl = _x(d["pnl_pct"])
+    pnl = "0.00" if float(pnl) == 0 else _minus(pnl)
+    lim = -abs(float(d["max_pct"]))
+    return f"PnL hari ini {pnl}%, batas {_minus(_g(lim)) if lim else '0'}%", None, None
 
 
 def _cooldown(d):
     if not _need(d, "remaining_s", "cooldown_min"):
         return None
-    return (f"cooldown setelah SL, sisa {int(-(-float(d['remaining_s']) // 60))}m "
+    return (f"cooldown setelah SL, sisa {max(1, int(-(-float(d['remaining_s']) // 60)))}m "
             f"(total {_g(d['cooldown_min'])}m)"), None, None
 
 

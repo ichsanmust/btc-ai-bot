@@ -105,5 +105,5 @@ def test_fmt_rejected_and_brakes_with_detail():
         "Hitungan: risiko 10 (0.50× ATR 1h), target 12, di harga live 100 (MARKET)",
         "Supaya lolos: TP minimal 115"]
     assert fmt_brakes("daily_loss", dict(pnl_pct=-5.2, max_pct=-5)) == \
-        "[PAPER] Daily Brake: aktif — PnL hari ini −5.20% (batas −5%) (daily_loss)"
+        "[PAPER] Daily Brake: aktif — PnL hari ini −5.20%, batas −5% (daily_loss)"
     assert fmt_brakes("daily_loss") == fmt_brakes("daily_loss", None)

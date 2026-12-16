@@ -88,12 +88,37 @@ def test_other_formats():
         "profit berjalan +1.10R, perlu ≥ +1.50R untuk melepas TP")
     assert t("max_entries", DETAILS["max_entries"]) == "entry hari ini 5/5 (max_entries)"
     assert t("losing_streak", DETAILS["losing_streak"]) == "rugi berturut 3/3 (losing_streak)"
-    assert t("daily_loss", DETAILS["daily_loss"]) == "PnL hari ini −5.20% (batas −5%) (daily_loss)"
+    assert t("daily_loss", DETAILS["daily_loss"]) == "PnL hari ini −5.20%, batas −5% (daily_loss)"
     assert t("sl_cooldown", DETAILS["sl_cooldown"]) == "cooldown setelah SL, sisa 42m (total 60m) (sl_cooldown)"
 
 
 def test_reverse_prefix_with_detail():
     assert explain_guard_reason("reverse: daily_loss", DETAILS["daily_loss"]) == \
-        "Balik arah ditolak: PnL hari ini −5.20% (batas −5%) (daily_loss)"
+        "Balik arah ditolak: PnL hari ini −5.20%, batas −5% (daily_loss)"
     assert guard_lines("reverse: nope", {"a": 1}) == ["Alasan tolak: reverse: nope"]
     assert explain_guard_reason("reverse: daily_loss", {}) == explain_guard_reason("reverse: daily_loss")
+
+
+def test_wrong_side_directions():
+    t = explain_guard_reason
+    base = dict(entry=100000, level=99000, order_type="MARKET")
+    assert "SL 99,000 seharusnya di bawah entry" in t("sl_wrong_side", dict(base, side="LONG"))
+    assert "SL 99,000 seharusnya di atas entry" in t("sl_wrong_side", dict(base, side="SHORT"))
+    assert "TP 99,000 seharusnya di atas entry" in t("tp_wrong_side", dict(base, side="LONG"))
+    assert "TP 99,000 seharusnya di bawah entry" in t("tp_wrong_side", dict(base, side="SHORT"))
+
+
+def test_daily_loss_positive_limit_and_zero_cases():
+    t = explain_guard_reason
+    assert t("daily_loss", dict(pnl_pct=-5.2, max_pct=5)) == "PnL hari ini \u22125.20%, batas \u22125% (daily_loss)"
+    assert "PnL hari ini 0.00%," in t("daily_loss", dict(pnl_pct=-0.004, max_pct=5))
+    assert "sisa 1m" in t("sl_cooldown", dict(remaining_s=0, cooldown_min=60))
+    assert t("bep_zone", dict(lock_r=0.0, min_r=0.25)).startswith("SL baru mengunci 0.00R,")
+    assert "leverage yang dibutuhkan melebihi maksimal 20x" in t(
+        "leverage_impossible", dict(max_leverage=20, sl_dist_pct=0.2))
+
+
+def test_none_detail_values_fall_back():
+    for code, d in DETAILS.items():
+        k = next(iter(d))
+        assert explain_guard_reason(code, dict(d, **{k: None})) == explain_guard_reason(code)
