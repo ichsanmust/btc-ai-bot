@@ -16,6 +16,9 @@ _RULES = (
     "Angka live ada di `risk_rules` pada Status bot: min_rr, target_rr_min, atr14_1h, sl_dist_min/sl_dist_max "
     "(jarak SL dalam USDT), tighten_min_dist. "
     "Daily Brake memblokir entry baru bila batas entry harian, rugi berturut-turut, atau rugi harian tercapai. "
+    "Daily Brake sudah dicek kode sebelum kamu ditanya: lihat `daily_brake` pada Status bot (`active` dan batasnya, "
+    "mis. `max_losing_streak`). Bila `active` false, jangan memilih NO_TRADE karena Daily Brake; "
+    "`losing_streak` atau `entries_today` di bawah batas bukan alasan menolak entry. "
     "Letakkan SL di luar level yang jelas jadi sasaran stop hunt (high/low terdekat, angka bulat) "
     "dengan jarak minimal berbasis ATR.\n"
     "Jenis order (bukan syarat atau larangan, hanya menentukan cara eksekusi): `market_band` (0.1x ATR) "
@@ -53,7 +56,9 @@ MANAGE_SYSTEM = (
     "- TP tidak bisa diubah selain lewat RELEASE_TP.\n"
     "- reverse (opsional, hanya bersama CLOSE_NOW) berisi objek seperti jawaban Entry Agent "
     '{"action": "LONG|SHORT", "entry": 0, "stop_loss": 0, "take_profit": 0, "reason": "..."} '
-    "untuk balik arah langsung; selain itu null."
+    "untuk balik arah langsung; selain itu null. "
+    "reverse dicek Daily Brake setelah posisi ditutup: bila CLOSE_NOW rugi, `losing_streak` atau rugi harian "
+    "bisa mencapai batas sehingga reverse ditolak walau `daily_brake.active` tadinya false."
 )
 
 

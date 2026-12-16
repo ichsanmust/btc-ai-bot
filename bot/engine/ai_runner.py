@@ -20,7 +20,10 @@ from bot.notifier import (
     Notifier, fmt_brakes, fmt_closed, fmt_error, fmt_expired, fmt_filled, fmt_manage, fmt_order,
     fmt_rejected, fmt_tp_released,
 )
-from bot.risk_guard import EntryProposal, check_entry, check_release_tp, check_tighten_sl, release_lock_sl
+from bot.risk_guard import (
+    MARKET_BAND_ATR, SL_MAX_ATR, SL_MIN_ATR, TIGHTEN_MIN_ATR, EntryProposal, check_entry, check_release_tp,
+    check_tighten_sl, release_lock_sl,
+)
 from bot.settings_store import BotSettings, get_state, load_settings, set_state
 from bot.timeutil import wib_day_start
 from bot.trailing import apply_trailing
@@ -177,7 +180,7 @@ class AIRunner:
         mode = "REENTRY" if category == "REENTRY" else "ENTRY"
         model = self._model(settings)
         d, did = await self._ask("Entry Agent", trigger, model, now, None, self.entry_agent.decide(
-            context=await self.market.context(now), status=self._status(now), mode=mode, trigger=trigger,
+            context=await self.market.context(now), status=self._status(now, category), mode=mode, trigger=trigger,
             model=model, sl_event=sl_event, ts=lambda: self._latest(now, price)[0]))
         await self._check_failures(self.entry_agent, "Entry Agent")
         now, price = self._latest(now, price)
@@ -257,7 +260,7 @@ class AIRunner:
             settings = load_settings(s)
         model = self._model(settings)
         d, did = await self._ask("Position Manager", trigger, model, now, t.id, self.position_manager.decide(
-            context=await self.market.context(now), status=self._status(now),
+            context=await self.market.context(now), status=self._status(now, "FLIP"),
             position=self._position(t, price, now), trigger=trigger, model=model,
             trade_id=t.id, ts=lambda: self._latest(now, price)[0]))
         await self._check_failures(self.position_manager, "Position Manager")
@@ -394,16 +397,23 @@ class AIRunner:
 
         return {"min_rr": settings.min_rr, "target_rr_min": round(settings.min_rr + 0.2, 2),
                 "atr14_1h": round(atr, 2) if ok else None,
-                "sl_dist_min": dist(0.5), "sl_dist_max": dist(3), "market_band": dist(0.1),
-                "tighten_min_dist": dist(0.3)}
+                "sl_dist_min": dist(SL_MIN_ATR), "sl_dist_max": dist(SL_MAX_ATR), "market_band": dist(MARKET_BAND_ATR),
+                "tighten_min_dist": dist(TIGHTEN_MIN_ATR)}
 
-    def _status(self, now: int) -> dict:
+    def _status(self, now: int, category: str) -> dict:
+        """Bot status for the prompt. `category` is the entry the answer could open (FLIP for a PM reverse)."""
         with self.session_factory() as s:
             settings = load_settings(s)
             day = load_day_state(s, ACCOUNT, now)
             balance = s.get(Account, ACCOUNT).balance
             last = (s.query(Trade).filter(Trade.account == ACCOUNT, Trade.status == "CLOSED")
                     .order_by(Trade.closed_ts.desc(), Trade.id.desc()).limit(5).all())
+        brake = brakes_block(day, settings, now, category)
+        daily_brake = {"active": brake is not None, "max_entries_per_day": settings.max_entries_per_day,
+                       "max_losing_streak": settings.max_losing_streak,
+                       "max_daily_loss_pct": settings.max_daily_loss_pct}
+        if brake is not None:
+            daily_brake["reason"] = brake[0]
         return {
             "equity": round(balance, 2), "entries_today": day.entries, "losing_streak": day.losing_streak,
             "realized_today_usdt": round(day.realized_pnl_usdt, 2),
@@ -411,6 +421,7 @@ class AIRunner:
                              "r": None if t.r_multiple is None else round(t.r_multiple, 2),
                              "exit_reason": t.exit_reason} for t in last],
             "risk_rules": self._risk_rules(settings),
+            "daily_brake": daily_brake,
         }
 
     def _routine_tighten_range(self, t: Trade, price: float) -> list[float] | None:

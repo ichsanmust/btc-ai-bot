@@ -137,7 +137,9 @@ async def test_hour_close_opens_first_entry(rig, session_factory):
     call = ea.calls[-1]
     assert (call["mode"], call["trigger"], call["model"]) == ("ENTRY", "HOUR_CLOSE", "set-model")
     assert set(call["status"]) == {"equity", "entries_today", "losing_streak", "realized_today_usdt",
-                                   "last_trades", "risk_rules"}
+                                   "last_trades", "risk_rules", "daily_brake"}
+    assert call["status"]["daily_brake"] == {"active": False, "max_entries_per_day": 5,
+                                             "max_losing_streak": 3, "max_daily_loss_pct": 5.0}
     t = broker.active_trade()
     assert (t.category, t.side, t.order_type, t.status) == ("FIRST", "LONG", "MARKET", "OPEN")
     assert t.entry_decision_id == 1 and ea.marks[1] == ("ACCEPTED", None)
@@ -184,6 +186,9 @@ async def test_brakes_block_after_three_losses(rig):
     brakes = [m for m in notifier.sent if "Daily Brake" in m]
     assert len(brakes) == 1 and "losing_streak" in brakes[0]
     assert state(runner, "brakes_notified")["reasons"] == ["losing_streak"]
+    # The PM sees the brake as active for a reverse (FLIP), with the code and the live limit.
+    db = runner._status(T0 + 4 * 3600, "FLIP")["daily_brake"]
+    assert db["active"] is True and db["reason"] == "losing_streak" and db["max_losing_streak"] == 3
 
 
 async def test_close_now_with_reverse_opens_flip(rig):
@@ -458,7 +463,7 @@ async def test_status_carries_live_risk_rules(rig, session_factory):
         "min_rr": 2.5, "target_rr_min": 2.7, "atr14_1h": ATR, "sl_dist_min": 0.5 * ATR, "sl_dist_max": 3 * ATR,
         "market_band": 0.1 * ATR, "tighten_min_dist": 0.3 * ATR}
     market.atr = float("nan")
-    assert runner._status(T0)["risk_rules"] == {
+    assert runner._status(T0, "FIRST")["risk_rules"] == {
         "min_rr": 2.5, "target_rr_min": 2.7, "atr14_1h": None, "sl_dist_min": None, "sl_dist_max": None,
         "market_band": None, "tighten_min_dist": None}
 

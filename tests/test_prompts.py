@@ -41,3 +41,19 @@ def test_market_band_explained_as_order_type_not_a_restriction():
     assert "bukan syarat atau larangan" in after and "dari harga sekarang" in after
     assert "support" in after  # not measured from a support / EMA / round-number level
     assert "LONG di bawah harga sekarang" in after and "SHORT di atas harga sekarang" in after
+
+
+def test_daily_brake_is_code_checked_not_judged_by_ai():
+    # Decisions on 17 Dec 04:00-06:00 WIB chose NO_TRADE "Daily Brake aktif ... losing_streak: 2"
+    # while the limit was 3: the AI saw the streak without the limit and guessed it was reached.
+    s, _ = build_entry_prompt(CTX, STATUS, "ENTRY")
+    assert "daily_brake" in s and "max_losing_streak" in s
+    assert "sudah dicek kode" in s and "jangan memilih NO_TRADE karena Daily Brake" in s
+
+
+def test_manage_prompt_explains_reverse_checked_by_daily_brake_after_close():
+    # `daily_brake.active` for the PM is computed before CLOSE_NOW; a losing close can raise
+    # losing_streak / daily loss so code then rejects the reverse.
+    s, _ = build_manage_prompt(CTX, STATUS, POS, "ROUTINE")
+    assert "reverse dicek Daily Brake setelah posisi ditutup" in s
+    assert "losing_streak" in s and "reverse ditolak" in s
