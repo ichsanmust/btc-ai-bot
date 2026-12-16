@@ -61,6 +61,10 @@ Uji paritas T1 butuh `data/binance/`; tanpa data itu tes memberi pesan jelas.
 
 `scripts/seed_demo.py` hanya untuk demo UI dengan database terpisah (mis. `sqlite:///data/demo.db`). **Jangan pernah dijalankan ke database asli.**
 
+## Efisiensi token LLM
+
+Prinsip hemat token tanpa mengubah informasi untuk AI (format ringkas, urutan prompt untuk cache), kondisi NanoGPT sekarang, dan catatan prompt caching kalau nanti pindah ke Claude API: [`docs/efisiensi-llm.md`](docs/efisiensi-llm.md).
+
 ## Arti R
 
 R = PnL bersih (sudah dikurangi fee dan funding) dibagi `risk_usdt` awal trade. Trade yang kena SL penuh kira-kira -1R; TP 2R berarti untung dua kali risiko awal. Semua statistik memakai R agar adil antar-akun walau ukuran equity berbeda.
