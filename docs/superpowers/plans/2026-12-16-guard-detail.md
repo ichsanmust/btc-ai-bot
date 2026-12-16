@@ -1,6 +1,6 @@
 # Pesan penolakan Risk Guard yang informatif — rencana pengerjaan
 
-Status: Sedang dikerjakan
+Status: Selesai, dikerjakan 2026-12-16, commit `12ca85f..8a28885`
 
 **Goal:** Setiap penolakan Risk Guard / Daily Brake menyebut angka sebenarnya, batasnya, dan (bila bisa dihitung) apa yang perlu diubah supaya lolos. Teks yang sama dipakai di Telegram dan web (`guard_text`). **Aturan lolos/tolak tidak berubah.**
 

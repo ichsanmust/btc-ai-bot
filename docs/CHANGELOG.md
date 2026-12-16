@@ -33,6 +33,9 @@ git log --oneline -- bot/risk_guard.py
 - `9705219` Risk Guard: entry MARKET yang ditolak `rr_too_low` hanya karena harga bergeser ke arah TP selama AI menjawab kini dicek ulang sebagai LIMIT di entry AI (semua aturan dijalankan lagi), sama seperti bila geser > 0.1× ATR; batas min R:R tidak berubah. Detail: [fixes/2026-12-16-entry-rr-market-drift.md](superpowers/fixes/2026-12-16-entry-rr-market-drift.md). Rollback: `git revert 9705219`. Deploy: lokal sejak 16 Des 22:19 WIB; VPS belum
 - `787278f` Entry Agent kini diberi angka eksplisit `target_rr_min` (`min_rr + 0.2`) di `risk_rules` dan prompt agar tidak lagi terpaku menghitung TP pas di `1.5×` lalu ditolak `rr_too_low` akibat pergeseran harga live saat order market; batas keras Risk Guard tetap utuh. Detail: [fixes/2026-12-16-entry-rr-anchoring.md](superpowers/fixes/2026-12-16-entry-rr-anchoring.md). Rollback: `git revert 787278f`. Deploy: lokal sejak 16 Des 14:31 WIB; VPS belum
 
+### Fitur
+- `1ec1b2c..8a28885` Pesan penolakan Risk Guard dan Daily Brake (Telegram, Aktivitas Dashboard, Audit) kini menyebut angka sebenarnya, batasnya, dan syarat supaya lolos, mis. `R:R 1.20 di bawah minimum 1.50 · risiko 300 (0.60× ATR 1h) … · supaya lolos: TP minimal 43,550`. Angka disimpan di kolom baru `ai_decisions.guard_detail` (migrasi `0002`, jalan otomatis saat bot start); penolakan lama tetap tampil dengan teks lama. Aturan lolos/tolak tidak berubah. Detail: [plan](superpowers/plans/2026-12-16-guard-detail.md). Rollback: `git revert 1ec1b2c^..8a28885` lalu `alembic downgrade 0001`. Deploy: belum
+
 ## 2026-12-15
 
 ### Perbaikan bug
