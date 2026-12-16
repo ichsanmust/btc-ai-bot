@@ -459,3 +459,14 @@ def test_status_endpoint_needs_login_and_has_no_secrets(rig):
     assert {"feed", "ai_busy", "next_ai", "watch", "t1", "last", "llm_today"} <= set(body)
     assert body["next_ai"]["agent"] == "Entry Agent"
     assert not any(v in r.text for v in SECRETS.values())
+
+
+def test_decisions_carry_guard_text(rig, sf):
+    login(rig.client)
+    with sf() as s:
+        _decision(s, action="LONG", status="REJECTED", guard_reason="sl_too_far", ts=NOW + 2)
+        _decision(s, status="NO_ACTION", ts=NOW + 1)
+    d = rig.client.get("/api/decisions", params={"no_trade": "true"}).json()
+    rej = next(x for x in d if x["status"] == "REJECTED")
+    assert rej["guard_text"] == "jarak SL terlalu lebar (> 3x ATR 1h) (sl_too_far)"
+    assert next(x for x in d if x["status"] == "NO_ACTION")["guard_text"] is None

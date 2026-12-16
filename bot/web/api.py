@@ -17,6 +17,7 @@ from bot import auth, diagnostics
 from bot.auth import LoginFailed, LoginLocked, check_origin, require_user
 from bot.broker import ACTIVE
 from bot.daily_brake import load_day_state
+from bot.guard_text import explain_guard_reason
 from bot.engine.ai_runner import CLOSE_KINDS
 from bot.market.feed import STEP, TF
 from bot.models import Account, AIDecision, Counterfactual, PaperPeriod, Trade, TradeEvent
@@ -62,7 +63,8 @@ def _loads(raw: str | None):
 def decision_dict(d: AIDecision) -> dict:
     """Never includes the prompt; raw response capped at RAW_MAX characters."""
     return {"id": d.id, "ts": d.ts, "role": d.role, "agent": d.agent, "trigger": d.trigger, "model": d.model,
-            "action": d.action, "status": d.status, "guard_reason": d.guard_reason, "parsed": _loads(d.parsed),
+            "action": d.action, "status": d.status, "guard_reason": d.guard_reason,
+            "guard_text": explain_guard_reason(d.guard_reason) if d.guard_reason else None, "parsed": _loads(d.parsed),
             "raw_response": (d.raw_response or "")[:RAW_MAX], "prompt_tokens": d.prompt_tokens,
             "completion_tokens": d.completion_tokens, "latency_ms": d.latency_ms, "trade_id": d.trade_id}
 
@@ -83,6 +85,7 @@ def _decision_activity(d: AIDecision) -> dict:
     out = {"actor": d.agent, "text": text_, "ts": d.ts, "level": level, "trade_id": d.trade_id}
     if d.guard_reason:
         out["guard_reason"] = d.guard_reason
+        out["guard_text"] = explain_guard_reason(d.guard_reason)
     return out
 
 

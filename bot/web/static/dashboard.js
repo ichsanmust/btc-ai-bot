@@ -100,7 +100,7 @@ function decisionDot(d) {
     who: d.agent, timeText: `${fmtWib(d.ts, true, true)} WIB`,
     title: `${text} · ${d.trigger} · ${st}`,
     tone: d.status === "REJECTED" || d.status === "FAILED" ? "down" : "",
-    body: reason || (d.guard_reason ? `Risk Guard: ${fmtGuardReason(d.guard_reason)}` : ""),
+    body: reason || (d.guard_reason ? `Risk Guard: ${fmtGuardReason(d.guard_reason, d.guard_text)}` : ""),
   };
 }
 
