@@ -494,3 +494,25 @@ def test_guard_text_uses_stored_detail(rig, sf, monkeypatch):
     rej = next(a for a in act if a.get("guard_reason") == "rr_too_low")
     assert rej["guard_text"] == "TXT" and rej["guard_detail"] == detail
     assert ("rr_too_low", detail) in seen
+
+
+def test_brake_reset_needs_login_and_origin(rig):
+    assert rig.client.post("/api/brakes/reset", headers=ORIGIN).status_code == 401
+    login(rig.client)
+    assert rig.client.post("/api/brakes/reset", headers={"Origin": "http://evil.example"}).status_code == 403
+
+
+def test_brake_reset_clears_counters_and_announces(rig, monkeypatch):
+    login(rig.client)
+    monkeypatch.setattr(api, "_now", lambda: NOW + 1000)
+    a = rig.ai_broker.open(order(), "FIRST", 24, NOW + 100, price=100_000.0)
+    rig.ai_broker.close(a.id, 99_700.0, NOW + 200)  # loss today
+    before = rig.client.get("/api/state").json()["brakes"]
+    assert before["entries"] == 1 and before["losing_streak"] == 1
+    r = rig.client.post("/api/brakes/reset", headers=ORIGIN)
+    assert r.status_code == 200
+    assert r.json()["entries"] == 0 and r.json()["losing_streak"] == 0 and r.json()["realized_today_pct"] == 0
+    after = rig.client.get("/api/state").json()["brakes"]
+    assert after == r.json()
+    assert len(rig.runner.notifier.sent) == 1 and rig.runner.notifier.sent[0].startswith("[PAPER] Daily Brake")
+    assert "[PAPER] [PAPER]" not in rig.runner.notifier.sent[0]

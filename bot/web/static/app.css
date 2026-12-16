@@ -1103,3 +1103,6 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.74); }
   }
   .spinner { animation-duration: 700ms !important; animation-iteration-count: infinite !important; }
 }
+
+.brake-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px 14px; }
+.brake-actions .btn { min-height: 32px; padding: 0 14px; }
