@@ -1,6 +1,8 @@
 """EventHub: in-process fan-out of live events to subscribers (browser WebSocket)."""
 import asyncio
 
+from bot.guard_text import explain_guard_reason
+
 
 class EventHub:
     def __init__(self, maxsize: int = 500):
@@ -29,4 +31,5 @@ def activity(actor: str, text: str, ts: int, level: str = "info", trade_id: int 
     out = {"actor": actor, "text": text, "ts": ts, "level": level, "trade_id": trade_id}
     if guard_reason:
         out["guard_reason"] = guard_reason
+        out["guard_text"] = explain_guard_reason(guard_reason)
     return out

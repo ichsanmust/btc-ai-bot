@@ -114,7 +114,7 @@ function decisionDot(d) {
     who: d.agent, timeText: `${fmtWib(d.ts, true, true)} WIB`,
     title: `${decisionText(d)} · ${d.trigger} · ${st}`,
     tone: d.status === "REJECTED" || d.status === "FAILED" ? "down" : "",
-    body: reasonOf(d) || (d.guard_reason ? `Risk Guard: ${fmtGuardReason(d.guard_reason)}` : ""),
+    body: reasonOf(d) || (d.guard_reason ? `Risk Guard: ${fmtGuardReason(d.guard_reason, d.guard_text)}` : ""),
   };
 }
 
@@ -287,7 +287,7 @@ function decisionRow(d) {
   const extra = [];
   if (reasonOf(d)) extra.push(el("div", { class: "reason", text: reasonOf(d) }));
   if (d.guard_reason) extra.push(el("div", { class: "feed-guard" },
-    el("span", { class: "guard-tag", text: "Risk Guard: " }), fmtGuardReason(d.guard_reason)));
+    el("span", { class: "guard-tag", text: "Risk Guard: " }), fmtGuardReason(d.guard_reason, d.guard_text)));
   return traceRow(d.ts, d.agent, el("span", {}, decisionText(d), meta, status), extra,
                   d.status === "REJECTED" || d.status === "FAILED");
 }
@@ -367,7 +367,7 @@ function ndRows(d) {
     el("td", { class: "c-act", text: d.action }),
     el("td", { class: "c-status" }, statusBadge(d.status, ND_STATUS[d.status] || d.status)),
     el("td", { class: "c-reason txt" }, reasonOf(d) || "", d.guard_reason
-      ? el("div", { class: "feed-guard" }, el("span", { class: "guard-tag", text: "Risk Guard: " }), fmtGuardReason(d.guard_reason))
+      ? el("div", { class: "feed-guard" }, el("span", { class: "guard-tag", text: "Risk Guard: " }), fmtGuardReason(d.guard_reason, d.guard_text))
       : null),
     el("td", { class: "r c-tok num muted", ...(d.prompt_tokens == null ? {} : { "data-label": "token" }), text: d.prompt_tokens == null ? "—" : String((d.prompt_tokens || 0) + (d.completion_tokens || 0)) }));
   return [row, raw];
@@ -429,6 +429,7 @@ function initDateRangePicker() {
     viewY: t.y,
     viewM: t.m,
     preset: "all",
+    focusIso: null,  // day button that keeps keyboard focus across renderPop()
   };
 
   const pop = el("div", { class: "drp-pop", role: "dialog", "aria-label": "Pilih rentang tanggal", hidden: true });
@@ -461,14 +462,14 @@ function initDateRangePicker() {
     const prevStart = new Date(Date.UTC(cur.y, cur.m - 1, 1));
     const prevEnd = new Date(Date.UTC(cur.y, cur.m, 0));
     return [
-      { id: "month", label: "Bulan Ini", from: isoDate(cur.y, cur.m, 1), to: today },
-      { id: "today", label: "Hari Ini", from: today, to: today },
-      { id: "7d", label: "7 Hari Terakhir", from: addDays(cur.y, cur.m, cur.d, -6), to: today },
-      { id: "prev_month", label: "Sebulan Lalu",
+      { id: "month", label: "Bulan ini", from: isoDate(cur.y, cur.m, 1), to: today },
+      { id: "today", label: "Hari ini", from: today, to: today },
+      { id: "7d", label: "7 hari terakhir", from: addDays(cur.y, cur.m, cur.d, -6), to: today },
+      { id: "prev_month", label: "Sebulan lalu",
         from: isoDate(prevStart.getUTCFullYear(), prevStart.getUTCMonth(), 1),
         to: isoDate(prevEnd.getUTCFullYear(), prevEnd.getUTCMonth(), prevEnd.getUTCDate()) },
-      { id: "3m", label: "3 Bulan Lalu", from: addDays(cur.y, cur.m, cur.d, -89), to: today },
-      { id: "all", label: "Semua Waktu", from: "", to: "" },
+      { id: "3m", label: "3 bulan lalu", from: addDays(cur.y, cur.m, cur.d, -89), to: today },
+      { id: "all", label: "Semua waktu", from: "", to: "" },
     ];
   }
 
@@ -487,6 +488,12 @@ function initDateRangePicker() {
       d.classList.toggle("edge", !out && (iso === lo || iso === hi));
       d.classList.toggle("in", !out && !!(lo && hi && iso > lo && iso < hi));
     }
+  }
+
+  const DRP_MONTHS_FULL = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+  function fullDateLabel(iso) {
+    const [y, m, d] = iso.split("-").map(Number);
+    return `${d} ${DRP_MONTHS_FULL[m - 1]} ${y}`;
   }
 
   function monthGrid(y, m) {
@@ -510,6 +517,7 @@ function initDateRangePicker() {
       cells.push(el("button", {
         type: "button",
         "data-iso": iso,
+        "aria-label": fullDateLabel(iso),
         class: `drp-day num${out ? " out" : ""}${isEdge ? " edge" : ""}${inRange ? " in" : ""}`,
         text: String(cd),
         onmouseenter: () => {
@@ -518,7 +526,9 @@ function initDateRangePicker() {
             syncSelectionUi();
           }
         },
+        onfocus: () => { if (!out) drp.focusIso = iso; },
         onclick: () => {
+          drp.focusIso = iso;
           if (!drp.picking) {
             drp.picking = iso;
             drp.hover = iso;
@@ -544,6 +554,8 @@ function initDateRangePicker() {
     drp.viewY = dt.getUTCFullYear();
     drp.viewM = dt.getUTCMonth();
     renderPop();
+    const arrow = pop.querySelectorAll(".drp-arrow")[delta < 0 ? 0 : 1];
+    if (arrow) arrow.focus();
   }
 
   function renderPop() {
@@ -585,14 +597,74 @@ function initDateRangePicker() {
     pop.style.top = `${Math.round(top)}px`;
   }
 
+  function focusables() {
+    return [...pop.querySelectorAll("button")].filter((b) => !b.disabled && b.offsetParent !== null);
+  }
+
+  // After renderPop() replaced the DOM: put focus back on the day (or fallback button) the user was on.
+  function restoreFocus() {
+    let target = null;
+    if (drp.focusIso) target = pop.querySelector(`.drp-day[data-iso="${drp.focusIso}"]:not(.out)`);
+    if (!target) target = pop.querySelector(".drp-presets .pill.on") || pop.querySelector(".drp-presets .pill");
+    if (target) target.focus();
+  }
+
+  function moveFocusDay(delta) {
+    const cur = drp.focusIso || (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.iso);
+    if (!cur) return;
+    const [y, m, d] = cur.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + delta));
+    const ny = dt.getUTCFullYear();
+    const nm = dt.getUTCMonth();
+    drp.focusIso = isoDate(ny, nm, dt.getUTCDate());
+    // Make sure the target month is one of the visible calendars; shift view if not.
+    const narrow = window.matchMedia("(max-width: 639px)").matches;
+    const idx = (ny * 12 + nm) - (drp.viewY * 12 + drp.viewM);  // 0 = right/only cal, -1 = left cal
+    if (idx > 0 || idx < (narrow ? 0 : -1)) {
+      drp.viewY = ny;
+      drp.viewM = nm;
+    }
+    renderPop();
+    restoreFocus();
+  }
+
+  function onPopKeydown(ev) {
+    if (!drp.open) return;
+    if (ev.key === "Tab") {
+      const f = focusables();
+      if (!f.length) return;
+      const first = f[0];
+      const last = f[f.length - 1];
+      if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+      else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+      else if (!pop.contains(document.activeElement)) { ev.preventDefault(); first.focus(); }
+      return;
+    }
+    const ae = document.activeElement;
+    if (!ae || !ae.classList || !ae.classList.contains("drp-day")) return;
+    const deltas = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+    if (ev.key in deltas) {
+      ev.preventDefault();
+      if (ae.classList.contains("out")) drp.focusIso = ae.dataset.iso;
+      moveFocusDay(deltas[ev.key]);
+      if (drp.picking) {
+        const cur = document.activeElement;
+        if (cur && cur.dataset && cur.dataset.iso && drp.hover !== cur.dataset.iso) { drp.hover = cur.dataset.iso; syncSelectionUi(); }
+      }
+    }
+    // Enter / Space on a focused button triggers its native click (same handler as mouse).
+  }
+
   function openPop() {
     drp.open = true;
     drp.picking = null;
     drp.hover = null;
+    drp.focusIso = null;
     renderPop();
     pop.hidden = false;
     btn.setAttribute("aria-expanded", "true");
     positionPop();
+    restoreFocus();
   }
 
   function closePop() {
@@ -600,11 +672,14 @@ function initDateRangePicker() {
     drp.open = false;
     drp.picking = null;
     drp.hover = null;
+    const hadFocus = pop.contains(document.activeElement);
     pop.hidden = true;
+    if (hadFocus) btn.focus();
     btn.setAttribute("aria-expanded", "false");
   }
 
   pop.addEventListener("click", (ev) => ev.stopPropagation());
+  pop.addEventListener("keydown", onPopKeydown);
   btn.addEventListener("click", (ev) => {
     ev.stopPropagation();
     if (drp.open) closePop(); else openPop();
@@ -615,7 +690,7 @@ function initDateRangePicker() {
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && drp.open) { closePop(); btn.focus(); }
   });
-  window.addEventListener("resize", () => { if (drp.open) { renderPop(); positionPop(); } });
+  window.addEventListener("resize", () => { if (drp.open) { const had = pop.contains(document.activeElement); renderPop(); positionPop(); if (had) restoreFocus(); } });
 }
 
 // ---- wiring ----------------------------------------------------------------------------------

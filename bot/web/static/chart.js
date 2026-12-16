@@ -235,16 +235,41 @@ export function createCandleChart(el, opts = {}) {
       node.className = `chart-dot dot-${dot.kind || "manage"}`;
       node.setAttribute("aria-label", `${dot.who || ""} ${dot.title || ""}`.trim());
       node.hidden = true;
-      const item = { dot, node, x: 0, y: 0 };
-      node.addEventListener("mouseenter", () => showTip(dot, item.x, item.y));
-      node.addEventListener("focus", () => showTip(dot, item.x, item.y));
-      node.addEventListener("mouseleave", hideTip);
-      node.addEventListener("blur", hideTip);
+      const item = { dot, node, x: 0, y: 0, pinned: false };
+      const otherPinned = () => dotNodes.some((o) => o.pinned && o !== item);
+      const restorePinned = () => {
+        const p = dotNodes.find((o) => o.pinned);
+        if (p) showTip(p.dot, p.x, p.y); else hideTip();
+      };
+      node.addEventListener("mouseenter", () => { if (!otherPinned()) showTip(dot, item.x, item.y); });
+      node.addEventListener("focus", () => { if (!otherPinned()) showTip(dot, item.x, item.y); });
+      node.addEventListener("mouseleave", restorePinned);
+      node.addEventListener("blur", () => { item.pinned = false; restorePinned(); });
+      // Touch: tap toggles the tooltip (hover/focus fire first on tap, so click pins or unpins it).
+      node.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (item.pinned) {
+          item.pinned = false;
+          hideTip();
+        } else {
+          for (const o of dotNodes) o.pinned = false;
+          item.pinned = true;
+          showTip(dot, item.x, item.y);
+        }
+      });
       dotNodes.push(item);
       dotsHost.append(node);
     }
     scheduleDots();
   }
+
+  // Tap/click outside any dot hides the tooltip.
+  const onDocPointerDown = (ev) => {
+    if (ev.target && ev.target.closest && ev.target.closest(".chart-dot")) return;
+    for (const o of dotNodes) o.pinned = false;
+    hideTip();
+  };
+  document.addEventListener("pointerdown", onDocPointerDown);
 
   chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleDots);
   const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleDots) : null;
@@ -338,6 +363,7 @@ export function createCandleChart(el, opts = {}) {
     },
     destroy() {
       if (ro) ro.disconnect();
+      document.removeEventListener("pointerdown", onDocPointerDown);
       if (setupHost) setupHost.remove();
       if (dotsHost) dotsHost.remove();
       if (tipNode) tipNode.remove();
