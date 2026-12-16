@@ -1,6 +1,6 @@
 # Bug: Entry Agent memilih NO_TRADE karena salah membaca `market_band` sebagai larangan
 
-Status: Diperbaiki di branch `fix/entry-market-band-prompt` (belum di `main`, belum aktif di bot)
+Status: Diperbaiki (di `main` sejak 2026-12-16, belum aktif di lokal/VPS)
 Diperbaiki: 2026-12-16, commit `cff1f7f`
 Ditemukan: 2026-12-16, saat meninjau semua keputusan AI di database lokal
 Tingkat: sulit (prompt AI)
