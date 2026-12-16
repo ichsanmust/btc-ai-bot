@@ -27,6 +27,9 @@ git log --oneline -- bot/risk_guard.py
 
 ## 2026-12-16
 
+### Dokumen
+- Desain Spot Tracker: menu Spot untuk mencatat investasi BTC spot Indodax (avg buy, floating/realized PnL, chart dengan penanda beli/jual, simulasi averaging down, tampilan IDR/USD, import/export CSV). Detail: [spec](superpowers/specs/2026-12-16-spot-tracker-design.md)
+
 ### Perbaikan bug
 - `d7aa5ad..89aa39a` Polish UI hasil review commit Gemini: Dashboard desktop tanpa ruang kosong, label `Ditolak Risk Guard: <penjelasan>` selalu terlihat di Aktivitas (AI gagal berlabel `Gagal`, peringatan lain `Peringatan`), penjelasan kode penolakan dari satu sumber Python (`guard_text`, teks Telegram tetap), filter Audit satu kolom di HP, tombol `Auto` selalu terlihat di HP, date picker Audit bisa dipakai dengan keyboard, tooltip titik chart bisa diketuk, legend `Entry Agent`, animasi berhenti saat perangkat meminta reduced motion, dan warna baru jadi token. Detail: [plan](superpowers/plans/2026-12-16-ui-polish-gemini.md). Rollback: `git revert d7aa5ad^..89aa39a`. Deploy: lokal sejak 16 Des 22:51 WIB; VPS belum
 - `cff1f7f` Prompt Entry Agent: `market_band` dikeluarkan dari daftar aturan keras dan dijelaskan hanya menentukan MARKET atau LIMIT, diukur dari harga sekarang, sehingga AI tidak lagi memilih NO_TRADE karena harga "di dalam market band" dari support/EMA/angka bulat (#7, #8, #26, #35). Risk Guard tidak berubah. Detail: [fixes/2026-12-16-entry-market-band-prompt.md](superpowers/fixes/2026-12-16-entry-market-band-prompt.md). Rollback: `git revert cff1f7f`. Deploy: lokal sejak 16 Des 22:19 WIB; VPS belum
