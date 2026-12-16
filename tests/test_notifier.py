@@ -93,3 +93,17 @@ async def test_send_non_2xx_logged_without_token(caplog):
     with caplog.at_level(logging.DEBUG):
         await n.send("x")
     assert "401" in caplog.text and TOKEN not in caplog.text
+
+
+def test_fmt_rejected_and_brakes_with_detail():
+    d = EntryDecision(action="LONG", entry=100, stop_loss=90, take_profit=112, reason="x")
+    detail = dict(rr=1.2, min_rr=1.5, order_type="MARKET", entry=100, risk=10, reward=12, atr1h=20,
+                  tp_needed=115, side="LONG")
+    text = fmt_rejected("Entry Agent", d, "rr_too_low", detail=detail)
+    assert text.split("\n")[2:] == [
+        "Alasan tolak: R:R 1.20 di bawah minimum 1.50 (rr_too_low)",
+        "Hitungan: risiko 10 (0.50× ATR 1h), target 12, di harga live 100 (MARKET)",
+        "Supaya lolos: TP minimal 115"]
+    assert fmt_brakes("daily_loss", dict(pnl_pct=-5.2, max_pct=-5)) == \
+        "[PAPER] Daily Brake: aktif — PnL hari ini −5.20% (batas −5%) (daily_loss)"
+    assert fmt_brakes("daily_loss") == fmt_brakes("daily_loss", None)
