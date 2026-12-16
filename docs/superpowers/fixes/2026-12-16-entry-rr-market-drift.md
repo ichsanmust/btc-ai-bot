@@ -1,6 +1,7 @@
 # Bug: Entry MARKET tetap ditolak `rr_too_low` saat harga bergeser ke arah TP di dalam band market
 
 Status: Diperbaiki di branch `fix/entry-rr-market-drift` (belum di `main`, belum aktif di bot)
+Diperbaiki: 2026-12-16, commit `9705219`
 Ditemukan: 2026-12-16, saat meninjau perbaikan 15–16 Des (`824847e`, `787278f`)
 Tingkat: sulit (Risk Guard, logika uang)
 
@@ -44,7 +45,7 @@ Buffer di prompt tidak bisa menutup ini. Dengan TP di `k×R`, pergeseran maksimu
 - Di bot: pantau `rr_too_low` pada entry MARKET di Audit setelah restart; harusnya hanya muncul bila R:R di angka AI sendiri < 1.49.
 
 ## Rollback
-`git revert <hash>`, lalu restart bot.
+`git revert 9705219`, lalu restart bot.
 
 ## Pelajaran
 - Memperbaiki prompt tidak cukup bila aturan kode sendiri tidak konsisten. Cek batas aturan (band 0.1 ATR) terhadap toleransi yang dijanjikan (0.084R) dengan angka.
