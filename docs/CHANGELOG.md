@@ -27,6 +27,9 @@ git log --oneline -- bot/risk_guard.py
 
 ## 2026-12-17
 
+### Perbaikan bug
+- `ee6d9a7` Status bot untuk AI kini memuat `daily_brake` (`active`, `max_entries_per_day`, `max_losing_streak`, `max_daily_loss_pct`, `reason`) dan prompt menegaskan Daily Brake sudah dicek kode, sehingga Entry Agent tidak lagi memilih NO_TRADE "Daily Brake aktif" saat `losing_streak` 2 dari batas 3 (#54–#56). Logika Daily Brake tidak berubah. Detail: [fixes/2026-12-17-ai-brake-limits-in-status.md](superpowers/fixes/2026-12-17-ai-brake-limits-in-status.md). Rollback: `git revert ee6d9a7`. Deploy: belum
+
 ### Fitur
 
 - `350d6c0` Dashboard menampilkan saldo paper saat ini, modal awal periode, inflow (total PnL bersih trade untung) / outflow (total rugi bersih trade rugi), serta fee dan funding, untuk akun AI dan T1; data dari `/api/state` (`accounts`). Detail: commit. Deploy: belum
