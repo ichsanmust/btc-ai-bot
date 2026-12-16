@@ -1,6 +1,6 @@
 # Bug: Position Manager berulang kali ditolak `bep_zone` saat `TIGHTEN_SL`
 
-Status: Diperbaiki (belum aktif di lokal/VPS)
+Status: Aktif di lokal sejak 2026-12-16 14:31 WIB (VPS belum)
 Ditemukan: 2026-12-15, dari halaman Audit pada posisi LONG `#3`
 Diperbaiki: 2026-12-15, commit `824847e`
 Tingkat: sedang (prompt & konteks Position Manager; Risk Guard tidak diubah)
@@ -30,6 +30,11 @@ Di field `reason`, LLM menulis *"mengunci profit sebagian di atas entry"*, padah
 
 ## Verifikasi
 - `.venv/bin/pytest -q`: seluruh test lulus termasuk `test_position_carries_routine_tighten_sl_range`.
+
+## Verifikasi di bot lokal
+- 16 Des 16:00, trade `#5` SHORT: `TIGHTEN_SL` ke 44,394.8 diterima (di dalam `routine_tighten_sl_range`), trade lalu kena TP +1.66R.
+- 16 Des 19:00, trade `#7`: rentang `null`, Position Manager memilih `HOLD` sesuai prompt.
+- Sejak aktif tidak ada lagi penolakan `bep_zone`.
 
 ## Rollback
 `git revert 824847e`, lalu restart bot.
