@@ -27,6 +27,9 @@ git log --oneline -- bot/risk_guard.py
 
 ## 2026-12-17
 
+### Dokumen
+- Spec **replay historis**: CLI yang menjalankan Entry Agent + Position Manager dengan mesin bot asli di data candle Binance 2020–2025 (jam buatan, SQLite terpisah, tanggal/harga disamarkan), lalu membuat laporan HTML AI vs T1 dan perbandingan dua percobaan. Dasarnya analisa paper test 14–17 Des (win rate 25%, −0.26R/trade). Status Draft. Detail: [spec](superpowers/specs/2026-12-17-replay-historis-design.md).
+
 ### Fitur
 - `1bc30b9..2f093b4` Tombol **Reset Daily Brake** di kartu Daily Brake Dashboard (`POST /api/brakes/reset`): entry, rugi berturut, rugi harian, dan cooldown SL dihitung ulang dari waktu reset, dicatat di Aktivitas dan Telegram. "Mulai periode baru" juga me-reset Daily Brake. Setting dan riwayat trade tidak berubah. Detail: [plan](superpowers/plans/2026-12-17-daily-brake-reset.md). Rollback: `git revert 1bc30b9^..2f093b4`. Deploy: belum
 
