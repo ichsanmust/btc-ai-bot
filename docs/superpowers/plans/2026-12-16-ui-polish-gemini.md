@@ -1,6 +1,6 @@
 # Polish UI hasil Gemini — rencana pengerjaan
 
-Status: Sedang dikerjakan
+Status: Selesai, dikerjakan 2026-12-16, commit `0590d34..89aa39a`
 
 **Goal:** Memperbaiki 9 temuan review UI atas commit Gemini `7850084..6047030` tanpa mengubah karakter tampilan (gaya X hitam pekat) dan tanpa mengubah logika trading.
 
