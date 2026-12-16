@@ -28,7 +28,7 @@ git log --oneline -- bot/risk_guard.py
 ## 2026-12-16
 
 ### Perbaikan bug
-- Entry Agent kini diberi angka eksplisit `target_rr_min` (`min_rr + 0.2`) di `risk_rules` dan prompt agar tidak lagi terpaku menghitung TP pas di `1.5×` lalu ditolak `rr_too_low` akibat pergeseran harga live saat order market; batas keras Risk Guard tetap utuh. Detail: [fixes/2026-12-16-entry-rr-anchoring.md](superpowers/fixes/2026-12-16-entry-rr-anchoring.md). Deploy: belum
+- `787278f` Entry Agent kini diberi angka eksplisit `target_rr_min` (`min_rr + 0.2`) di `risk_rules` dan prompt agar tidak lagi terpaku menghitung TP pas di `1.5×` lalu ditolak `rr_too_low` akibat pergeseran harga live saat order market; batas keras Risk Guard tetap utuh. Detail: [fixes/2026-12-16-entry-rr-anchoring.md](superpowers/fixes/2026-12-16-entry-rr-anchoring.md). Rollback: `git revert 787278f`. Deploy: belum
 
 ## 2026-12-15
 

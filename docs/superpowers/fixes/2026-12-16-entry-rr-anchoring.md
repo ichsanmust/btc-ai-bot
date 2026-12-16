@@ -2,7 +2,7 @@
 
 Status: Diperbaiki (belum aktif di lokal/VPS)
 Ditemukan: 2026-12-16, dari halaman Audit (Keputusan tanpa trade)
-Diperbaiki: 2026-12-16
+Diperbaiki: 2026-12-16, commit `787278f`
 Tingkat: sedang (prompt & konteks `risk_rules`; Risk Guard tidak diubah)
 
 ## Gejala
@@ -32,7 +32,7 @@ Karena order masuk `MARKET` (`≤ 0.1× ATR`), pergeseran harga live sekecil 3�
 - `.venv/bin/pytest -q`: seluruh 291 test lulus.
 
 ## Rollback
-`git revert <hash>`, lalu restart bot.
+`git revert 787278f`, lalu restart bot.
 
 ## Pelajaran
 - Jangan minta LLM melakukan penjumlahan seperti `min_rr + 0.1` di kepala — selalu berikan angka target eksplisit (`target_rr_min`) langsung di JSON konteks.
