@@ -342,35 +342,21 @@ const refreshState = throttle(loadState, 2000);
 
 // ---- activity and summary -----------------------------------------------------------
 function activityRow(a) {
-  let infoBtn = null;
-  let guardBox = null;
-  if (a.guard_reason) {
-    guardBox = el("div", { class: "feed-guard", hidden: true },
-      el("span", { class: "guard-tag", text: "Risk Guard: " }),
-      fmtGuardReason(a.guard_reason));
-    infoBtn = el("button", {
-      type: "button",
-      class: "info-btn",
-      title: "Lihat alasan Risk Guard",
-      "aria-label": "Lihat alasan Risk Guard",
-      "aria-expanded": "false",
-      text: "i",
-      onclick: () => {
-        const show = guardBox.hidden;
-        guardBox.hidden = !show;
-        infoBtn.setAttribute("aria-expanded", String(show));
-        infoBtn.classList.toggle("on", show);
-      },
-    });
-  }
-  return el("div", { class: `feed-row${a.level === "warn" ? " warn" : ""}` },
+  const guarded = Boolean(a.guard_reason);
+  const failed = !guarded && a.level === "warn";
+  const cls = guarded ? " warn" : failed ? " fail" : "";
+  return el("div", { class: `feed-row${cls}` },
     el("div", { class: "feed-top" },
       el("span", { class: "who", text: a.actor }),
       el("span", { class: "num muted", title: `${fmtWib(a.ts, true, true)} WIB`,
         text: ` · ${fmtWib(a.ts, false, true)}` }),
-      infoBtn),
+      failed ? el("span", { class: "fail-tag", text: "Gagal" }) : null),
     el("div", { class: "txt", text: a.text }),
-    guardBox);
+    guarded
+      ? el("div", { class: "feed-guard" },
+          el("span", { class: "guard-tag", text: "Ditolak Risk Guard: " }),
+          fmtGuardReason(a.guard_reason, a.guard_text))
+      : null);
 }
 
 function renderActivity(items) {

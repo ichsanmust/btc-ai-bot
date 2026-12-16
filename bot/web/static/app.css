@@ -776,20 +776,12 @@ body:has(.price-chg.down) .nav-pricewrap::before,
 }
 .dash .feed-row.warn:hover { background: rgba(244, 33, 46, 0.09); }
 .dash .feed-row.warn .txt { color: var(--text); }
-.info-btn {
-  margin-left: auto; flex: none;
-  position: relative;
-  width: 22px; height: 22px; padding: 0; border-radius: 50%;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--down-soft); border: 1px solid rgba(244, 33, 46, 0.35);
-  color: var(--down-text); font-size: var(--fs-xs); font-weight: 700; font-style: italic;
-  cursor: pointer;
-  transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease);
+.dash .feed-row.fail {
+  border-left: 3px solid var(--line-strong);
+  padding-left: 15px;
 }
-.info-btn:hover, .info-btn.on { background: var(--down); border-color: var(--down); color: var(--on-accent); }
-@media (max-width: 767px) {
-  .info-btn::after { content: ""; position: absolute; inset: -11px; }
-}
+.dash .feed-row.fail .txt { color: var(--text-soft); }
+.feed-top .fail-tag { margin-left: auto; color: var(--muted); font-size: var(--fs-xs); font-weight: 700; }
 .feed-guard {
   margin-top: 8px; padding: 8px 10px;
   background: var(--down-soft); border: 1px solid rgba(244, 33, 46, 0.28); border-left: 3px solid var(--down);
