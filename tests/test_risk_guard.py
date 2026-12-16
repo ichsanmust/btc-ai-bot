@@ -112,3 +112,26 @@ def test_tighten_rejects_non_finite(new_sl):
 @pytest.mark.parametrize("price", [NAN, INF])
 def test_release_tp_rejects_non_finite(price):
     assert check_release_tp("LONG", 100_000, 99_000, price, False) == "invalid_number"
+
+
+def test_market_drift_toward_tp_falls_back_to_limit_at_ai_entry():
+    # Decision #46 (16 Des 22:00): AI SHORT 43439.6 / SL 43950.25 / TP 42571.5 = 1.70R, ATR 510.65.
+    # Price fell ~50 USDT (inside the 0.1x ATR market band) while the AI answered: at the live price
+    # R:R is ~1.48, so the MARKET order was rejected rr_too_low, while a drift > 51 USDT became a LIMIT.
+    p = EntryProposal("SHORT", 43439.6, 43950.25, 42571.5)
+    r = check_entry(p, 43390.0, 510.65, 1000, S, 0.004, 0.2)
+    assert r.ok and r.order.order_type == "LIMIT" and r.order.entry == 43439.6
+    long = check_entry(EntryProposal("LONG", 100_000, 99_500, 100_850), 100_045, 500, 1000, S, 0.004, 0.2)
+    assert long.ok and long.order.order_type == "LIMIT" and long.order.entry == 100_000
+
+
+def test_market_rr_ok_at_live_price_stays_market():
+    p = EntryProposal("SHORT", 43439.6, 43950.25, 42571.5)
+    r = check_entry(p, 43420.0, 510.65, 1000, S, 0.004, 0.2)
+    assert r.ok and r.order.order_type == "MARKET" and r.order.entry == 43420.0
+
+
+def test_market_drift_no_fallback_when_ai_rr_itself_too_low():
+    # AI's own levels are under min R:R: no LIMIT fallback, still rr_too_low.
+    r = check_entry(EntryProposal("SHORT", 43439.6, 43950.25, 42800.0), 43400.0, 510.65, 1000, S, 0.004, 0.2)
+    assert r.reason == "rr_too_low"

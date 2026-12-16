@@ -45,8 +45,21 @@ def check_entry(
 ) -> GuardResult:
     if not _finite(p.entry, p.stop_loss, p.take_profit, price, atr1h):
         return _reject("invalid_number")
-    long = p.side == "LONG"
     market = abs(p.entry - price) <= 0.1 * atr1h
+    r = _check_levels(p, price, atr1h, equity, s, mmr, liq_buffer_pct, market)
+    if market and r.reason == "rr_too_low":
+        # Price drifted toward TP inside the market band while the AI answered: at the live price the
+        # R:R is too low, but the AI's own entry is now a pullback. Same as a drift beyond the band:
+        # a LIMIT at the AI's entry, re-checked by every rule (side, SL distance, min R:R, leverage).
+        lim = _check_levels(p, price, atr1h, equity, s, mmr, liq_buffer_pct, market=False)
+        if lim.ok:
+            return lim
+    return r
+
+
+def _check_levels(p: EntryProposal, price: float, atr1h: float, equity: float, s: BotSettings,
+                  mmr: float, liq_buffer_pct: float, market: bool) -> GuardResult:
+    long = p.side == "LONG"
     order_type = "MARKET" if market else "LIMIT"
     entry = price if market else p.entry
 

@@ -1,6 +1,6 @@
 # Bug: Entry Agent berulang kali ditolak `rr_too_low` karena menghitung TP pas di `1.5×`
 
-Status: Diperbaiki (belum aktif di lokal/VPS)
+Status: Aktif di lokal sejak 2026-12-16 14:31 WIB (VPS belum); belum cukup, lihat [entry-rr-market-drift](2026-12-16-entry-rr-market-drift.md)
 Ditemukan: 2026-12-16, dari halaman Audit (Keputusan tanpa trade)
 Diperbaiki: 2026-12-16, commit `787278f`
 Tingkat: sedang (prompt & konteks `risk_rules`; Risk Guard tidak diubah)
@@ -30,6 +30,10 @@ Karena order masuk `MARKET` (`≤ 0.1× ATR`), pergeseran harga live sekecil 3�
 
 ## Verifikasi
 - `.venv/bin/pytest -q`: seluruh 291 test lulus.
+
+## Verifikasi di bot lokal
+- AI kini menulis TP di 1.7R (keputusan `#41`, `#46`).
+- `#46` (16 Des 22:00) tetap ditolak `rr_too_low`: buffer 0.2R hanya menahan geser harga ≤ 0.084× jarak SL, lebih kecil dari band market 0.1× ATR. Akar masalahnya ada di Risk Guard, dicatat di [entry-rr-market-drift](2026-12-16-entry-rr-market-drift.md).
 
 ## Rollback
 `git revert 787278f`, lalu restart bot.
