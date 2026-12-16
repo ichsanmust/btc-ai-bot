@@ -1,6 +1,7 @@
 # Bug: Entry Agent memilih NO_TRADE karena salah membaca `market_band` sebagai larangan
 
 Status: Diperbaiki di branch `fix/entry-market-band-prompt` (belum di `main`, belum aktif di bot)
+Diperbaiki: 2026-12-16, commit `cff1f7f`
 Ditemukan: 2026-12-16, saat meninjau semua keputusan AI di database lokal
 Tingkat: sulit (prompt AI)
 
@@ -33,7 +34,7 @@ Di `bot/ai/prompts.py` (`_RULES`), kalimat jenis order dan angka `market_band` d
 - Di bot: setelah restart, cari kata "market band" di alasan NO_TRADE di Audit; harusnya tidak muncul lagi sebagai alasan menolak.
 
 ## Rollback
-`git revert <hash>`, lalu restart bot.
+`git revert cff1f7f`, lalu restart bot.
 
 ## Pelajaran
 - Jangan taruh aturan penjelas (jenis order) di blok yang sama dengan aturan yang "membuang jawaban". LLM menyamakan semua yang ada di blok itu sebagai larangan.
