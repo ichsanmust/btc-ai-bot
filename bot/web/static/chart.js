@@ -236,10 +236,15 @@ export function createCandleChart(el, opts = {}) {
       node.setAttribute("aria-label", `${dot.who || ""} ${dot.title || ""}`.trim());
       node.hidden = true;
       const item = { dot, node, x: 0, y: 0, pinned: false };
-      node.addEventListener("mouseenter", () => showTip(dot, item.x, item.y));
-      node.addEventListener("focus", () => showTip(dot, item.x, item.y));
-      node.addEventListener("mouseleave", () => { if (!item.pinned) hideTip(); });
-      node.addEventListener("blur", () => { item.pinned = false; hideTip(); });
+      const otherPinned = () => dotNodes.some((o) => o.pinned && o !== item);
+      const restorePinned = () => {
+        const p = dotNodes.find((o) => o.pinned);
+        if (p) showTip(p.dot, p.x, p.y); else hideTip();
+      };
+      node.addEventListener("mouseenter", () => { if (!otherPinned()) showTip(dot, item.x, item.y); });
+      node.addEventListener("focus", () => { if (!otherPinned()) showTip(dot, item.x, item.y); });
+      node.addEventListener("mouseleave", restorePinned);
+      node.addEventListener("blur", () => { item.pinned = false; restorePinned(); });
       // Touch: tap toggles the tooltip (hover/focus fire first on tap, so click pins or unpins it).
       node.addEventListener("click", (ev) => {
         ev.stopPropagation();
