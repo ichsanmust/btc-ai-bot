@@ -1,6 +1,6 @@
 # Bug: Entry MARKET tetap ditolak `rr_too_low` saat harga bergeser ke arah TP di dalam band market
 
-Status: Diperbaiki di branch `fix/entry-rr-market-drift` (belum di `main`, belum aktif di bot)
+Status: Diperbaiki (di `main` sejak 2026-12-16, belum aktif di lokal/VPS)
 Diperbaiki: 2026-12-16, commit `9705219`
 Ditemukan: 2026-12-16, saat meninjau perbaikan 15–16 Des (`824847e`, `787278f`)
 Tingkat: sulit (Risk Guard, logika uang)
