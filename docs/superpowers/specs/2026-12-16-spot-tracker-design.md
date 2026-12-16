@@ -1,6 +1,6 @@
 # Spot Tracker (investasi BTC di Indodax) — desain
 
-Status: Draft
+Status: Disetujui
 
 ## 1. Maksud
 
