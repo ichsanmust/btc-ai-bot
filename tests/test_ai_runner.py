@@ -216,12 +216,12 @@ async def test_tighten_bep_zone_rejected_on_routine_allowed_on_emergency(rig):
     runner, broker, ea, pm, notifier, *_ = rig
     t = await open_long(runner, ea)
     pm.answers += [manage("TIGHTEN_SL", new_stop_loss=100_100), manage("TIGHTEN_SL", new_stop_loss=100_100)]
-    await runner.on_hour_close(T0 + 3600, 100_600)
+    await runner.on_hour_close(T0 + 3600, 100_800)
     assert pm.marks[1001] == ("REJECTED", "bep_zone")
     assert broker.active_trade().sl_current == t.sl_current
     assert any("Risk Guard menolak Position Manager" in m and "bep_zone" in m for m in notifier.sent)
 
-    await runner.on_5m_close(spike_candles(T0 + 3900), T0 + 3900, 100_600)
+    await runner.on_5m_close(spike_candles(T0 + 3900), T0 + 3900, 100_800)
     assert pm.calls[-1]["trigger"] == "EMERGENCY_VOLUME"
     assert pm.marks[1002] == ("ACCEPTED", None)
     assert broker.active_trade().sl_current == 100_100
@@ -475,14 +475,24 @@ async def test_position_carries_routine_tighten_sl_range(rig):
     t = await open_long(runner, ea)  # fill ~100_000, sl_initial 99_500 (risk 500), ATR 500
     # Too early (price 100_100 -> +0.2R): no valid routine tighten SL exists
     assert runner._position(t, 100_100, T0 + 60)["routine_tighten_sl_range"] is None
-    # Price 100_600 (+1.2R): both endpoints must pass routine check_tighten_sl
-    lo, hi = runner._position(t, 100_600, T0 + 60)["routine_tighten_sl_range"]
-    assert lo <= hi
-    assert check_tighten_sl(t.side, t.fill_price, t.sl_initial, t.sl_current, lo, 100_600, ATR, emergency=False) is None
-    assert check_tighten_sl(t.side, t.fill_price, t.sl_initial, t.sl_current, hi, 100_600, ATR, emergency=False) is None
+    risk = t.fill_price - t.sl_initial
+    # Below +1R open profit: routine tighten not allowed yet
+    assert runner._position(t, t.fill_price + 0.9 * risk, T0 + 60)["routine_tighten_sl_range"] is None
+    # +1.2R and up: both endpoints must pass routine check_tighten_sl; near end locks just over +0.5R
+    for r in (1.0, 1.2, 2.0):
+        price = t.fill_price + r * risk
+        lo, hi = runner._position(t, price, T0 + 60)["routine_tighten_sl_range"]
+        assert lo <= hi
+        if r == 1.2:
+            assert lo == round(t.fill_price + 0.51 * risk, 1)
+        for sl in (lo, hi):
+            assert check_tighten_sl(t.side, t.fill_price, t.sl_initial, t.sl_current, sl, price, ATR,
+                                    emergency=False) is None
     # Verify SHORT symmetry as well
     t.side, t.fill_price, t.sl_initial, t.sl_current = "SHORT", 100_000.0, 100_500.0, 100_500.0
     assert runner._position(t, 99_900, T0 + 60)["routine_tighten_sl_range"] is None
+    assert runner._position(t, 99_550, T0 + 60)["routine_tighten_sl_range"] is None  # +0.9R
+    assert runner._position(t, 99_400, T0 + 60)["routine_tighten_sl_range"][1] == round(100_000 - 0.51 * 500, 1)
     slo, shi = runner._position(t, 99_400, T0 + 60)["routine_tighten_sl_range"]
     assert slo <= shi
     assert check_tighten_sl("SHORT", 100_000.0, 100_500.0, 100_500.0, slo, 99_400, ATR, emergency=False) is None
@@ -537,10 +547,10 @@ async def test_tighten_rejection_passes_detail(rig, rec_fmt):
     runner, broker, ea, pm, notifier, hub, market = rig
     t = await open_long(runner, ea)
     pm.answers.append(manage("TIGHTEN_SL", new_stop_loss=100_100))
-    await runner.on_hour_close(T0 + 3600, 100_600)
+    await runner.on_hour_close(T0 + 3600, 100_800)
     assert pm.marks[1001] == ("REJECTED", "bep_zone")
     lock_r = (100_100 - t.fill_price) / (t.fill_price - t.sl_initial)
-    assert pm.details[1001] == {"lock_r": pytest.approx(lock_r), "min_r": 0.25}
+    assert pm.details[1001] == {"lock_r": pytest.approx(lock_r), "min_r": 0.5}
     assert rec_fmt["rejected"] == [("Position Manager", "bep_zone", t.id, pm.details[1001])]
 
 

@@ -21,7 +21,7 @@ from bot.notifier import (
     fmt_rejected, fmt_tp_released,
 )
 from bot.risk_guard import (
-    MARKET_BAND_ATR, SL_MAX_ATR, SL_MIN_ATR, TIGHTEN_MIN_ATR, EntryProposal, check_entry, check_release_tp,
+    BEP_MIN_R, MARKET_BAND_ATR, ROUTINE_TIGHTEN_MIN_R, SL_MAX_ATR, SL_MIN_ATR, TIGHTEN_MIN_ATR, EntryProposal, check_entry, check_release_tp,
     check_tighten_sl, release_lock_sl,
 )
 from bot.settings_store import BotSettings, get_state, load_settings, set_state
@@ -425,17 +425,22 @@ class AIRunner:
         }
 
     def _routine_tighten_range(self, t: Trade, price: float) -> list[float] | None:
-        """Valid [min, max] price interval for routine HOUR_CLOSE TIGHTEN_SL (> +0.25R and >= 0.3x ATR from price)."""
+        """Valid [min, max] price interval for routine HOUR_CLOSE TIGHTEN_SL: None below +1R open profit,
+        else SL locking > +0.5R and >= 0.3x ATR from price (same rules as check_tighten_sl)."""
         atr = self.market.atr1h()
         risk = abs(t.fill_price - t.sl_initial)
         if not _atr_ok(atr) or risk <= 0:
             return None
+        r_now = ((price - t.fill_price) if t.side == "LONG" else (t.fill_price - price)) / risk
+        if r_now < ROUTINE_TIGHTEN_MIN_R:
+            return None
+        lock = (BEP_MIN_R + 0.01) * risk
         if t.side == "LONG":
-            lo = max(t.sl_current + 0.1, t.fill_price + 0.26 * risk)
+            lo = max(t.sl_current + 0.1, t.fill_price + lock)
             hi = price - 0.31 * atr
         else:
             lo = price + 0.31 * atr
-            hi = min(t.sl_current - 0.1, t.fill_price - 0.26 * risk)
+            hi = min(t.sl_current - 0.1, t.fill_price - lock)
         if lo > hi:
             return None
         return [round(lo, 1), round(hi, 1)]

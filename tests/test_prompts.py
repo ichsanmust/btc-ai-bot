@@ -1,4 +1,4 @@
-from bot.ai.prompts import build_entry_prompt, build_manage_prompt
+from bot.ai.prompts import ENTRY_SYSTEM, MANAGE_SYSTEM, build_entry_prompt, build_manage_prompt
 
 CTX = {"price": 100000}
 STATUS = {"equity": 1000}
@@ -87,3 +87,8 @@ def test_candles_shortened_inside_same_json():
 def test_candle_context_not_mutated():
     build_entry_prompt(CANDLE_CTX, STATUS, "ENTRY")
     assert CANDLE_CTX["candles_1h"][0][0] == "2026-12-14T23:00:00Z"
+
+
+def test_manage_prompt_states_routine_tighten_rule():
+    assert "+1.0R" in MANAGE_SYSTEM and "+0.5R" in MANAGE_SYSTEM
+    assert "0.25R" not in MANAGE_SYSTEM
