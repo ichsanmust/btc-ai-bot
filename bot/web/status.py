@@ -5,6 +5,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from bot.daily_brake import brakes_block, load_day_state
+from bot.ai.agents import TREND_FILTER_MODEL
 from bot.models import AIDecision
 from bot.settings_store import load_settings
 from bot.timeutil import fmt_wib, next_boundary, wib_day_start
@@ -33,7 +34,7 @@ def _last_decision(s: Session, agent: str) -> dict | None:
 
 def _llm_today(s: Session, now: int) -> dict:
     day0 = wib_day_start(now)
-    q = s.query(AIDecision).filter(AIDecision.ts >= day0)
+    q = s.query(AIDecision).filter(AIDecision.ts >= day0, AIDecision.model != TREND_FILTER_MODEL)
     calls = q.count()
     failed = q.filter(AIDecision.status == "FAILED").count()
     avg = s.query(func.avg(AIDecision.latency_ms)).filter(AIDecision.ts >= day0,

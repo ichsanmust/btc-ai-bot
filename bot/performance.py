@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from bot.broker import FeeConfig
 from bot.market.types import Candle
+from bot.ai.agents import TREND_FILTER_MODEL
 from bot.models import Account, AIDecision, Counterfactual, PaperPeriod, Trade
 
 T1_EXPECTED = {"pf": 1.24, "win_rate": 32.2, "trades_per_month": 4.6, "avg_r": 0.165}
@@ -135,7 +136,7 @@ def _manage_vs_hold(session: Session, period_id: int | None) -> dict:
 
 
 def _llm(session: Session, period_id: int | None, ai_closed: int) -> dict:
-    q = session.query(AIDecision)
+    q = session.query(AIDecision).filter(AIDecision.model != TREND_FILTER_MODEL)
     if period_id is not None:
         start = session.get(PaperPeriod, period_id).started_ts
         nxt = (session.query(PaperPeriod.started_ts).filter(PaperPeriod.id > period_id)

@@ -79,6 +79,8 @@ def test_beats_t1_and_llm(session):
                            action="LONG", status="ACCEPTED", prompt_tokens=100, completion_tokens=50))
     session.add(AIDecision(ts=NOW, role="MANAGE", agent="Position Manager", trigger="x", model="m", prompt="",
                            raw_response="", action="HOLD", status="NO_ACTION", prompt_tokens=None, completion_tokens=None))
+    session.add(AIDecision(ts=NOW, role="ENTRY", agent="Entry Agent", trigger="x", model="trend-filter", prompt="",
+                           raw_response="", action="NO_TRADE", status="NO_ACTION", prompt_tokens=0, completion_tokens=0))
     session.commit()
     out = performance_summary(session, None)
     assert out["progress"]["ai_pf"] == pytest.approx(2.0)

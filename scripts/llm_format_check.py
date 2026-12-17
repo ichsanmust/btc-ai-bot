@@ -21,6 +21,7 @@ from bot.ai.prompts import _dump, _prompt_context
 from bot.ai.schemas import EntryDecision, ManageDecision, parse_json_object
 from bot.config import get_env
 from bot.db import make_engine, make_session_factory
+from bot.ai.agents import TREND_FILTER_MODEL
 from bot.models import AIDecision
 from bot.settings_store import load_settings
 
@@ -69,13 +70,18 @@ async def _ask(llm: LLMClient, model: str, system: str, user: str, schema, sem: 
         return {"error": err}
 
 
+def replayable(row) -> bool:
+    """Only real LLM answers: skip failed calls and the code trend filter's NO_TRADE rows."""
+    return row.status != "FAILED" and row.model != TREND_FILTER_MODEL
+
+
 async def run(out: Path, limit: int | None, concurrency: int) -> None:
     env = get_env()
     sf = make_session_factory(make_engine(env.database_url))
     with sf() as s:
         model = load_settings(s).llm_model or env.llm_model
         rows = s.execute(select(AIDecision).order_by(AIDecision.id)).scalars().all()
-        rows = [(r.id, r.role, r.action, r.prompt) for r in rows if r.status != "FAILED"]
+        rows = [(r.id, r.role, r.action, r.prompt) for r in rows if replayable(r)]
     if limit:
         rows = rows[:limit]
     llm = LLMClient(env.llm_base_url, env.nanogpt_api_key)

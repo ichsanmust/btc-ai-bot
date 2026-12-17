@@ -135,6 +135,9 @@ def test_status_last_decisions_and_llm_today(session_factory):
         decision(s, now - 3000, "Entry Agent", "NO_TRADE", "NO_ACTION", 2000)
         decision(s, now - 1000, "Entry Agent", "LONG", "FAILED", None)
         decision(s, now - 500, "Position Manager", "HOLD", "NO_ACTION", 4000, trade_id=1)
+        s.add(AIDecision(ts=now - 2500, role="ENTRY", agent="Entry Agent", trigger="HOUR_CLOSE", model="trend-filter",
+                         prompt="", raw_response="", action="NO_TRADE", status="NO_ACTION", prompt_tokens=0,
+                         completion_tokens=0, latency_ms=None))  # code trend filter: not an LLM call
         s.commit()
         st = build_status(s, fake_runner(last_tick=now), now)
     assert st["last"]["Entry Agent"]["action"] == "LONG" and st["last"]["Entry Agent"]["status"] == "FAILED"
