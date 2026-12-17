@@ -1,6 +1,6 @@
 # Varian Entry selektif dan TIGHTEN_SL lebih jarang — desain
 
-Status: Draft
+Status: Disetujui (2026-12-17)
 
 ## 1. Maksud
 
@@ -17,11 +17,13 @@ Tujuannya menaikkan rata-rata R per trade, bukan jumlah trade.
 |---|---|---|
 | Entry | A. arahan di prompt · B. setting saja (`max_entries_per_day`, `min_rr`) · C. filter tren di kode | **A** (pilihan pemilik): masalahnya kualitas entry, sedangkan B hanya memotong trade yang datang belakangan dan C menambah aturan kaku |
 | TIGHTEN_SL | aturan di kode · arahan di prompt · matikan TIGHTEN_SL rutin | **aturan di kode** (usulan Claude): pasti dipatuhi, dan TIGHTEN_SL darurat tetap ada |
-| Uji | satu run gabungan · dua varian terpisah | **dua varian terpisah** (pilihan pemilik): efek masing-masing bisa dibedakan |
+| Uji | dua varian terpisah · satu varian gabungan | **satu varian gabungan** (pilihan pemilik, 2026-12-17): token sekitar separuhnya, dan laporan replay tetap memisahkan efek TIGHTEN_SL (tabel Position Manager dibanding tahan posisi) dari kualitas entry (R bila ditahan) |
 
-## 3. Varian
+## 3. Varian gabungan `entry-tighten`
 
-### V1 `entry-selektif`: hanya prompt Entry yang berubah
+Kedua perubahan di bawah ini masuk satu branch dan diuji bersama.
+
+### Bagian 1: Entry selektif (prompt Entry)
 
 Arahan baru ditambahkan di `ENTRY_SYSTEM` (`bot/ai/prompts.py`). Isinya:
 
@@ -34,9 +36,9 @@ Arahan baru ditambahkan di `ENTRY_SYSTEM` (`bot/ai/prompts.py`). Isinya:
 - Sasarannya sekitar 1–2 trade per hari. Lebih baik melewatkan setup yang ragu.
 - Mode REENTRY memakai syarat yang sama.
 
-Format jawaban, `_RULES`, prompt Position Manager, dan kode lain tidak berubah.
+Format jawaban dan `_RULES` tidak berubah.
 
-### V2 `tighten-ambang`: hanya aturan TIGHTEN_SL rutin yang berubah
+### Bagian 2: TIGHTEN_SL rutin lebih jarang (kode)
 
 TIGHTEN_SL pada pemicu rutin (HOUR_CLOSE) hanya diterima bila kedua syarat ini terpenuhi:
 
@@ -52,15 +54,20 @@ Perubahan pendukung:
 
 ## 4. Cara uji
 
-- Setiap varian dikerjakan di branch dan worktree sendiri, dari `main` + spec ini, lalu di-replay dari worktree itu: `python -m bot.replay run --label <varian>-s<seed> --seed <1|2> --max-calls 2500 --yes`.
-- Kedua varian berjalan bersamaan, sekitar 5 jam. Total sekitar 5.800 panggilan dan 40 juta token NanoGPT.
-- Bandingkan dengan patokan memakai `python -m bot.replay compare <patokan-sN> <varian-sN>` untuk seed yang sama.
+- Varian dikerjakan di branch `feat/varian-entry-tighten` dan di-replay dari sana: `python -m bot.replay run --label entry-tighten-s<seed> --seed <1|2> --max-calls 2500 --yes`.
+- Biaya: 2 seed, paling banyak sekitar 2.900 panggilan dan 20 juta token. Kemungkinan lebih sedikit, karena trade yang lebih jarang mengurangi panggilan Position Manager.
+- Bandingkan per seed dengan patokan: `python -m bot.replay compare <patokan-sN> <entry-tighten-sN>`.
 
 **Kriteria menang:**
 - rata-rata R per trade dari 2 seed naik lebih dari 0,09R dibanding rata-rata patokan (−0,11R);
 - total max drawdown (R) tidak lebih buruk.
 
-Varian yang menang digabung lalu di-replay 2 seed lagi sebelum diusulkan masuk bot live.
+**Membaca efek masing-masing:**
+- TIGHTEN_SL: selisih "aktual dibanding tahan" untuk TIGHTEN_SL, patokan sekitar −9R per seed.
+- Entry: R total bila semua posisi ditahan (hold R), patokan sekitar −19R dan −13R, ditambah jumlah trade dan win rate.
+- Kalau hasil total tidak naik, bagian yang gagal dicari dari dua angka ini sebelum memutuskan run tambahan.
+
+Bila menang, varian diusulkan masuk bot live (merge setelah pemilik setuju).
 
 ## 5. Batasan
 
@@ -71,4 +78,4 @@ Varian yang menang digabung lalu di-replay 2 seed lagi sebelum diusulkan masuk b
 
 ## 6. Diserahkan ke pembuat
 
-Susunan kalimat persis di prompt V1 dan nama alasan penolakan di V2. Syaratnya: tidak mengubah format JSON jawaban, dan test yang ada tetap lulus.
+Susunan kalimat persis di prompt Entry dan nama alasan penolakan TIGHTEN_SL. Syaratnya: tidak mengubah format JSON jawaban, dan test yang ada tetap lulus.
