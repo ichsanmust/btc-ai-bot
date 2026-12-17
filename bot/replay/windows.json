@@ -1,0 +1,26 @@
+[
+  {
+    "name": "naik-1",
+    "regime": "TREND_UP",
+    "start": 1708905600,
+    "skor": 0.521
+  },
+  {
+    "name": "turun-1",
+    "regime": "TREND_DOWN",
+    "start": 1724630400,
+    "skor": 0.504
+  },
+  {
+    "name": "sideways-1",
+    "regime": "RANGE+SEPI",
+    "start": 1752451200,
+    "skor": 0.317
+  },
+  {
+    "name": "volatil-1",
+    "regime": "SHOCK+SQUEEZE",
+    "start": 1722816000,
+    "skor": 0.519
+  }
+]
