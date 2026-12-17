@@ -111,11 +111,20 @@ def _audit_one(series: Series, times: list[int], ts: int) -> dict:
     return out
 
 
-def window_metrics(db_path: Path, series: Series, mask: Mask) -> dict:
-    """Metrik satu jendela dari database replay. Waktu/harga di daftar keluaran sudah dibuka samarannya."""
+def window_metrics(db_path: Path, series: Series, mask: Mask, end_ts: int | None = None) -> dict:
+    """Metrik satu jendela dari database replay. Waktu/harga di daftar keluaran sudah dibuka samarannya.
+
+    `end_ts` (waktu tersamar, = WindowResult.ended_ts): trade OPEN ditandai ke harga candle 5m terakhir yang
+    tutup <= end_ts; None = akhir series."""
     ts_off, pf = mask.time_shift, mask.price_factor
     times = [c.time for c in series.c5m]
-    mark_price = series.c5m[-1].close if series.c5m else None
+    if end_ts is None:
+        mark_c = series.c5m[-1] if series.c5m else None
+    else:
+        i = bisect.bisect_right(times, end_ts - CANDLE)  # candle terakhir dengan time + 300 <= end_ts
+        mark_c = series.c5m[i - 1] if i else None
+    mark_price = mark_c.close if mark_c else None
+    mark_end = mark_c.time + CANDLE if mark_c else None
     engine = make_engine(f"sqlite:///{db_path}")
     try:
         with make_session_factory(engine)() as s:
@@ -139,9 +148,11 @@ def window_metrics(db_path: Path, series: Series, mask: Mask) -> dict:
         if marked:
             if mark_price is None or risk <= 0:
                 continue
-            r = _direction(t.side) * (mark_price - t.fill_price) / risk
+            qty_open = t.qty if t.qty_open is None else t.qty_open
+            pnl = (t.realized_pnl_usdt or 0.0) + _direction(t.side) * (mark_price - t.fill_price) * qty_open
+            r = pnl / t.risk_usdt if t.risk_usdt else _direction(t.side) * (mark_price - t.fill_price) / risk
             exit_price, closed_ts = None, None
-            t1 = times[-1] + CANDLE if times else t.filled_ts
+            t1 = mark_end
         else:
             if t.r_multiple is None:
                 continue

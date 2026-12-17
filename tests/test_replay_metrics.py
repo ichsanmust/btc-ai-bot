@@ -94,6 +94,7 @@ def test_open_trade_marked_to_market_and_pending_ignored(tmp_path):
     c5m[-1] = Candle(c5m[-1].time, 100, 103, 100, 102, 1)
     open_t = trade(1, None, status="OPEN", closed=None, reason=None)
     open_t.closed_ts = None
+    open_t.risk_usdt = 1.0
     pending = trade(2, None, status="PENDING", reason=None)
     pending.fill_price = None
     pending.filled_ts = None
@@ -189,3 +190,28 @@ def test_combine_recomputes_from_all_trades(tmp_path):
     assert c["ai"]["max_dd_r"] == pytest.approx(2.0)
     assert c["t1"]["trades"] == 1 and c["decisions"]["ENTRY"] == {"NO_TRADE": 1, "LONG": 1}
     assert len(c["trades"]) == 5
+
+
+def test_open_trade_marked_at_end_ts_not_series_end(tmp_path):
+    c5m = candles(600, 300)
+    c5m[100] = Candle(c5m[100].time, 100, 104, 100, 101, 1)   # candle terakhir yang tutup <= end_ts
+    c5m[101] = Candle(c5m[101].time, 100, 150, 100, 140, 1)   # masa depan: tidak boleh dipakai
+    c5m[-1] = Candle(c5m[-1].time, 100, 120, 100, 120, 1)
+    open_t = trade(1, None, status="OPEN", closed=None, reason=None, filled=T0 + 600)
+    open_t.closed_ts = None
+    open_t.risk_usdt = 1.0
+    path = build_db(tmp_path, [open_t])
+    out = window_metrics(path, make_series(c5m), Mask.none(), end_ts=T0 + 101 * 300)
+    t = out["trades"][0]
+    assert t["r"] == pytest.approx(1.0) and t["mfe_r"] == pytest.approx(4.0)
+
+
+def test_marked_r_includes_partial_realized_pnl(tmp_path):
+    c5m = candles(600, 300)
+    c5m[-1] = Candle(c5m[-1].time, 100, 102, 100, 102, 1)
+    open_t = trade(1, None, status="OPEN", closed=None, reason=None, realized_pnl_usdt=5.0)
+    open_t.closed_ts = None
+    open_t.qty, open_t.qty_open, open_t.risk_usdt = 10, 5, 10.0
+    out = window_metrics(build_db(tmp_path, [open_t]), make_series(c5m), Mask.none())
+    # (5 + (102-100)*5) / 10 = 1.5
+    assert out["trades"][0]["r"] == pytest.approx(1.5)
