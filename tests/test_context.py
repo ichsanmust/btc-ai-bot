@@ -98,3 +98,10 @@ def test_week_open_is_monday_utc():
     c1d = series(ts(2026, 12, 16) - 29 * D, D, 30)
     expected = next(c.open for c in c1d if c.time == d)
     assert ctx["levels"]["week_open"] == round(expected, 1)
+
+
+def test_context_has_trend_filter():
+    tf = build()["trend_filter"]
+    assert set(tf) == {"trend_4h", "trend_1d", "allowed"}
+    assert tf["trend_4h"] in ("UP", "DOWN", "FLAT")
+    assert tf["allowed"] in ("LONG", "SHORT", None)
