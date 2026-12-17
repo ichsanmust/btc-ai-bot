@@ -31,6 +31,7 @@ git log --oneline -- bot/risk_guard.py
 - Catatan **efisiensi token LLM** ([efisiensi-llm.md](efisiensi-llm.md)): angka token sekarang (98% input, 67% prompt berupa candle), prinsip hemat tanpa mengurangi informasi (format candle ringkas ±29% lebih kecil, urutan prompt untuk cache, cara membuktikan keputusan tidak berubah), cache NanoGPT, dan catatan prompt caching untuk rencana pindah ke Claude API. Belum ada perubahan kode.
 
 ### Fitur
+- `cd9005f` Candle di prompt Entry Agent dan Position Manager ditulis tanpa tahun/detik dan tanpa `.0` (mis. `["12-14 23:00", 45305.8, …, 49125904]`); struktur JSON dan urutan data tetap. Token input turun 15,9% (7.662 → 6.442 per panggilan). Uji ulang 56 prompt: keputusan sedikit lebih hati-hati (12 sinyal trade vs 14–19 di format lama), dipakai atas keputusan pemilik; pantau jumlah trade. Skrip uji ulang baru: `scripts/llm_format_check.py`. Detail: [efisiensi-llm.md](efisiensi-llm.md). Rollback: `git revert cd9005f`. Deploy: belum
 - `1bc30b9..2f093b4` Tombol **Reset Daily Brake** di kartu Daily Brake Dashboard (`POST /api/brakes/reset`): entry, rugi berturut, rugi harian, dan cooldown SL dihitung ulang dari waktu reset, dicatat di Aktivitas dan Telegram. "Mulai periode baru" juga me-reset Daily Brake. Setting dan riwayat trade tidak berubah. Detail: [plan](superpowers/plans/2026-12-17-daily-brake-reset.md). Rollback: `git revert 1bc30b9^..2f093b4`. Deploy: belum
 
 ### Perbaikan bug
