@@ -57,3 +57,33 @@ def test_manage_prompt_explains_reverse_checked_by_daily_brake_after_close():
     s, _ = build_manage_prompt(CTX, STATUS, POS, "ROUTINE")
     assert "reverse dicek Daily Brake setelah posisi ditutup" in s
     assert "losing_streak" in s and "reverse ditolak" in s
+
+
+CANDLE_CTX = {
+    "price": 45716.5, "time_utc": "2026-12-15T01:00:05Z",
+    "candles_1h": [["2026-12-14T23:00:00Z", 45305.8, 45859.4, 45065.3, 45716.5, 49125904.0],
+                   ["2026-12-15T00:00:00Z", 45716.5, 45886.8, 45580.4, 45710.0, 26472345.25]],
+    "candles_4h": [["2026-12-14T20:00:00Z", 46630.1, 46987.0, 46379.1, 46940.8, 75437300.0]],
+    "candles_1d": [["2026-12-14T00:00:00Z", 47000.0, 47400.0, 45000.0, 45305.8, 482980377.0]],
+    "indicators": {"atr14_1h": 500.0},
+}
+
+
+def test_candles_shortened_inside_same_json():
+    # A table reformat shifted decisions (stored-prompt check, 17 Dec); keep the JSON shape and only
+    # drop the repeated year/seconds and meaningless ".0" from candle rows.
+    for s, u in (build_entry_prompt(CANDLE_CTX, STATUS, "ENTRY"),
+                 build_manage_prompt(CANDLE_CTX, STATUS, POS, "HOUR_CLOSE")):
+        assert "2026-12-14T23:00:00Z" not in u
+        assert '"candles_1h": [["12-14 23:00", 45305.8, 45859.4, 45065.3, 45716.5, 49125904], ' in u
+        assert '["12-15 00:00", 45716.5, 45886.8, 45580.4, 45710, 26472345.25]]' in u
+        assert '"candles_4h": [["12-14 20:00", 46630.1, 46987, 46379.1, 46940.8, 75437300]]' in u
+        assert '"candles_1d": [["12-14", 47000, 47400, 45000, 45305.8, 482980377]]' in u
+        assert '"time_utc": "2026-12-15T01:00:05Z"' in u
+        # key order unchanged: candles stay between time_utc and indicators, 1h before 4h before 1d
+        assert u.index('"time_utc"') < u.index('"candles_1h"') < u.index('"candles_4h"') < u.index('"candles_1d"') < u.index('"indicators"')
+
+
+def test_candle_context_not_mutated():
+    build_entry_prompt(CANDLE_CTX, STATUS, "ENTRY")
+    assert CANDLE_CTX["candles_1h"][0][0] == "2026-12-14T23:00:00Z"

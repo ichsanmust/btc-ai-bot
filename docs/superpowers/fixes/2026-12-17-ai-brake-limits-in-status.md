@@ -1,6 +1,6 @@
 # Bug: Entry Agent memilih NO_TRADE "Daily Brake aktif" padahal batas belum tercapai
 
-Status: Diperbaiki (branch `fix/ai-brake-limits-in-status`, belum di `main`, belum aktif di bot)
+Status: Aktif di lokal sejak 17 Des 06:22 WIB (VPS belum)
 Diperbaiki: 2026-12-17, commit `ee6d9a7`, lanjutan `63b03b0`
 Ditemukan: 2026-12-17, dari Aktivitas Dashboard (laporan pemilik repo)
 Tingkat: sulit (prompt AI)

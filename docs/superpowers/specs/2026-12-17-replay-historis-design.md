@@ -1,6 +1,6 @@
 # Replay historis untuk mengukur keputusan AI — desain
 
-Status: Draft
+Status: Disetujui (2026-12-17)
 
 ## 1. Maksud
 
