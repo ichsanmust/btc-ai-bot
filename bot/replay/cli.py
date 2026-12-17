@@ -1,0 +1,219 @@
+"""CLI replay: `python -m bot.replay windows|run|compare|report`. Tidak pernah menyentuh MySQL live."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import random
+import re
+import subprocess
+import time
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+from bot.config import get_env
+from bot.replay.data import DataMissing, Mask, load_series
+from bot.replay.driver import run_window
+from bot.replay.llm import CountingLLM, estimate
+from bot.replay.metrics import combine, window_metrics
+from bot.replay.report import render_compare, render_run
+from bot.replay.windows import WINDOW_SECONDS, WINDOWS_JSON, load_windows
+from bot.settings_store import BotSettings
+
+DEFAULT_DATA_DIR = "data/binance"
+DEFAULT_OUT_DIR = "data/replay"
+WINDOW_HOURS = 14 * 24
+
+
+def _date(ts: int) -> str:
+    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d")
+
+
+def _git(*args: str) -> str | None:
+    try:
+        r = subprocess.run(["git", *args], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def _default_llm_factory(env):
+    from bot.ai.llm import LLMClient
+    return LLMClient(env.llm_base_url, env.nanogpt_api_key)
+
+
+def _cmd_windows(_args, _env, _factory) -> int:
+    skor = {r["name"]: r.get("skor") for r in json.loads(WINDOWS_JSON.read_text())}
+    for w in load_windows():
+        print(f"{w.name}\t{w.regime}\t{_date(w.start)} s.d. {_date(w.end)}\tskor {skor.get(w.name, '—')}")
+    return 0
+
+
+def _metrics_for(meta: dict, run_dir: Path, data_dir: Path, loaded: dict | None = None):
+    """Hitung ulang metrik tiap jendela dari database + series tersamar; urut kronologis."""
+    items = []
+    for w in meta["windows"]:
+        mask = Mask(w["mask"]["time_shift"], w["mask"]["price_factor"])
+        real_start = w["start"] - mask.time_shift
+        series = (loaded or {}).get(w["name"])
+        if series is None:
+            series = load_series(data_dir, real_start, real_start + WINDOW_SECONDS, mask)
+        m = window_metrics(run_dir / w["db"], series, mask, end_ts=w["ended_ts"])
+        items.append((w["start"], w["name"], m))
+    items.sort(key=lambda x: x[0])
+    per = {name: m for _, name, m in items}
+    return per, combine(list(per.values()))
+
+
+def _write_report(meta: dict, run_dir: Path, data_dir: Path, loaded: dict | None = None) -> Path:
+    per, total = _metrics_for(meta, run_dir, data_dir, loaded)
+    path = run_dir / "report.html"
+    path.write_text(render_run(meta, per, total), encoding="utf-8")
+    return path
+
+
+def _cmd_run(args, env, factory) -> int:
+    all_windows = {w.name: w for w in load_windows()}
+    names = [n for n in args.windows.split(",") if n] if args.windows else list(all_windows)
+    unknown = [n for n in names if n not in all_windows]
+    if unknown:
+        print(f"Jendela tidak dikenal: {', '.join(unknown)}. Lihat `python -m bot.replay windows`.")
+        return 2
+    model = args.model or env.llm_model
+    if not model:
+        print("Model LLM kosong: isi llm_model di .env atau pakai --model.")
+        return 2
+    settings = asdict(BotSettings())
+    if args.settings:
+        try:
+            settings.update(json.loads(Path(args.settings).read_text()))
+        except (OSError, ValueError) as e:
+            print(f"Gagal membaca --settings {args.settings}: {e}")
+            return 2
+    settings["llm_model"] = model
+    seed = args.seed if args.seed is not None else random.randrange(2**31)
+    data_dir = Path(args.data_dir)
+
+    # Validasi data semua jendela dulu, sebelum LLM dibuat atau dipanggil.
+    plan = []
+    for i, name in enumerate(names):
+        w = all_windows[name]
+        mask = Mask.none() if args.no_mask else Mask.random(seed + i, w.start)
+        try:
+            series = load_series(data_dir, w.start, w.end, mask)
+        except DataMissing as e:
+            print(f"Data tidak lengkap untuk jendela {name}: {e}\nData diharapkan di {data_dir}.")
+            return 2
+        plan.append((w, mask, series))
+
+    est = estimate(WINDOW_HOURS * len(plan))
+    print(f"Perkiraan: {est['calls']} panggilan LLM, ±{est['tokens']} token untuk {len(plan)} jendela.")
+    if not args.yes:
+        if input("Lanjut? [y/N] ").strip().lower() not in ("y", "ya", "yes"):
+            print("Dibatalkan.")
+            return 1
+
+    run_id = f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{re.sub(r'[^A-Za-z0-9_-]+', '-', args.label)}"
+    run_dir = Path(args.out_dir) / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    llm = CountingLLM(factory(env), args.max_calls)
+    t0 = time.time()
+    wins_meta, loaded = [], {}
+    for w, mask, series in plan:
+        db_name = f"{w.name}.db"
+        res = asyncio.run(run_window(w, series, mask, llm, settings, run_dir / db_name, env))
+        loaded[w.name] = series
+        wins_meta.append({
+            "name": w.name, "regime": w.regime, "start_real": _date(w.start),
+            "start": w.start + mask.time_shift,
+            "mask": {"time_shift": mask.time_shift, "price_factor": mask.price_factor},
+            "calls": res.calls, "prompt_tokens": res.prompt_tokens, "completion_tokens": res.completion_tokens,
+            "stopped": res.stopped, "open_at_stop": sum(res.open_at_stop.values()),
+            "ended_ts": res.ended_ts, "db": db_name})
+        if res.stopped == "max_calls":
+            print(f"Berhenti di jendela {w.name}: batas panggilan tercapai; jendela berikutnya tidak dijalankan.")
+            break
+    meta = {"label": args.label, "run_id": run_id, "commit": _git("rev-parse", "HEAD") or "?",
+            "dirty": bool(_git("status", "--porcelain")), "model": model, "settings": settings,
+            "windows": wins_meta, "duration_s": round(time.time() - t0, 1), "seed": seed,
+            "masked": not args.no_mask}
+    (run_dir / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"Laporan: {_write_report(meta, run_dir, data_dir, loaded)}")
+    return 0
+
+
+def _load_meta(run_dir: Path) -> dict | None:
+    p = run_dir / "meta.json"
+    if not p.exists():
+        print(f"meta.json tidak ada di {run_dir}")
+        return None
+    return json.loads(p.read_text())
+
+
+def _cmd_report(args, _env, _factory) -> int:
+    run_dir = Path(args.run_dir)
+    meta = _load_meta(run_dir)
+    if meta is None:
+        return 2
+    try:
+        print(f"Laporan: {_write_report(meta, run_dir, Path(args.data_dir))}")
+    except DataMissing as e:
+        print(f"Data tidak lengkap: {e}")
+        return 2
+    return 0
+
+
+def _cmd_compare(args, _env, _factory) -> int:
+    dir_a, dir_b = Path(args.run_dir_a), Path(args.run_dir_b)
+    metas = [_load_meta(d) for d in (dir_a, dir_b)]
+    if None in metas:
+        return 2
+    try:
+        (per_a, tot_a), (per_b, tot_b) = (_metrics_for(m, d, Path(args.data_dir))
+                                          for m, d in zip(metas, (dir_a, dir_b)))
+    except DataMissing as e:
+        print(f"Data tidak lengkap: {e}")
+        return 2
+    out = Path(args.out_dir) / f"compare-{dir_a.name}-vs-{dir_b.name}.html"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(render_compare(metas[0], tot_a, per_a, metas[1], tot_b, per_b), encoding="utf-8")
+    print(f"Perbandingan: {out}")
+    return 0
+
+
+def _parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="python -m bot.replay", description="Replay historis bot BTC.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("windows", help="daftar jendela replay").set_defaults(fn=_cmd_windows)
+
+    r = sub.add_parser("run", help="jalankan percobaan")
+    r.add_argument("--windows", help="nama jendela dipisah koma (default: semua)")
+    r.add_argument("--label", required=True)
+    r.add_argument("--model")
+    r.add_argument("--settings", help="file JSON penimpa setting")
+    r.add_argument("--no-mask", action="store_true")
+    r.add_argument("--seed", type=int)
+    r.add_argument("--max-calls", type=int)
+    r.add_argument("--yes", action="store_true")
+    r.add_argument("--data-dir", default=DEFAULT_DATA_DIR)
+    r.add_argument("--out-dir", default=DEFAULT_OUT_DIR)
+    r.set_defaults(fn=_cmd_run)
+
+    c = sub.add_parser("compare", help="bandingkan dua percobaan")
+    c.add_argument("run_dir_a")
+    c.add_argument("run_dir_b")
+    c.add_argument("--data-dir", default=DEFAULT_DATA_DIR)
+    c.add_argument("--out-dir", default=DEFAULT_OUT_DIR)
+    c.set_defaults(fn=_cmd_compare)
+
+    rp = sub.add_parser("report", help="buat ulang report.html tanpa LLM")
+    rp.add_argument("run_dir")
+    rp.add_argument("--data-dir", default=DEFAULT_DATA_DIR)
+    rp.set_defaults(fn=_cmd_report)
+    return p
+
+
+def main(argv: list[str] | None = None, *, llm_factory=None, env=None) -> int:
+    args = _parser().parse_args(argv)
+    return args.fn(args, env if env is not None else get_env(), llm_factory or _default_llm_factory)
