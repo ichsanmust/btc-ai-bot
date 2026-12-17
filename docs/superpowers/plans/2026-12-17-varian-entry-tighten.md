@@ -1,6 +1,6 @@
 # Varian gabungan entry-tighten — Implementation Plan
 
-Status: Disetujui (2026-12-17)
+Status: Draft (menunggu review pemilik)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
