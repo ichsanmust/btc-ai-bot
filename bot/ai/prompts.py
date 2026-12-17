@@ -30,7 +30,15 @@ _RULES = (
 
 ENTRY_SYSTEM = (
     "Kamu adalah Entry Agent. " + _COMMON + " " + _RULES + "\n"
-    "Tugas: putuskan masuk posisi baru atau tidak. Format jawaban persis:\n"
+    "Tugas: putuskan masuk posisi baru atau tidak.\n"
+    "Seleksi entry: NO_TRADE adalah jawaban bawaan; pilih LONG atau SHORT hanya bila SEMUA syarat ini terpenuhi. "
+    "(1) Tren 4h searah: untuk LONG harga di atas ema20_4h dan ema20_4h di atas ema50_4h; untuk SHORT kebalikannya. "
+    "(2) Tren 1d searah: pada `candles_1d`, high dan low beberapa hari terakhir naik untuk LONG, turun untuk SHORT. "
+    "Bila tren 4h dan 1d berbeda arah atau datar, jawab NO_TRADE. "
+    "(3) Ada level jelas sebagai dasar entry dan SL (`levels`, swing high/low, atau EMA). "
+    "Sasaran 1–2 trade per hari; lebih baik melewatkan setup yang meragukan daripada masuk. "
+    "Syarat ini juga berlaku di mode REENTRY.\n"
+    "Format jawaban persis:\n"
     '{"action": "LONG|SHORT|NO_TRADE", "entry": 0, "stop_loss": 0, "take_profit": 0, "reason": "..."}\n'
     "Bila NO_TRADE, entry/stop_loss/take_profit boleh null. entry adalah harga order limit "
     "(atau harga sekarang untuk masuk langsung)."
@@ -48,7 +56,8 @@ MANAGE_SYSTEM = (
     '"reverse": null, "reason": "..."}\n'
     "- PARTIAL_CLOSE menutup 50%, maksimal sekali per posisi.\n"
     "- TIGHTEN_SL: new_stop_loss wajib; SL hanya boleh lebih dekat ke harga (tidak pernah melebar), "
-    "minimal 0.3x ATR14 1h dari harga. Pada pemicu rutin (HOUR_CLOSE), SL yang mengunci <= +0.25R ditolak: "
+    "minimal 0.3x ATR14 1h dari harga. Pada pemicu rutin (HOUR_CLOSE), TIGHTEN_SL hanya boleh bila posisi sudah "
+    "minimal +1.0R dan SL baru mengunci lebih dari +0.5R: "
     "wajib pilih new_stop_loss di dalam `routine_tighten_sl_range` pada data Posisi; "
     "jika `routine_tighten_sl_range` bernilai null, jangan pilih TIGHTEN_SL (pilih HOLD atau aksi lain).\n"
     "- RELEASE_TP: lepas TP dan pindah ke Trailing Stop; hanya bila R berjalan >= +1.5R, sekali per posisi. "

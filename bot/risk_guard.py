@@ -13,7 +13,8 @@ SL_MIN_ATR = 0.5          # entry SL distance bounds, in ATR 1h
 SL_MAX_ATR = 3
 TIGHTEN_MIN_ATR = 0.3     # tightened SL at least this far from price, in ATR 1h
 MARKET_BAND_ATR = 0.1      # entry within this distance of price fills MARKET, in ATR 1h
-BEP_MIN_R = 0.25          # routine tighten must lock more than this many R
+BEP_MIN_R = 0.5           # routine tighten must lock more than this many R
+ROUTINE_TIGHTEN_MIN_R = 1.0  # routine tighten needs at least this much open profit, in R
 RELEASE_MIN_R = 1.5       # RELEASE_TP needs at least this much open profit, in R
 
 # A rejection: (reason code, numbers behind it or None). None as a whole = allowed.
@@ -135,6 +136,9 @@ def check_tighten_sl(
         return "too_close_to_price", {"dist": dist, "atr1h": atr1h, "atr_mult": dist / atr1h,
                                       "limit_mult": TIGHTEN_MIN_ATR, "limit_dist": TIGHTEN_MIN_ATR * atr1h}
     if not emergency:
+        r_now = _r_multiple(side, entry, sl_initial, price)
+        if r_now < ROUTINE_TIGHTEN_MIN_R:
+            return "r_too_low", {"r_now": r_now, "min_r": ROUTINE_TIGHTEN_MIN_R}
         lock_r = _r_multiple(side, entry, sl_initial, new_sl)
         if lock_r <= BEP_MIN_R:
             return "bep_zone", {"lock_r": lock_r, "min_r": BEP_MIN_R}
