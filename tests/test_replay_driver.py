@@ -13,8 +13,8 @@ import bot.db
 from bot.ai.llm import LLMError, LLMResult
 from bot.config import Env
 from bot.market.types import Candle
-from bot.models import AIDecision, BotState, PaperPeriod, Setting, Trade, TradeEvent
-from bot.replay.data import Mask, Series
+from bot.models import AIDecision, BotState, Counterfactual, PaperPeriod, Setting, Trade, TradeEvent
+from bot.replay.data import Mask, Series, tick_path
 from bot.replay.driver import WindowResult, run_window
 from bot.replay.llm import CountingLLM
 
@@ -198,6 +198,7 @@ def _label(ts: int, daily: bool = False) -> str:
 async def test_ai_never_sees_unclosed_candle(tmp_path):
     llm = ScriptedLLM(entry=long_at(1.0, 3.0, once=True))
     await run(tmp_path, 10, slow_drop, llm, 5)
+    c5 = {c.time: c for c in make_series(10, slow_drop).c5m}
     kinds = {k for k, _ in llm.prompts}
     assert kinds == {"ENTRY", "MANAGE"} and len(llm.prompts) >= 4
     for _, user in llm.prompts:
@@ -208,8 +209,9 @@ async def test_ai_never_sees_unclosed_candle(tmp_path):
         assert ctx["candles_1h"][-1][0] == _label(now // H * H - H)
         assert ctx["candles_4h"][-1][0] == _label(now // (4 * H) * 4 * H - 4 * H)
         assert ctx["candles_1d"][-1][0] == _label(now // DAY * DAY - DAY, daily=True)
-        # harga di prompt = tick terakhir pada `now`, bukan close candle yang belum terjadi
-        assert ctx["price"] == round(ctx["price"], 1)
+        # harga di prompt = tick terakhir pada `now` (di batas b+5: tick pertama candle b), bukan harga nanti
+        c = c5[now // 300 * 300]
+        assert ctx["price"] == round(tick_path(c)[(now - c.time) // 10][1], 1)
 
 
 async def test_open_position_runs_past_window_end_without_new_entries(tmp_path):
@@ -295,7 +297,8 @@ async def test_live_mysql_untouched(tmp_path, monkeypatch):
     monkeypatch.setattr(bot.db, "create_engine", guarded)
     monkeypatch.setattr("bot.config.get_env", lambda: live)
     monkeypatch.setattr(httpx.AsyncClient, "post", no_network)
-    res, _ = await run(tmp_path, 8, flat, ScriptedLLM(entry=long_at(2.5, 5.0, once=True)), 3, e=live)
+    res, _ = await run(tmp_path, 8, flat, ScriptedLLM(entry=long_at(2.5, 5.0, once=True)), 3, e=live,
+                       settings={"max_hold_hours": 2})
     assert res.stopped is None
     assert urls and all(u.startswith("sqlite") for u in urls)
     with db(res) as s:
@@ -312,4 +315,36 @@ async def test_max_calls_in_background_emergency_stops_at_that_tick(tmp_path):
     assert START + H < res.ended_ts < START + 2 * H
     with db(res) as s:
         assert s.query(Trade).filter_by(account="AI").one().status == "OPEN"
+    assert_fake_clock(res)
+
+
+async def test_counterfactual_resolved_for_close_now_near_window_end(tmp_path):
+    # PM menutup posisi (CLOSE_NOW) di jam ke-2; jendela berakhir di jam ke-3 saat semua flat, tetapi
+    # deadline posisi (jam 1 + 4 jam) jauh setelah end: hold_r tetap dihitung dari sisa data yang dimuat
+    llm = ScriptedLLM(entry=long_at(2.5, 5.0, once=True),
+                      manage=lambda ctx, status: {"action": "CLOSE_NOW", "reason": "uji"})
+    res, _ = await run(tmp_path, 10, flat, llm, 3, settings={"max_hold_hours": 4})
+    with db(res) as s:
+        t = s.query(Trade).filter_by(account="AI").one()
+        assert t.exit_reason == "AI_CLOSE" and t.deadline_ts > START + 3 * H
+        cf = s.get(Counterfactual, t.id)
+        assert cf.first_action == "CLOSE_NOW" and cf.resolved and cf.hold_r is not None
+        assert cf.actual_r == pytest.approx(t.r_multiple)
+    assert res.ended_ts < START + 3 * H + 300 and res.open_at_stop == {"AI": 0, "T1": 0}
+
+
+async def test_t1_trade_open_at_cap_is_flagged(tmp_path):
+    res, _ = await run(tmp_path, 10, lambda dt: BASE + wiggle(dt, 60) + dt / H * 700, ScriptedLLM(), 4,
+                       settings={"max_hold_hours": 1})
+    assert res.stopped is None
+    assert res.open_at_stop == {"AI": 0, "T1": 1}
+    with db(res) as s:
+        assert s.query(Trade).filter_by(account="T1", status="OPEN").count() == 1
+
+
+async def test_series_ending_with_open_trade_stops_data_end(tmp_path):
+    llm = ScriptedLLM(entry=long_at(2.5, 5.0, once=True))
+    res, _ = await run(tmp_path, 4, flat, llm, 3)  # data berhenti 1 jam setelah end, batas waktu 25 jam
+    assert res.stopped == "data_end"
+    assert res.open_at_stop["AI"] == 1
     assert_fake_clock(res)

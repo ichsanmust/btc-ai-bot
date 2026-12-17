@@ -14,15 +14,15 @@ from pathlib import Path
 
 from sqlalchemy import event
 
-import bot.models  # noqa: F401  (daftarkan tabel ke Base.metadata)
 from bot.ai.agents import EntryAgent, PositionManager
-from bot.broker import FeeConfig, PaperBroker
+from bot.broker import ACTIVE, FeeConfig, PaperBroker
 from bot.db import Base, make_engine, make_session_factory, seed_defaults
 from bot.engine.ai_runner import AIRunner
 from bot.engine.runner import N_4H, N_5M
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub
 from bot.market.types import Candle
+from bot.models import Trade
 from bot.notifier import Notifier
 from bot.performance import resolve_counterfactuals
 from bot.replay.data import Mask, Series, minute_candles, tick_path
@@ -49,6 +49,7 @@ class WindowResult:
     stopped: str | None
     started_ts: int
     ended_ts: int
+    open_at_stop: dict[str, int]  # trade OPEN/PENDING per akun saat loop berhenti (metrik: mark to market)
 
 
 class _LimitWatch:
@@ -161,6 +162,7 @@ class _Replay:
                 # Batas b dijalankan pada b+5: setelah tick pertama candle berikutnya (ts=b) agar jam
                 # tidak mundur. Bila ada celah data, batasnya jatuh sebelum candle ini.
                 if pending is not None and pending[0] + LOOP_DELAY <= ticks[0][0]:
+                    log.warning("celah data 5m: %d -> %d, batas di antaranya dilewati", pending[0], c.time)
                     if await self._step_boundary(pending):
                         break
                     pending = None
@@ -170,6 +172,10 @@ class _Replay:
                 for ts, p in ticks[1:]:
                     await self._tick(ts, p)
                 pending = (c.time + STEP_5M, c.close)
+            else:  # data habis sebelum semua posisi tutup dan sebelum batas waktu
+                if not self._flat():
+                    log.warning("replay dihentikan: data habis dengan posisi masih terbuka")
+                    return "data_end"
         except CallLimitReached as e:
             log.warning("replay dihentikan: %s", e)
             return "max_calls"
@@ -183,8 +189,16 @@ class _Replay:
         await self._boundary(b, price)
         return b >= self.end and (self._flat() or b >= self.cap)
 
+    def open_trades(self) -> dict[str, int]:
+        with self.sf() as s:
+            return {acc: s.query(Trade).filter(Trade.account == acc, Trade.status.in_(ACTIVE)).count()
+                    for acc in ("AI", "T1")}
+
     async def resolve(self) -> None:
-        series, now = self.series, self.clock
+        """Counterfactual post-hoc: jalur 'ditahan' boleh melihat semua data yang dimuat (sampai candle 5m
+        terakhir), tidak hanya sampai jam akhir replay."""
+        series = self.series
+        now = series.c5m[-1].time + STEP_5M if series.c5m else self.clock
 
         async def fetch_1m(a: int, b: int) -> list[Candle]:
             i = bisect.bisect_left(self._times5, a - a % STEP_5M)
@@ -215,8 +229,9 @@ async def run_window(window, series: Series, mask: Mask, llm, settings: dict, db
             seed_defaults(s, start)
         replay = _Replay(start, end, end + max_hold * H + H, series, sf, _LimitWatch(llm), env)
         stopped = await replay.run()
+        open_at_stop = replay.open_trades()
         await replay.resolve()
     finally:
         engine.dispose()
     return WindowResult(window.name, db_path, llm.calls, llm.prompt_tokens, llm.completion_tokens, stopped,
-                        start, replay.clock)
+                        start, replay.clock, open_at_stop)
