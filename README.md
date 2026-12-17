@@ -65,6 +65,24 @@ Uji paritas T1 butuh `data/binance/`; tanpa data itu tes memberi pesan jelas.
 
 Prinsip hemat token tanpa mengubah informasi untuk AI (format ringkas, urutan prompt untuk cache), kondisi NanoGPT sekarang, dan catatan prompt caching kalau nanti pindah ke Claude API: [`docs/efisiensi-llm.md`](docs/efisiensi-llm.md).
 
+## Replay historis
+
+Menjalankan Entry Agent + Position Manager dengan mesin bot asli di data candle Binance (`data/binance/`) untuk 4 jendela tetap 14 hari (naik, turun, sideways, volatil), lalu membuat laporan HTML AI vs T1. Tidak menyentuh database live, Telegram, atau web. LLM yang dipakai sama dengan bot (NanoGPT, model dari `LLM_MODEL` di `.env` atau `--model`).
+
+```bash
+.venv/bin/python -m bot.replay windows
+.venv/bin/python -m bot.replay run --windows turun-1 --label coba --max-calls 30
+.venv/bin/python -m bot.replay compare data/replay/<run_a> data/replay/<run_b>
+.venv/bin/python -m bot.replay report data/replay/<run_id>
+```
+
+- Biaya: ±386 panggilan LLM dan ±3 juta token input per jendela. `run` menampilkan perkiraan dan minta konfirmasi; `--max-calls` membatasi total panggilan satu run.
+- Hasil di `data/replay/<run_id>/`: satu SQLite per jendela, `meta.json`, `report.html`.
+- Tanggal dan harga disamarkan (tahun 2031–2033, harga ×0.85–1.15) supaya AI tidak mengenali kejadian; laporan menampilkan nilai asli. `--no-mask` mematikannya, `--seed` membuat penyamaran bisa diulang.
+- Keputusan LLM tidak selalu sama untuk prompt yang sama (16–21% berbeda), jadi bandingkan beberapa run sebelum menyimpulkan.
+
+Desain: [spec](docs/superpowers/specs/2026-12-17-replay-historis-design.md).
+
 ## Arti R
 
 R = PnL bersih (sudah dikurangi fee dan funding) dibagi `risk_usdt` awal trade. Trade yang kena SL penuh kira-kira -1R; TP 2R berarti untung dua kali risiko awal. Semua statistik memakai R agar adil antar-akun walau ukuran equity berbeda.
