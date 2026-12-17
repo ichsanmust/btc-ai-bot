@@ -95,14 +95,18 @@ def test_manage_prompt_states_routine_tighten_rule():
 
 
 def test_entry_prompt_is_selective():
-    for s in ("NO_TRADE adalah jawaban bawaan", "1–2 trade per hari", "REENTRY", "level jelas"):
+    for s in ("NO_TRADE adalah jawaban bawaan", "ema20_4h", "ema50_4h", "candles_1d", "1–2 trade per hari", "REENTRY"):
         assert s in ENTRY_SYSTEM
     assert '{"action": "LONG|SHORT|NO_TRADE"' in ENTRY_SYSTEM
     sys_, _ = build_entry_prompt(CTX, STATUS, "REENTRY")
     assert "NO_TRADE adalah jawaban bawaan" in sys_
 
 
-def test_entry_prompt_uses_trend_filter():
-    assert "trend_filter" in ENTRY_SYSTEM and "allowed" in ENTRY_SYSTEM
-    assert "beberapa hari terakhir" not in ENTRY_SYSTEM
-    assert "Tren 4h dan 1d sudah dicek kode" in ENTRY_SYSTEM
+def test_trend_filter_not_shown_to_ai():
+    # versi hemat: filter kode hanya melewati jam; AI menilai tren sendiri seperti entry-tighten
+    ctx = {"price": 100000, "trend_filter": {"trend_4h": "UP", "trend_1d": "UP", "allowed": "LONG"}}
+    _, user = build_entry_prompt(ctx, STATUS, "ENTRY")
+    assert "trend_filter" not in user and "allowed" not in user
+    _, user = build_manage_prompt(ctx, STATUS, POS, "HOUR_CLOSE")
+    assert "trend_filter" not in user
+    assert "trend_filter" not in ENTRY_SYSTEM

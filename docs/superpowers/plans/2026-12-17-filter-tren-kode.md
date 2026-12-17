@@ -1,6 +1,6 @@
 # Filter Tren di Kode Implementation Plan
 
-Status: Selesai (2026-12-17, kode `801deeb..0f389be`; replay TIDAK lolos kriteria, tidak di-merge)
+Status: Sedang dikerjakan (revisi versi hemat, mulai 2026-12-17; versi pertama tidak lolos)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -121,4 +121,10 @@ Per jendela (trade, rata-rata R s1 / s2): naik 12/14, −0,04/+0,18 · turun 44/
 Kriteria spec: token turun ≥ 30% — lolos. Rata-rata R turun 0,24R (batas 0,09R) — gagal. Max drawdown 24,9R > 8,4R — gagal.
 
 Penyebab yang terlihat: SHORT melonjak di turun-1 (12–13 → 42–44 trade) dan volatil-1 (7–9 → 23–24). Saat penilaian tren dipindah ke kode dan prompt berkata "jangan menilai ulang tren", AI memperlakukan `allowed` sebagai ajakan masuk, bukan izin. Penilaian tren oleh AI sendiri di entry-tighten ternyata ikut menyaring setup buruk.
+
+## Revisi: versi hemat (keputusan pemilik 2026-12-17)
+
+- Prompt Entry dikembalikan persis ke entry-tighten (AI menilai tren 4h/1d sendiri).
+- `trend_filter` tetap dihitung di konteks dan dipakai kode untuk melewati jam yang tidak searah (0 token), tetapi tidak ditunjukkan ke AI (`_HIDDEN_KEYS` di `bot/ai/prompts.py`). Penolakan `trend_mismatch` tetap ada sebagai pengaman.
+- Uji: replay 2 seed vs entry-tighten, kriteria sama dengan spec.
 

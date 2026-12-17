@@ -55,7 +55,7 @@ Bug fix:
 | 2026-12-17 | Reset Daily Brake manual (tombol Dashboard + saat periode baru) | — | [plan](plans/2026-12-17-daily-brake-reset.md) | Selesai (aktif di lokal sejak 17 Des 06:22) | `1bc30b9..2f093b4` |
 | 2026-12-17 | Replay historis untuk mengukur keputusan AI (CLI + laporan HTML) | [design](specs/2026-12-17-replay-historis-design.md) | [plan](plans/2026-12-17-replay-historis.md) | Selesai (2026-12-17, `1be23d7..7a878a3`; uji NanoGPT asli 30 panggilan di turun-1 berhasil) | — |
 | 2026-12-17 | Varian gabungan Entry selektif (prompt) + TIGHTEN_SL lebih jarang (kode), diuji lewat replay | [design](specs/2026-12-17-varian-entry-tighten-design.md) | [plan](plans/2026-12-17-varian-entry-tighten.md) | Selesai (2026-12-17, replay lolos kriteria; aktif di lokal sejak 17 Des 17:07) | `689734b..1e9f66e` |
-| 2026-12-17 | Filter tren 4h+1d di kode sebelum Entry Agent (lewati LLM bila tidak searah) | [design](specs/2026-12-17-filter-tren-kode-design.md) | [plan](plans/2026-12-17-filter-tren-kode.md) | Selesai (2026-12-17, replay TIDAK lolos: −0,24R/trade, DD 24R; tidak di-merge) | `801deeb..0f389be` |
+| 2026-12-17 | Filter tren 4h+1d di kode sebelum Entry Agent (lewati LLM bila tidak searah) | [design](specs/2026-12-17-filter-tren-kode-design.md) | [plan](plans/2026-12-17-filter-tren-kode.md) | Sedang dikerjakan (revisi versi hemat; versi pertama TIDAK lolos: −0,24R/trade, DD 24R) | — |
 
 ## Daftar bug fix
 

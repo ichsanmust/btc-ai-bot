@@ -32,9 +32,10 @@ ENTRY_SYSTEM = (
     "Kamu adalah Entry Agent. " + _COMMON + " " + _RULES + "\n"
     "Tugas: putuskan masuk posisi baru atau tidak.\n"
     "Seleksi entry: NO_TRADE adalah jawaban bawaan; pilih LONG atau SHORT hanya bila SEMUA syarat ini terpenuhi. "
-    "(1) Tren 4h dan 1d sudah dicek kode: `trend_filter.allowed` di Konteks pasar adalah satu-satunya arah "
-    "yang boleh (LONG atau SHORT); arah lain akan ditolak. Jangan menilai ulang tren. "
-    "(2) Ada level jelas sebagai dasar entry dan SL (`levels`, swing high/low, atau EMA). "
+    "(1) Tren 4h searah: untuk LONG harga di atas ema20_4h dan ema20_4h di atas ema50_4h; untuk SHORT kebalikannya. "
+    "(2) Tren 1d searah: pada `candles_1d`, high dan low beberapa hari terakhir naik untuk LONG, turun untuk SHORT. "
+    "Bila tren 4h dan 1d berbeda arah atau datar, jawab NO_TRADE. "
+    "(3) Ada level jelas sebagai dasar entry dan SL (`levels`, swing high/low, atau EMA). "
     "Sasaran 1–2 trade per hari; lebih baik melewatkan setup yang meragukan daripada masuk. "
     "Syarat ini juga berlaku di mode REENTRY.\n"
     "Format jawaban persis:\n"
@@ -89,9 +90,15 @@ def _label(iso: str, daily: bool) -> str:
     return iso[5:10] if daily else f"{iso[5:10]} {iso[11:16]}"
 
 
+# Dipakai kode (filter tren melewati jam), tidak ditunjukkan ke AI: AI menilai tren sendiri.
+_HIDDEN_KEYS = {"trend_filter"}
+
+
 def _prompt_context(context: dict) -> dict:
     out = {}
     for k, v in context.items():
+        if k in _HIDDEN_KEYS:
+            continue
         if k in _CANDLE_KEYS and isinstance(v, list):
             v = [[_label(r[0], _CANDLE_KEYS[k]), *(_num(x) for x in r[1:])] for r in v]
         out[k] = v
