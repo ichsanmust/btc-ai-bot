@@ -54,7 +54,7 @@ Bug fix:
 | 2026-12-16 | Pesan penolakan Risk Guard yang informatif (angka, batas, syarat lolos) | — | [plan](plans/2026-12-16-guard-detail.md) | Selesai | `12ca85f..8a28885` |
 | 2026-12-17 | Reset Daily Brake manual (tombol Dashboard + saat periode baru) | — | [plan](plans/2026-12-17-daily-brake-reset.md) | Selesai (aktif di lokal sejak 17 Des 06:22) | `1bc30b9..2f093b4` |
 | 2026-12-17 | Replay historis untuk mengukur keputusan AI (CLI + laporan HTML) | [design](specs/2026-12-17-replay-historis-design.md) | [plan](plans/2026-12-17-replay-historis.md) | Selesai (2026-12-17, `1be23d7..7a878a3`; uji NanoGPT asli 30 panggilan di turun-1 berhasil) | — |
-| 2026-12-17 | Varian gabungan Entry selektif (prompt) + TIGHTEN_SL lebih jarang (kode), diuji lewat replay | [design](specs/2026-12-17-varian-entry-tighten-design.md) | [plan](plans/2026-12-17-varian-entry-tighten.md) | Selesai (2026-12-17, replay lolos kriteria; belum di-merge, belum aktif) | `689734b..1e9f66e` |
+| 2026-12-17 | Varian gabungan Entry selektif (prompt) + TIGHTEN_SL lebih jarang (kode), diuji lewat replay | [design](specs/2026-12-17-varian-entry-tighten-design.md) | [plan](plans/2026-12-17-varian-entry-tighten.md) | Selesai (2026-12-17, replay lolos kriteria; aktif di lokal sejak 17 Des 17:07) | `689734b..1e9f66e` |
 
 ## Daftar bug fix
 
