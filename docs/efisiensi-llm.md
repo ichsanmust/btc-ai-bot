@@ -1,6 +1,6 @@
 # Efisiensi panggilan LLM (token dan cache)
 
-Catatan dasar supaya pemanggilan AI hemat token **tanpa mengurangi informasi yang dipakai AI untuk memutuskan**. Ditulis 2026-12-17. Belum ada yang diterapkan di kode.
+Catatan dasar supaya pemanggilan AI hemat token **tanpa mengurangi informasi yang dipakai AI untuk memutuskan**. Ditulis 2026-12-17. Yang sudah diterapkan: format candle minimal (lihat Hasil uji).
 
 ## Kondisi sekarang
 
@@ -13,7 +13,7 @@ Catatan dasar supaya pemanggilan AI hemat token **tanpa mengurangi informasi yan
 ## Prinsip yang berlaku di provider mana pun
 
 1. **Fokus ke input.** Output sudah kecil (±120 token) dan `reason` dibatasi 3 kalimat.
-2. **Ringkas format, jangan kurangi isi.** Candle sekarang ditulis `["2026-12-14T23:00:00Z", 45305.8, …, 49125904.0]`: tanggal lengkap diulang 92 kali, plus kurung dan `.0` yang tidak perlu. Format tabel (satu baris judul kolom + label jam pendek + angka) memotong bagian candle ±43%, atau seluruh prompt ±29%, dengan angka yang sama persis.
+2. **Ringkas format, jangan kurangi isi.** Candle sekarang ditulis `["2026-12-14T23:00:00Z", 45305.8, …, 49125904.0]`: tanggal lengkap diulang 92 kali, plus kurung dan `.0` yang tidak perlu. Format tabel memotong lebih banyak, tapi terbukti menggeser keputusan AI dan ditolak. Yang dipakai adalah versi minimal: struktur JSON sama, hanya tanggal candle dipendekkan dan `.0` dibuang (lihat Hasil uji).
 3. **Jangan mengurangi informasi** (jumlah candle, indikator) demi hemat token. Itu mengubah keputusan, jadi harus diukur sebagai perubahan strategi.
 4. **Urutkan dari yang paling stabil ke yang paling berubah**: aturan (system) → candle 1d → candle 4h → candle 1h → status, posisi, harga sekarang. Cache provider bekerja dengan *prefix match*: satu byte yang berbeda membatalkan semua yang ada sesudahnya.
 5. **Serialisasi harus deterministik.** Urutan key JSON tetap. Jangan ada timestamp, ID acak, atau jam sekarang di bagian depan prompt.
@@ -50,11 +50,28 @@ Dicek 2026-12-17. Cek ulang dokumentasi terbaru saat benar-benar pindah.
 - Pilihan model (Opus/Sonnet/Haiku) diputuskan pemilik. Model yang berbeda bisa memberi keputusan trading yang berbeda, jadi diuji dulu lewat replay.
 - Format jawaban JSON yang sekarang diminta lewat prompt bisa diganti dengan structured outputs (`output_config.format`), supaya jawaban tidak pernah gagal dibaca.
 
+## Hasil uji format (2026-12-17)
+
+56 prompt asli di `ai_decisions` dikirim ulang dengan `scripts/llm_format_check.py`: format lama 2× dan format baru 1×, system prompt asli tetap. Hasil mentah ada di `data/llm_format_check/` (tidak masuk git).
+
+| | Versi tabel (candle di luar JSON, JSON tanpa spasi, urutan 1d→4h→1h) | Versi minimal (struktur JSON sama, hanya tanggal candle dipendekkan dan `.0` dibuang) |
+|---|---|---|
+| Hemat token input | 23,9% | 15,9% (7.662 → 6.442) |
+| Aksi sama, lama vs lama | 84% | 79% |
+| Aksi sama, lama vs baru | 63–71% | 70–71% |
+| Sinyal trade Entry dari 39 (lama di uji yang sama) | 3 (14 dan 19) | 12 (17 dan 15) |
+
+- **Versi tabel ditolak.** Keputusan AI bergeser jelas ke NO_TRADE (11 kasus SHORT jadi NO_TRADE) dan muncul lagi "Daily Brake aktif" yang palsu. Bagi model ini, susunan dan urutan data mengubah cara membaca pasar.
+- **Versi minimal dipakai atas keputusan pemilik.** Pergeserannya jauh lebih kecil tapi masih sedikit ke arah hati-hati (12 sinyal trade vs 14–19 di format lama). Dengan 56 sampel, ini belum pasti nyata. Pantau jumlah trade setelah aktif. Rollback cukup `git revert` commit-nya.
+- **Variasi alami LLM besar.** Prompt yang sama persis memberi aksi berbeda di 16–21% kasus (temperature 0.2). Setiap perbandingan prompt, termasuk replay, perlu diulang beberapa kali.
+- Pelajaran: perubahan format prompt adalah perubahan strategi, bukan sekadar penghematan. Selalu uji dengan skrip ini atau replay sebelum dipakai.
+
 ## Status
 
 | Langkah | Status |
 |---|---|
-| Format candle ringkas + uji ulang prompt tersimpan | Belum, menunggu keputusan pemilik |
+| Format candle minimal (−15,9% token) | Dipakai, di branch `feat/prompt-candle-ringkas` |
+| Format tabel (−23,9% token) | Ditolak: menggeser keputusan ke NO_TRADE |
 | Catat `cached_tokens` dari respons NanoGPT | Belum |
 | Urutan prompt stabil → berubah | Belum |
 | Migrasi ke Claude API | Rencana, belum diputuskan |
