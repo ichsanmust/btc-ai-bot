@@ -53,7 +53,7 @@ Bug fix:
 | 2026-12-16 | Polish UI hasil Gemini (9 temuan review) | — | [plan](plans/2026-12-16-ui-polish-gemini.md) | Selesai | `0590d34..89aa39a` |
 | 2026-12-16 | Pesan penolakan Risk Guard yang informatif (angka, batas, syarat lolos) | — | [plan](plans/2026-12-16-guard-detail.md) | Selesai | `12ca85f..8a28885` |
 | 2026-12-17 | Reset Daily Brake manual (tombol Dashboard + saat periode baru) | — | [plan](plans/2026-12-17-daily-brake-reset.md) | Selesai (aktif di lokal sejak 17 Des 06:22) | `1bc30b9..2f093b4` |
-| 2026-12-17 | Replay historis untuk mengukur keputusan AI (CLI + laporan HTML) | [design](specs/2026-12-17-replay-historis-design.md) | — | Disetujui | — |
+| 2026-12-17 | Replay historis untuk mengukur keputusan AI (CLI + laporan HTML) | [design](specs/2026-12-17-replay-historis-design.md) | [plan](plans/2026-12-17-replay-historis.md) | Disetujui (plan Draft) | — |
 
 ## Daftar bug fix
 
