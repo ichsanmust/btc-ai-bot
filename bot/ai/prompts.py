@@ -66,10 +66,34 @@ def _dump(obj) -> str:
     return json.dumps(obj, ensure_ascii=False, default=str)
 
 
+# Minimal token saving (docs/efisiensi-llm.md): same JSON structure, key order and separators as before;
+# only candle rows drop the repeated year/seconds and meaningless ".0". A bigger reformat (tables outside
+# the JSON) shifted the AI's decisions in the stored-prompt check, so nothing else changes here.
+_CANDLE_KEYS = {"candles_1h": False, "candles_4h": False, "candles_1d": True}
+
+
+def _num(v):
+    return int(v) if isinstance(v, float) and v.is_integer() else v
+
+
+def _label(iso: str, daily: bool) -> str:
+    # "2026-12-14T23:00:00Z" -> "12-14 23:00" (daily: "12-14"); the full date is in time_utc
+    return iso[5:10] if daily else f"{iso[5:10]} {iso[11:16]}"
+
+
+def _prompt_context(context: dict) -> dict:
+    out = {}
+    for k, v in context.items():
+        if k in _CANDLE_KEYS and isinstance(v, list):
+            v = [[_label(r[0], _CANDLE_KEYS[k]), *(_num(x) for x in r[1:])] for r in v]
+        out[k] = v
+    return out
+
+
 def build_entry_prompt(context: dict, status: dict, mode: Literal["ENTRY", "REENTRY"],
                        sl_event: dict | None = None) -> tuple[str, str]:
     system = ENTRY_SYSTEM + (REENTRY_NOTE if mode == "REENTRY" else "")
-    parts = [f"Mode: {mode}", f"Konteks pasar: {_dump(context)}", f"Status bot: {_dump(status)}"]
+    parts = [f"Mode: {mode}", f"Konteks pasar: {_dump(_prompt_context(context))}", f"Status bot: {_dump(status)}"]
     if sl_event is not None:
         parts.append(f"Kejadian SL: {_dump(sl_event)}")
     return system, "\n".join(parts)
@@ -79,7 +103,7 @@ def build_manage_prompt(context: dict, status: dict, position: dict, trigger: st
     user = "\n".join([
         f"Pemicu: {trigger}",
         f"Posisi: {_dump(position)}",
-        f"Konteks pasar: {_dump(context)}",
+        f"Konteks pasar: {_dump(_prompt_context(context))}",
         f"Status bot: {_dump(status)}",
     ])
     return MANAGE_SYSTEM, user
