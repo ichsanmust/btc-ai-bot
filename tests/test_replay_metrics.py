@@ -139,7 +139,7 @@ def _audit_series(path_by_candle):
 
 
 def test_no_trade_audit_long_short_outcomes(tmp_path):
-    ts = T0 + 30 * H + 100  # candle 5m ke-360 memuat ts; ATR1h = 2.0 -> SL 2.0, TP 3.0
+    ts = T0 + 30 * H + 305  # b+5, b = awal candle 361; candle 360 = candle tutup terakhir; ATR1h = 2.0 -> SL 2.0, TP 3.0
     k = 360
     series = _audit_series({k + 2: (103.5, 99.9), k + 40: (100.0, 97.5)})
     # LONG: TP (103 >= 103) di k+2 tanpa SL; SHORT: SL (high 103.5 >= 102) di k+2 lebih dulu
@@ -149,8 +149,18 @@ def test_no_trade_audit_long_short_outcomes(tmp_path):
     assert a["up6h_atr"] == pytest.approx(1.75) and a["dn6h_atr"] == pytest.approx(-1.25)
 
 
+def test_no_trade_audit_enters_at_last_closed_candle_close(tmp_path):
+    ts = T0 + 30 * H + 305  # keputusan di b+5: candle 360 tutup di b, candle 361 baru berjalan
+    series = _audit_series({})
+    series.c5m[360] = Candle(series.c5m[360].time, 100, 100, 100, 100, 1)
+    series.c5m[361] = Candle(series.c5m[361].time, 100, 102, 100, 101, 1)
+    out = window_metrics(build_db(tmp_path, decisions=[dec(1, ts, "NO_TRADE")]), series, Mask.none())
+    # entry = close candle 360 (100); candle 361 ikut jalur ke depan: (102 - 100) / ATR 2.0
+    assert out["no_trade_audit"][0]["up6h_atr"] == pytest.approx(1.0)
+
+
 def test_no_trade_audit_same_candle_counts_sl_and_none(tmp_path):
-    ts = T0 + 30 * H + 100
+    ts = T0 + 30 * H + 305
     k = 360
     both = _audit_series({k + 1: (104.0, 97.0)})
     flat = _audit_series({})

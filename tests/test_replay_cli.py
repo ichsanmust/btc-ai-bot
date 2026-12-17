@@ -112,3 +112,71 @@ def test_report_rebuilds_identically_and_compare_writes_html(monkeypatch, tmp_pa
 
 def test_report_missing_meta_exits_2(tmp_path, capsys):
     assert cli.main(["report", str(tmp_path)]) == 2
+
+
+def test_per_window_counts_are_deltas_and_header_total_is_global(monkeypatch, tmp_path):
+    llm = ScriptedLLM()
+    run_dir = _run(monkeypatch, tmp_path, "dua", llm, names=("w1", "w2"))
+    meta = json.loads((run_dir / "meta.json").read_text())
+    calls = [w["calls"] for w in meta["windows"]]
+    assert len(calls) == 2 and all(c > 0 for c in calls)
+    assert sum(calls) == len(llm.prompts)
+    assert sum(w["prompt_tokens"] for w in meta["windows"]) == 100 * len(llm.prompts)
+    assert sum(w["completion_tokens"] for w in meta["windows"]) == 20 * len(llm.prompts)
+    assert f"Panggilan LLM: {len(llm.prompts)} " in (run_dir / "report.html").read_text()
+
+
+def test_meta_written_per_window_and_partial_report_on_error(monkeypatch, tmp_path):
+    _setup(monkeypatch, ("w1", "w2"))
+    real = cli.run_window
+    seen = []
+
+    async def flaky(w, *a, **k):
+        if w.name == "w2":
+            raise RuntimeError("meledak")
+        seen.append(w.name)
+        return await real(w, *a, **k)
+    monkeypatch.setattr(cli, "run_window", flaky)
+    with pytest.raises(RuntimeError):
+        cli.main(_args(tmp_path, "--yes"), llm_factory=lambda e: ScriptedLLM(), env=_env())
+    run_dir = next((tmp_path / "out").iterdir())
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert [w["name"] for w in meta["windows"]] == ["w1"]
+    assert (run_dir / "report.html").exists()
+    (run_dir / "report.html").unlink()
+    assert cli.main(["report", str(run_dir), "--data-dir", str(tmp_path / "bin")]) == 0
+    assert (run_dir / "report.html").exists()
+
+
+def test_meta_records_trading_env_and_report_shows_it(monkeypatch, tmp_path):
+    run_dir = _run(monkeypatch, tmp_path, "env", ScriptedLLM())
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert set(meta["env"]) == set(cli.ENV_KEYS) and meta["env"]["taker_fee_pct"] == _env().taker_fee_pct
+    assert "taker_fee_pct" in (run_dir / "report.html").read_text()
+
+
+def test_mask_depends_on_seed_and_window_not_position(monkeypatch, tmp_path):
+    calls = []
+    RealMask = cli.Mask
+
+    class SpyMask(RealMask):
+        @staticmethod
+        def random(seed, start):
+            calls.append((seed, start))
+            return RealMask(0, 1.0)
+    monkeypatch.setattr(cli, "Mask", SpyMask)
+    _setup(monkeypatch, ("w1", "w2"))
+    args = ["run", "--label", "m", "--seed", "7", "--model", "m", "--yes", "--windows", "w2",
+            "--data-dir", str(tmp_path / "bin"), "--out-dir", str(tmp_path / "out")]
+    assert cli.main(args, llm_factory=lambda e: ScriptedLLM(), env=_env()) == 0
+    assert calls == [(7, START)]
+
+
+def test_unknown_settings_key_rejected_before_prompt_and_llm(monkeypatch, tmp_path, capsys):
+    _setup(monkeypatch)
+    p = tmp_path / "bad.json"
+    p.write_text(json.dumps({"max_hold_hours": 4, "tidak_ada": 1}))
+    monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("tidak boleh bertanya"))
+    assert cli.main(_args(tmp_path, "--settings", str(p)), llm_factory=boom_factory, env=_env()) == 2
+    assert "tidak_ada" in capsys.readouterr().out
+    assert not (tmp_path / "out").exists()

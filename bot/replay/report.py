@@ -92,12 +92,12 @@ def _page(title: str, body: str, script: str = "") -> str:
 
 
 def _stopped_text(w: dict) -> str:
-    st = w.get("stopped")
+    st, n = w.get("stopped"), w.get("open_at_stop")
     if not st:
-        return DASH
+        return f"batas waktu, {n} trade T1 terbuka (ditandai pasar)" if n else DASH
     txt = STOP_TEXT.get(st, str(st))
-    if w.get("open_at_stop"):
-        txt += f" ({w['open_at_stop']} trade terbuka ditandai ke harga pasar)"
+    if n:
+        txt += f" ({n} trade terbuka ditandai ke harga pasar)"
     return txt
 
 
@@ -112,6 +112,9 @@ def _header(meta: dict) -> str:
     dur = meta.get("duration_s")
     dur_txt = DASH if dur is None else f"{dur / 60:.1f} menit"
     settings = meta.get("settings") or {}
+    env_vals = meta.get("env") or {}
+    env_txt = " · ".join(f"{_e(k)} {_e(v)}" for k, v in env_vals.items())
+    env_html = f'<div class="muted">Env trading: {env_txt}</div>' if env_txt else ""
     set_rows = "".join(f"<tr><td class='l'>{_e(k)}</td><td>{_e(v)}</td></tr>" for k, v in sorted(settings.items()))
     win_rows = []
     for w in wins:
@@ -133,7 +136,7 @@ def _header(meta: dict) -> str:
         f'<div class="card"><div>Panggilan LLM: {calls} · token prompt {ptok} · token jawaban {ctok}'
         f" · trade terbuka saat berhenti: {open_n}</div>{win_tbl}</div>"
         f'<div class="card"><h3>Keterbatasan</h3><ul>{limits}</ul></div>'
-        f'<details class="card"><summary>Setting ({len(settings)})</summary>'
+        f'<details class="card"><summary>Setting ({len(settings)})</summary>{env_html}'
         f'<table><tbody>{set_rows}</tbody></table></details>')
 
 
@@ -174,6 +177,20 @@ def _pm_section(per_window: dict[str, dict], total: dict) -> str:
     return ("<h2>Position Manager</h2><p class='muted'>R aktual vs R bila posisi dibiarkan (hold), per aksi "
             "pertama PM. Selisih positif berarti PM menolong.</p>"
             + _table(["Jendela", "Aksi", "Jumlah", "R aktual", "R hold", "Selisih"], body))
+
+
+def _decisions_summary(per_window: dict[str, dict], total: dict) -> str:
+    def acts(m):
+        return ", ".join(f"{_e(r)} {_e(a)}:{n}" for r in ("ENTRY", "MANAGE")
+                         for a, n in sorted((m.get("decisions") or {}).get(r, {}).items())) or DASH
+
+    def rejects(m):
+        g = m.get("guard_rejects") or {}
+        return ", ".join(f"{_e(k)}:{v}" for k, v in sorted(g.items())) or DASH
+    rows = [f"<tr><td class='l'>{_e(n)}</td><td class='l'>{acts(m)}</td><td class='l'>{rejects(m)}</td></tr>"
+            for n, m in [*per_window.items(), ("TOTAL", total)]]
+    return ("<h2>Keputusan per aksi dan penolakan Risk Guard</h2>"
+            + _table(["Jendela", "Keputusan per aksi (peran aksi:jumlah)", "Penolakan Risk Guard per alasan"], rows))
 
 
 def _audit_section(total: dict) -> str:
@@ -245,7 +262,7 @@ def render_run(meta: dict, per_window: dict[str, dict], total: dict) -> str:
                      "hasil belum bermakna secara statistik.</div>")
     headline += "</div>"
     body = (_header(meta) + "<h2>Ringkasan AI vs T1</h2>" + headline + _table(SUMMARY_HEAD, srows)
-            + _pm_section(per_window, total) + _audit_section(total) + _trades_section(total)
+            + _decisions_summary(per_window, total) + _pm_section(per_window, total) + _audit_section(total) + _trades_section(total)
             + _decisions_section(total))
     return _page(f"Replay {meta.get('label', '')}", body, FILTER_JS)
 
@@ -280,8 +297,9 @@ def _diff_rows(name: str, a: dict, b: dict) -> list[str]:
             fmt = _pct if pct else (lambda v, nd=nd: _num(v, nd))
             diff = None if va is None or vb is None else vb - va
             dtxt = DASH if diff is None else (f"{diff * 100:+.0f} poin" if pct else _num(diff, nd, True))
+            cls = _cls(-diff if diff is not None and key == "max_dd_r" else diff)  # DD lebih kecil = lebih baik
             rows.append(f"<tr><td class='l'>{_e(name)}</td><td class='l'>{label}</td><td class='l'>{title}</td>"
-                        f"<td>{fmt(va)}</td><td>{fmt(vb)}</td>" + _td(dtxt, _cls(diff)) + "</tr>")
+                        f"<td>{fmt(va)}</td><td>{fmt(vb)}</td>" + _td(dtxt, cls) + "</tr>")
     return rows
 
 

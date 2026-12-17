@@ -87,9 +87,10 @@ def _atr_at(series: Series, ts: int) -> float | None:
 
 def _audit_one(series: Series, times: list[int], ts: int) -> dict:
     out = {"ts": ts, "up6h_atr": None, "dn6h_atr": None, "long": None, "short": None}
-    k = bisect.bisect_right(times, ts) - 1
+    # entry = close candle 5m terakhir yang sudah TUTUP (keputusan dicatat di b+5, candle b masih berjalan)
+    k = bisect.bisect_right(times, ts - CANDLE) - 1
     atr = _atr_at(series, ts)
-    if k < 0 or ts >= times[k] + CANDLE or atr is None:
+    if k < 0 or atr is None:
         return out
     entry = series.c5m[k].close
     nxt = series.c5m[k + 1:]

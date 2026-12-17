@@ -24,6 +24,7 @@ from bot.settings_store import BotSettings
 DEFAULT_DATA_DIR = "data/binance"
 DEFAULT_OUT_DIR = "data/replay"
 WINDOW_HOURS = 14 * 24
+ENV_KEYS = ("taker_fee_pct", "maker_fee_pct", "slippage_pct", "liq_buffer_pct", "mmr_fallback")
 
 
 def _date(ts: int) -> str:
@@ -87,19 +88,27 @@ def _cmd_run(args, env, factory) -> int:
     settings = asdict(BotSettings())
     if args.settings:
         try:
-            settings.update(json.loads(Path(args.settings).read_text()))
+            override = json.loads(Path(args.settings).read_text())
         except (OSError, ValueError) as e:
             print(f"Gagal membaca --settings {args.settings}: {e}")
             return 2
+        if not isinstance(override, dict):
+            print(f"--settings {args.settings} harus berisi objek JSON.")
+            return 2
+        bad = sorted(set(override) - set(settings))
+        if bad:
+            print(f"Kunci --settings tidak dikenal: {', '.join(bad)}. Kunci yang sah ada di BotSettings.")
+            return 2
+        settings.update(override)
     settings["llm_model"] = model
     seed = args.seed if args.seed is not None else random.randrange(2**31)
     data_dir = Path(args.data_dir)
 
     # Validasi data semua jendela dulu, sebelum LLM dibuat atau dipanggil.
     plan = []
-    for i, name in enumerate(names):
+    for name in names:
         w = all_windows[name]
-        mask = Mask.none() if args.no_mask else Mask.random(seed + i, w.start)
+        mask = Mask.none() if args.no_mask else Mask.random(seed, w.start)
         try:
             series = load_series(data_dir, w.start, w.end, mask)
         except DataMissing as e:
@@ -120,25 +129,43 @@ def _cmd_run(args, env, factory) -> int:
     llm = CountingLLM(factory(env), args.max_calls)
     t0 = time.time()
     wins_meta, loaded = [], {}
-    for w, mask, series in plan:
-        db_name = f"{w.name}.db"
-        res = asyncio.run(run_window(w, series, mask, llm, settings, run_dir / db_name, env))
-        loaded[w.name] = series
-        wins_meta.append({
-            "name": w.name, "regime": w.regime, "start_real": _date(w.start),
-            "start": w.start + mask.time_shift,
-            "mask": {"time_shift": mask.time_shift, "price_factor": mask.price_factor},
-            "calls": res.calls, "prompt_tokens": res.prompt_tokens, "completion_tokens": res.completion_tokens,
-            "stopped": res.stopped, "open_at_stop": sum(res.open_at_stop.values()),
-            "ended_ts": res.ended_ts, "db": db_name})
-        if res.stopped == "max_calls":
-            print(f"Berhenti di jendela {w.name}: batas panggilan tercapai; jendela berikutnya tidak dijalankan.")
-            break
-    meta = {"label": args.label, "run_id": run_id, "commit": _git("rev-parse", "HEAD") or "?",
-            "dirty": bool(_git("status", "--porcelain")), "model": model, "settings": settings,
-            "windows": wins_meta, "duration_s": round(time.time() - t0, 1), "seed": seed,
-            "masked": not args.no_mask}
-    (run_dir / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    trading_env = {k: getattr(env, k, None) for k in ENV_KEYS}
+
+    def write_meta() -> dict:
+        meta = {"label": args.label, "run_id": run_id, "commit": _git("rev-parse", "HEAD") or "?",
+                "dirty": bool(_git("status", "--porcelain")), "model": model, "settings": settings,
+                "env": trading_env, "windows": wins_meta, "duration_s": round(time.time() - t0, 1),
+                "seed": seed, "masked": not args.no_mask}
+        (run_dir / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+        return meta
+
+    completed = False
+    try:
+        for w, mask, series in plan:
+            db_name = f"{w.name}.db"
+            before = (llm.calls, llm.prompt_tokens, llm.completion_tokens)  # budget global, hitungan per jendela
+            res = asyncio.run(run_window(w, series, mask, llm, settings, run_dir / db_name, env))
+            loaded[w.name] = series
+            wins_meta.append({
+                "name": w.name, "regime": w.regime, "start_real": _date(w.start),
+                "start": w.start + mask.time_shift,
+                "mask": {"time_shift": mask.time_shift, "price_factor": mask.price_factor},
+                "calls": llm.calls - before[0], "prompt_tokens": llm.prompt_tokens - before[1],
+                "completion_tokens": llm.completion_tokens - before[2],
+                "stopped": res.stopped, "open_at_stop": sum(res.open_at_stop.values()),
+                "ended_ts": res.ended_ts, "db": db_name})
+            write_meta()
+            if res.stopped == "max_calls":
+                print(f"Berhenti di jendela {w.name}: batas panggilan tercapai; jendela berikutnya tidak dijalankan.")
+                break
+        completed = True
+    finally:
+        meta = write_meta()
+        if not completed and wins_meta:  # error atau Ctrl-C: laporan sebagian, upaya terbaik
+            try:
+                _write_report(meta, run_dir, data_dir, loaded)
+            except Exception as e:  # noqa: BLE001
+                print(f"Laporan sebagian gagal dibuat: {e}")
     print(f"Laporan: {_write_report(meta, run_dir, data_dir, loaded)}")
     return 0
 

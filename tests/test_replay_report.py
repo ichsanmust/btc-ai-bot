@@ -74,3 +74,32 @@ def test_compare_lists_hours_with_different_entry_actions():
     html = render_compare(META, combine([a]), {"w1": a}, {**META, "label": "uji-2"}, combine([b]), {"w1": b})
     assert "uji-2" in html and "LONG +1.50R" in html and "NO_TRADE" in html
     assert html.count("1970-01-01 00:16") == 1  # ts 1000 berbeda; ts 4600 sama, tidak dicantumkan
+
+
+def test_report_shows_decision_counts_and_guard_rejects():
+    w = window(1, [trade()])
+    w["decisions"] = {"ENTRY": {"LONG": 3, "NO_TRADE": 2}, "MANAGE": {"HOLD": 4}}
+    w["guard_rejects"] = {"RR kecil": 2}
+    html = run_html(w)
+    assert "ENTRY LONG:3" in html and "ENTRY NO_TRADE:2" in html and "MANAGE HOLD:4" in html
+    assert "RR kecil:2" in html and html.count("RR kecil:2") == 2  # jendela + TOTAL
+
+
+def test_window_status_shows_open_count_when_time_cap_stop():
+    meta = {**META, "windows": [{**META["windows"][0], "stopped": None, "open_at_stop": 1}]}
+    html = render_run(meta, {"w1": window(1, [trade()])}, combine([window(1, [trade()])]))
+    assert "batas waktu, 1 trade T1 terbuka (ditandai pasar)" in html
+
+
+def test_header_shows_trading_env():
+    meta = {**META, "env": {"taker_fee_pct": 0.02, "slippage_pct": 0.05}}
+    html = render_run(meta, {"w1": window(0)}, combine([window(0)]))
+    assert "taker_fee_pct 0.02" in html and "slippage_pct 0.05" in html
+
+
+def test_compare_max_dd_color_inverted():
+    a, b = window(1, [trade()]), window(1, [trade()])
+    b["ai"] = {**b["ai"], "max_dd_r": 2.0}  # DD naik = lebih buruk (merah), a punya 1.0
+    html = render_compare(META, combine([a]), {"w1": a}, META, combine([b]), {"w1": b})
+    row = next(r for r in html.split("<tr>") if "Max DD (R)" in r and "AI" in r and "w1" in r)
+    assert "<td class=\"down\">+1.00" in row
