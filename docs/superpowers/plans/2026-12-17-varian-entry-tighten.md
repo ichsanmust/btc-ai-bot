@@ -1,6 +1,6 @@
 # Varian gabungan entry-tighten — Implementation Plan
 
-Status: Selesai (2026-12-17, kode `689734b..1e9f66e`; replay varian lolos kriteria, belum di-merge)
+Status: Selesai (2026-12-17, kode `689734b..1e9f66e`; replay varian lolos kriteria; merge `13946a9`, aktif di lokal sejak 17 Des 17:07 WIB)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
