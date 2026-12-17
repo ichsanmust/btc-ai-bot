@@ -333,3 +333,12 @@ Run patokan penuh (`prompt-v1`, 4 jendela, ±1.500 panggilan) **bukan** bagian p
 ## Urutan dan paralel
 
 Task 1 → 2 → 4 → 5 → 6 → 7 → 8. Task 3 tidak bergantung pada apa pun dan bisa dikerjakan bersamaan dengan Task 1 atau 2. Task 6 hanya butuh bentuk output Task 5, jadi bisa mulai setelah Interfaces Task 5 stabil.
+
+## Hasil dan langkah berikutnya (dicatat 2026-12-17)
+
+Uji NanoGPT 30 panggilan di `turun-1` (seed 1): 4,4 menit, 202.350 token prompt, 6 trade AI rata-rata −0,02R. Panggilan ±1,5 per jam simulasi (Position Manager sering dipanggil), jadi satu jendela 14 hari ±500 panggilan, bukan 386. Petunjuk awal (sampel terlalu kecil): 3 CLOSE_NOW = −2,66R, bila dibiarkan +4,90R.
+
+1. ~~Merge `feat/replay-historis` ke `main`.~~ Selesai 2026-12-17.
+2. Run patokan `prompt-v1`: 4 jendela dengan prompt dan setting sekarang (±2.000 panggilan, ±13 juta token). Butuh keputusan pemilik soal kuota. Ulangi minimal 2 kali (seed berbeda), karena jawaban LLM untuk prompt sama berbeda 16–21%.
+3. Perbaiki satu hal yang paling mungkin, lalu replay dan `compare` dengan patokan. Kandidat: Position Manager terlalu cepat CLOSE_NOW; Entry Agent terlalu sering NO_TRADE saat tren turun.
+4. Hanya perubahan yang menaikkan rata-rata R di replay (lebih dari selisih antar-run patokan) yang dipakai di bot live, lewat branch dan changelog seperti biasa.
