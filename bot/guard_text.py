@@ -12,7 +12,8 @@ GUARD_REASON_ID = {
     "not_tighter": "SL baru tidak lebih ketat dari SL sekarang (tidak boleh melebar)",
     "wrong_side": "SL baru melewati harga sekarang (salah sisi)",
     "too_close_to_price": "SL baru terlalu dekat dengan harga sekarang (< 0.3x ATR 1h)",
-    "bep_zone": "area BEP — pada cek rutin, SL baru harus mengunci profit > +0.25R",
+    "bep_zone": "area BEP — pada cek rutin, SL baru harus mengunci profit > +0.5R",
+    "r_too_low": "pada cek rutin, SL baru boleh diperketat setelah posisi minimal +1.0R",
     "already_released": "TP sudah dilepas sebelumnya (trailing stop sudah aktif)",
     "not_enough_profit": "profit berjalan belum mencapai +1.5R untuk melepas TP",
     "partial_done": "tutup 50% hanya boleh sekali per posisi",
@@ -134,6 +135,12 @@ def _bep(d):
     return f"SL baru mengunci {_signed(d['lock_r'])}R, minimal {float(d['min_r']):+.2f}R pada cek rutin", None, None
 
 
+def _r_low(d):
+    if not _need(d, "r_now", "min_r"):
+        return None
+    return f"Posisi baru {_signed(d['r_now'])}R, minimal {float(d['min_r']):+.2f}R pada cek rutin", None, None
+
+
 def _profit(d):
     if not _need(d, "profit_r", "need_r"):
         return None
@@ -177,6 +184,7 @@ _BUILDERS = {
     "wrong_side": _wrong_side_sl,
     "too_close_to_price": _too_close,
     "bep_zone": _bep,
+    "r_too_low": _r_low,
     "not_enough_profit": _profit,
     "max_entries": _entries,
     "losing_streak": _streak,

@@ -72,14 +72,14 @@ def test_tighten_rules():
     assert code(check_tighten_sl("LONG", 100_000, 99_000, 99_000, 98_500, 100_500, 500, False)) == "not_tighter"
     assert code(check_tighten_sl("LONG", 100_000, 99_000, 99_000, 100_100, 101_500, 500, False)) == "bep_zone"
     assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, 100_100, 101_500, 500, True) is None
-    assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, 100_400, 101_500, 500, False) is None
+    assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, 100_600, 101_500, 500, False) is None
     assert code(check_tighten_sl("LONG", 100_000, 99_000, 99_000, 101_400, 101_500, 500, True)) == "too_close_to_price"
 
 
 def test_tighten_wrong_side_and_short():
     assert code(check_tighten_sl("LONG", 100_000, 99_000, 99_000, 101_600, 101_500, 500, True)) == "wrong_side"
     assert code(check_tighten_sl("SHORT", 100_000, 101_000, 101_000, 101_500, 99_000, 500, False)) == "not_tighter"
-    assert check_tighten_sl("SHORT", 100_000, 101_000, 101_000, 99_600, 98_500, 500, False) is None
+    assert check_tighten_sl("SHORT", 100_000, 101_000, 101_000, 99_400, 98_500, 500, False) is None
 
 
 def test_release_tp_rules():
@@ -223,7 +223,7 @@ def test_tighten_details():
     assert d == {"dist": 100, "atr1h": 500, "atr_mult": pytest.approx(0.2), "limit_mult": 0.3,
                  "limit_dist": pytest.approx(150)}
     code_, d = check_tighten_sl("LONG", 100_000, 99_000, 99_000, 100_100, 101_500, 500, False)
-    assert code_ == "bep_zone" and d == {"lock_r": pytest.approx(0.1), "min_r": 0.25}
+    assert code_ == "bep_zone" and d == {"lock_r": pytest.approx(0.1), "min_r": 0.5}
     code_, d = check_tighten_sl("SHORT", 100_000, 101_000, 101_000, 99_900, 98_500, 500, False)
     assert code_ == "bep_zone" and d["lock_r"] == pytest.approx(0.1)
     assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, NAN, 101_500, 500, True) == ("invalid_number", None)
@@ -240,3 +240,24 @@ def test_zero_atr_detail_does_not_raise():
     # check_entry accepts atr 0 (finite): still sl_too_far as before, ratio unknown instead of a crash
     r = _entry("LONG", 100_000, 99_500, 101_400, 100_000, 0)
     assert r.reason == "sl_too_far" and r.detail["atr_mult"] is None
+
+
+def test_routine_tighten_needs_r_now_1():
+    code_, d = check_tighten_sl("LONG", 100_000, 99_000, 99_000, 100_300, 100_990, 500, False)
+    assert code_ == "r_too_low" and d == {"r_now": pytest.approx(0.99), "min_r": 1.0}
+    assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, 100_600, 101_000, 500, False) is None
+
+
+def test_routine_tighten_short_r_now():
+    assert code(check_tighten_sl("SHORT", 100_000, 101_000, 101_000, 99_700, 99_010, 500, False)) == "r_too_low"
+    assert check_tighten_sl("SHORT", 100_000, 101_000, 101_000, 99_400, 99_000, 500, False) is None
+
+
+def test_routine_lock_must_exceed_half_r():
+    code_, d = check_tighten_sl("LONG", 100_000, 99_000, 99_000, 100_500, 101_500, 500, False)
+    assert code_ == "bep_zone" and d["min_r"] == 0.5
+    assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, 100_510, 101_500, 500, False) is None
+
+
+def test_emergency_tighten_ignores_r_now():
+    assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, 99_500, 100_200, 500, True) is None

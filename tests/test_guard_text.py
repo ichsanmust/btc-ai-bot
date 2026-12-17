@@ -47,7 +47,8 @@ DETAILS = {
     "not_tighter": dict(sl_current=99500, new_sl=99000, side="LONG"),
     "wrong_side": dict(new_sl=100500, price=100000, side="LONG"),
     "too_close_to_price": dict(dist=50, atr1h=500, atr_mult=0.1, limit_mult=0.3, limit_dist=150),
-    "bep_zone": dict(lock_r=0.1, min_r=0.25),
+    "bep_zone": dict(lock_r=0.1, min_r=0.5),
+    "r_too_low": dict(r_now=0.6, min_r=1.0),
     "not_enough_profit": dict(profit_r=1.1, need_r=1.5),
     "max_entries": dict(entries=5, max=5),
     "losing_streak": dict(streak=3, max=3),
@@ -83,7 +84,8 @@ def test_other_formats():
         "jarak SL 120 = 0.24× ATR 1h, minimal 0.5× (≥ 250)")
     assert t("sl_too_far", DETAILS["sl_too_far"]).startswith(
         "jarak SL 2,000 = 4.00× ATR 1h, maksimal 3× (≤ 1,500)")
-    assert t("bep_zone", DETAILS["bep_zone"]).startswith("SL baru mengunci +0.10R, minimal +0.25R pada cek rutin")
+    assert t("bep_zone", DETAILS["bep_zone"]).startswith("SL baru mengunci +0.10R, minimal +0.50R pada cek rutin")
+    assert t("r_too_low", DETAILS["r_too_low"]).startswith("Posisi baru +0.60R, minimal +1.00R pada cek rutin")
     assert t("not_enough_profit", DETAILS["not_enough_profit"]).startswith(
         "profit berjalan +1.10R, perlu ≥ +1.50R untuk melepas TP")
     assert t("max_entries", DETAILS["max_entries"]) == "entry hari ini 5/5 (max_entries)"
