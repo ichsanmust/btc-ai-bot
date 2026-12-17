@@ -1,6 +1,6 @@
 # Filter Tren di Kode Implementation Plan
 
-Status: Sedang dikerjakan (mulai 2026-12-17)
+Status: Selesai (2026-12-17, kode `801deeb..0f389be`; replay TIDAK lolos kriteria, tidak di-merge)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -102,3 +102,23 @@ Tingkat: gampang · Model: haiku (dikerjakan langsung)
 
 - [ ] Baris Fitur di `docs/CHANGELOG.md` 2026-12-17 dengan rentang commit dan hasil replay, Deploy: belum.
 - [ ] Bagian "Hasil" dan status di plan ini, baris tabel `docs/superpowers/README.md`, memory `replay-langkah-berikutnya`.
+
+## Hasil
+
+Replay 2 seed di commit `0f389be` (run `data/replay/20261217-181029-trend-filter-s1`, `20261217-181032-trend-filter-s2`, 0 FAILED). Pembanding: entry-tighten s1/s2.
+
+| | Entry-tighten s1 / s2 | Filter tren s1 / s2 |
+|---|---|---|
+| Panggilan LLM | 1.515 / 1.414 | 682 / 695 (+728 / +734 jam dilewati filter) |
+| Token prompt | ±10,6 / ±9,6 juta | ±4,7 / ±4,8 juta (−55% / −50%) |
+| Trade AI | 57 / 52 | 85 / 84 |
+| Rata-rata R/trade | −0,035 / +0,027 | −0,254 / −0,232 |
+| Win rate | 35% / 42% | 29% / 30% |
+| Max drawdown (R) | 8,4 / 6,9 | 24,9 / 23,6 |
+
+Per jendela (trade, rata-rata R s1 / s2): naik 12/14, −0,04/+0,18 · turun 44/42, −0,31/−0,37 · sideways 5/5, −0,99/−0,91 · volatil 24/23, −0,10/−0,08. `trend_mismatch`: 0.
+
+Kriteria spec: token turun ≥ 30% — lolos. Rata-rata R turun 0,24R (batas 0,09R) — gagal. Max drawdown 24,9R > 8,4R — gagal.
+
+Penyebab yang terlihat: SHORT melonjak di turun-1 (12–13 → 42–44 trade) dan volatil-1 (7–9 → 23–24). Saat penilaian tren dipindah ke kode dan prompt berkata "jangan menilai ulang tren", AI memperlakukan `allowed` sebagai ajakan masuk, bukan izin. Penilaian tren oleh AI sendiri di entry-tighten ternyata ikut menyaring setup buruk.
+
