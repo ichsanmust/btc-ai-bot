@@ -92,3 +92,11 @@ def test_candle_context_not_mutated():
 def test_manage_prompt_states_routine_tighten_rule():
     assert "+1.0R" in MANAGE_SYSTEM and "+0.5R" in MANAGE_SYSTEM
     assert "0.25R" not in MANAGE_SYSTEM
+
+
+def test_entry_prompt_is_selective():
+    for s in ("NO_TRADE adalah jawaban bawaan", "ema20_4h", "ema50_4h", "candles_1d", "1–2 trade per hari", "REENTRY"):
+        assert s in ENTRY_SYSTEM
+    assert '{"action": "LONG|SHORT|NO_TRADE"' in ENTRY_SYSTEM
+    sys_, _ = build_entry_prompt(CTX, STATUS, "REENTRY")
+    assert "NO_TRADE adalah jawaban bawaan" in sys_

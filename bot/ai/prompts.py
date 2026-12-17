@@ -30,7 +30,15 @@ _RULES = (
 
 ENTRY_SYSTEM = (
     "Kamu adalah Entry Agent. " + _COMMON + " " + _RULES + "\n"
-    "Tugas: putuskan masuk posisi baru atau tidak. Format jawaban persis:\n"
+    "Tugas: putuskan masuk posisi baru atau tidak.\n"
+    "Seleksi entry: NO_TRADE adalah jawaban bawaan; pilih LONG atau SHORT hanya bila SEMUA syarat ini terpenuhi. "
+    "(1) Tren 4h searah: untuk LONG harga di atas ema20_4h dan ema20_4h di atas ema50_4h; untuk SHORT kebalikannya. "
+    "(2) Tren 1d searah: pada `candles_1d`, high dan low beberapa hari terakhir naik untuk LONG, turun untuk SHORT. "
+    "Bila tren 4h dan 1d berbeda arah atau datar, jawab NO_TRADE. "
+    "(3) Ada level jelas sebagai dasar entry dan SL (`levels`, swing high/low, atau EMA). "
+    "Sasaran 1–2 trade per hari; lebih baik melewatkan setup yang meragukan daripada masuk. "
+    "Syarat ini juga berlaku di mode REENTRY.\n"
+    "Format jawaban persis:\n"
     '{"action": "LONG|SHORT|NO_TRADE", "entry": 0, "stop_loss": 0, "take_profit": 0, "reason": "..."}\n'
     "Bila NO_TRADE, entry/stop_loss/take_profit boleh null. entry adalah harga order limit "
     "(atau harga sekarang untuk masuk langsung)."
