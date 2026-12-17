@@ -1,6 +1,6 @@
 # Varian gabungan entry-tighten — Implementation Plan
 
-Status: Draft (menunggu review pemilik)
+Status: Selesai (2026-12-17, kode `689734b..1e9f66e`; replay varian lolos kriteria, belum di-merge)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -148,3 +148,24 @@ Tingkat: gampang · Model: haiku (dikerjakan langsung)
 - [ ] `docs/CHANGELOG.md`: satu baris di kelompok Fitur 2026-12-17 dengan rentang commit dan hasil replay. Deploy: belum (menunggu keputusan pemilik).
 - [ ] Bagian "Hasil" di plan ini dan status di tabel `docs/superpowers/README.md`.
 - [ ] Memory `replay-langkah-berikutnya` diperbarui dengan hasil varian.
+
+## Hasil
+
+Replay 2 seed di commit `1e9f66e` (run `data/replay/20261217-143135-entry-tighten-s1` dan `20261217-143138-entry-tighten-s2`, 0 FAILED, 1.515 / 1.414 panggilan, ±10,6 / ±9,6 juta token prompt). Pembanding: patokan `prompt-v1` s1/s2.
+
+| | Patokan s1 / s2 | Varian s1 / s2 |
+|---|---|---|
+| Trade AI | 224 / 224 | 57 / 52 |
+| Rata-rata R/trade | −0,154 / −0,067 | −0,035 / +0,027 |
+| Total R | −34,5 / −14,9 | −2,0 / +1,4 |
+| Win rate | 41,1% / 42,9% | 35,1% / 42,3% |
+| Max drawdown (R) | 40,0 / 28,6 | 8,4 / 6,9 |
+| TIGHTEN_SL aktual vs hold | ±−9R | +2,3R / +6,2R (12 / 13 kali) |
+| CLOSE_NOW aktual vs hold | ±netral | −3,8R / −3,1R (35 / 25 kali) |
+
+Per jendela (rata-rata R s1 / s2): naik −0,10 / +0,02, turun +0,31 / +0,26, sideways −0,28 / −0,19, volatil +0,09 / +0,02.
+
+Kriteria spec §4: rata-rata dua seed −0,004R vs patokan −0,11R, naik +0,106R (> 0,09R) — lolos tipis. Max drawdown jauh lebih kecil — lolos. Penolakan `r_too_low`: 0.
+
+Catatan: sampel kecil (±55 trade/seed), masih di bawah T1 (+0,385R); sideways tetap negatif; CLOSE_NOW kini sedikit merugikan dibanding hold.
+
