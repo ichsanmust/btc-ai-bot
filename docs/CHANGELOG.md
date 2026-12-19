@@ -28,6 +28,7 @@ git log --oneline -- bot/risk_guard.py
 ## 2026-12-19
 
 ### Dokumen
+- Spec **strategi tanpa AI**: R1 (aturan Entry Agent + Position Manager sebagai kode), R1-NY (entry hanya sesi New York, pegang maks 5 jam), dan T1 sebagai patokan, diuji di data Binance 2020–2025 dengan fee dan funding (cari parameter 2020–2023, uji 2024–2025, lolos bila PF > 1.2 di keduanya dan lebih baik dari T1). Riset saja, bot tidak berubah. Status Draft. Detail: [spec](superpowers/specs/2026-12-19-strategi-tanpa-ai-design.md).
 - Aturan **subagent** di [CLAUDE.md](../CLAUDE.md): brief harus padat (teks task, file dan baris relevan, keputusan, perintah test) supaya subagent tidak menjelajah repo, dan task lanjutan dengan model dan area yang sama dikirim ke subagent yang sudah ada lewat SendMessage, bukan subagent baru. Perilaku bot tidak berubah.
 - Aturan **model per task** di [CLAUDE.md](../CLAUDE.md) diperketat agar lebih hemat token: task yang modelnya sama dengan sesi utama dikerjakan langsung (tanpa subagent model yang sama), task gampang tidak memakai subagent reviewer (cukup cek diff + pytest), dan beberapa task gampang kecil yang berurutan digabung ke satu subagent `haiku`. Perilaku bot tidak berubah.
 
