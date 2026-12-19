@@ -1187,3 +1187,5 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.74); }
 .cycle-sig-entry.plan { border-top-style: dashed; opacity: 0.45; }
 .cycle-sig-plan-tag { position: absolute; padding: 0 4px; border-radius: 4px; background: rgba(0, 0, 0, 0.6); font-size: var(--fs-xs); color: var(--text-soft); white-space: nowrap; }
 .cycle-sig-plan-tag.edge { transform: translateX(-100%); }
+.cyc-num { width: 84px; min-height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--text); font: inherit; }
+.cycle-card .muted { color: var(--muted); }

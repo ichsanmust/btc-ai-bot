@@ -292,7 +292,38 @@ chart.subscribeCrosshairMove((p) => {
 });
 
 // ---- swing signals (spec 2026-12-19-cycle-sinyal): boxes, warning zones -------------------
-const LEVERAGES = [2, 3, 5];
+const MAINT = 0.005;   // maintenance margin, rough: isolated liquidation ~ 1/L - MAINT from entry
+const MAX_LEV = 10;
+const SIZING_KEY = "btcbot.cycle.sizing";
+const SIZING_DEFAULT = { balance: 1000, long: 2, short: 1 };   // example values, editable in the card
+function loadSizing() {
+  try { return { ...SIZING_DEFAULT, ...JSON.parse(localStorage.getItem(SIZING_KEY) || "{}") }; }
+  catch { return { ...SIZING_DEFAULT }; }
+}
+const sizing = loadSizing();
+
+/** Highest leverage whose isolated liquidation still lies beyond the stop (1..10). */
+function maxLev(s) {
+  const dist = Math.abs(s.entry - s.sl) / s.entry;
+  return Math.max(1, Math.min(MAX_LEV, Math.floor(1 / (dist + MAINT))));
+}
+
+/** Position for a loss of `risk`% of the balance at the stop, and the isolated margin at max leverage. */
+function sizeOf(s) {
+  const dist = Math.abs(s.entry - s.sl) / s.entry;
+  const risk = sizing.balance * (s.side === "long" ? sizing.long : sizing.short) / 100;
+  const lev = maxLev(s);
+  const pos = Math.min(risk / dist, sizing.balance * lev);
+  return { pos, lev, margin: pos / lev, loss: pos * dist, capped: risk / dist > sizing.balance * lev };
+}
+
+function sizeText(s) {
+  const z = sizeOf(s);
+  const pct = s.side === "long" ? sizing.long : sizing.short;
+  return `ukuran (saldo ${fmtNum(sizing.balance, 0)} USDT, risiko ${fmtNum(pct, 1)}%): posisi ${fmtNum(z.pos, 0)} USDT · ` +
+    `leverage maks ${z.lev}x → margin isolated ${fmtNum(z.margin, 0)} USDT · rugi di stop ${fmtNum(z.loss, 0)} USDT` +
+    (z.capped ? " (dibatasi leverage maks)" : "");
+}
 function yOf(price, h) {
   const y = series.priceToCoordinate(price);
   return y == null ? null : Math.max(-4, Math.min(h + 4, y));
@@ -309,12 +340,10 @@ function signalTip(s) {
       `hasil ${s.r >= 0 ? "+" : ""}${fmtNum(s.r, 2)}R (${pct >= 0 ? "+" : ""}${fmtNum(pct, 1)}%)`);
   }
   lines.push(long ? "keluar: close hari ke-40 siklus atau stop" : "keluar: saat DCL berikutnya terkonfirmasi atau stop");
-  const liq = LEVERAGES.map((L) => {
-    const px = long ? s.entry * (1 - 1 / L) : s.entry * (1 + 1 / L);
-    const before = long ? px >= s.sl : px <= s.sl;
-    return `${L}x ${fmtPrice(px)}${before ? " ⚠ sebelum stop" : ""}`;
-  });
-  lines.push(`perkiraan likuidasi isolated: ${liq.join(", ")} (maintenance margin diabaikan)`);
+  const L = maxLev(s);
+  const liq = long ? s.entry * (1 - (1 / L - MAINT)) : s.entry * (1 + (1 / L - MAINT));
+  lines.push(`leverage maks ${L}x: likuidasi isolated sekitar ${fmtPrice(liq)}, masih di luar stop (maintenance margin 0.5%, perkiraan)`);
+  lines.push(sizeText(s));
   lines.push("info, bukan saran investasi");
   return lines;
 }
@@ -395,7 +424,8 @@ function signalRows(st) {
         const dist = fmtNum(Math.abs(s.entry - s.sl) / s.entry * 100, 1);
         const exit = s.side === "long" ? `keluar hari ke-40 (${fmtDate(s.dcl_ts + 40 * DAY)}) atau stop` : "keluar saat DCL berikutnya atau stop";
         return el("span", {}, el("span", { class: s.side === "long" ? "up" : "down", text: `${s.side.toUpperCase()} berjalan` }),
-          ` sejak ${fmtDate(s.entry_ts)} · entry ${fmtPrice(s.entry)} · stop ${fmtPrice(s.sl)} (${dist}%) · sekarang ${s.r >= 0 ? "+" : ""}${fmtNum(s.r, 2)}R · ${exit}`);
+          ` sejak ${fmtDate(s.entry_ts)} · entry ${fmtPrice(s.entry)} · stop ${fmtPrice(s.sl)} (${dist}%) · sekarang ${s.r >= 0 ? "+" : ""}${fmtNum(s.r, 2)}R · ${exit}`,
+          el("br"), sizeText(s));
       })
     : ["tidak ada sinyal berjalan"];
   const zone = (st.zones || []).find((z) => z.end == null || z.end >= view.bars[view.bars.length - 1]?.time);
@@ -405,7 +435,22 @@ function signalRows(st) {
     const x = ss && ss[k];
     return x && x.n ? `${k} ${x.n} sinyal, win ${x.win_pct}%, rata ${x.avg_r >= 0 ? "+" : ""}${fmtNum(x.avg_r, 2)}R, PF ${x.pf == null ? "-" : fmtNum(x.pf, 2)}` : `${k} belum ada`;
   };
-  return [row("Sinyal", ...bits),
+  const num = (key, step, label) => {
+    const input = el("input", { type: "number", class: "cyc-num", min: "0", step, value: String(sizing[key]), "aria-label": label });
+    input.addEventListener("change", () => {
+      const v = Number(input.value);
+      if (!(v > 0)) { input.value = String(sizing[key]); return; }
+      sizing[key] = v;
+      localStorage.setItem(SIZING_KEY, JSON.stringify(sizing));
+      renderCard();
+      scheduleOverlay();
+    });
+    return input;
+  };
+  const calc = row("Ukuran", "saldo ", num("balance", "10", "Saldo USDT"), " USDT · risiko per sinyal long ",
+    num("long", "0.5", "Risiko long persen"), "% · short ", num("short", "0.5", "Risiko short persen"),
+    el("span", { class: "muted", text: " % · leverage dinamis: posisi = saldo × risiko ÷ jarak stop, leverage maks = likuidasi tetap di luar stop (maks 10x). Hitungan contoh, bukan saran." }));
+  return [row("Sinyal", ...bits), calc,
     el("div", { class: "note", text: `Riwayat sinyal (fee 0.1%): ${one("long")} · ${one("short")}. Short hanya di fase bear (di bull, short dari aturan yang sama PF 0.29). Untung long datang dari sedikit tren besar; sebagian besar long kena stop. Info saja, bukan saran investasi.` })];
 }
 

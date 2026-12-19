@@ -146,3 +146,13 @@ async def test_old_new_events_marked_not_sent(sf):
     with sf() as s:
         sent = get_state(s, "cycle_alerts_sent")
     assert f"short:{T - 300 * D}" in sent and f"exit:short:{T - 300 * D}" in sent
+
+
+def test_alert_max_leverage_and_size():
+    from bot.cycle.alerts import max_leverage
+    assert max_leverage(50000, 46000) == 10          # stop 8%: 1/(0.08+0.005) = 11.7, capped at 10
+    assert max_leverage(47625, 40833) == 6           # stop 14.3%: 1/0.148 = 6.7
+    assert max_leverage(100, 104) == 10 and max_leverage(100, 130) == 3   # short side too: 1/0.305
+    wide = dict(_long(), sl=40833.0, entry=47625.0)
+    text = _texts(alert_events(_state([wide])))[f"long:{T}"]
+    assert "Leverage maks 6x" in text and "rugi 1% saldo = posisi 7% saldo" in text

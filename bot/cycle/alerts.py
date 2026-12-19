@@ -7,6 +7,14 @@ from bot.cycle.detect import DCL_MIN_DAYS
 
 WIB = timezone(timedelta(hours=7))
 NOTE = "Info, bukan saran investasi. Bot tidak membuka posisi dari sinyal ini."
+MAINT = 0.005     # maintenance margin, rough: isolated liquidation ~ 1/L - MAINT from entry
+MAX_LEV = 10
+
+
+def max_leverage(entry: float, sl: float) -> int:
+    """Highest leverage whose isolated liquidation still lies beyond the stop (at least 1, at most 10)."""
+    dist = abs(entry - sl) / entry
+    return max(1, min(MAX_LEV, int(1 / (dist + MAINT))))
 
 
 def _d(ts: int) -> str:
@@ -25,8 +33,11 @@ def _new_text(s: dict) -> str:
     else:
         head = "Cycle: sinyal SHORT swing (DCL jebol di fase bear)"
         out = "Keluar: saat DCL berikutnya terkonfirmasi atau stop"
+    size = 1 / dist * 100   # position as % of balance for a 1% loss at the stop
     return "\n".join([head, f"Entry: {_px(s['entry'])} (close {_d(s['entry_ts'])})",
-                      f"Stop: {_px(s['sl'])} ({dist:.1f}% dari entry)", out, NOTE])
+                      f"Stop: {_px(s['sl'])} ({dist:.1f}% dari entry)", out,
+                      f"Leverage maks {max_leverage(s['entry'], s['sl'])}x (likuidasi isolated tetap di luar stop) · "
+                      f"ukuran: rugi 1% saldo = posisi {size:.0f}% saldo", NOTE])
 
 
 def _exit_text(s: dict) -> str:
