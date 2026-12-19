@@ -28,6 +28,7 @@ git log --oneline -- bot/risk_guard.py
 ## 2026-12-19
 
 ### Dokumen
+- Aturan **subagent** di [CLAUDE.md](../CLAUDE.md): brief harus padat (teks task, file dan baris relevan, keputusan, perintah test) supaya subagent tidak menjelajah repo, dan task lanjutan dengan model dan area yang sama dikirim ke subagent yang sudah ada lewat SendMessage, bukan subagent baru. Perilaku bot tidak berubah.
 - Aturan **model per task** di [CLAUDE.md](../CLAUDE.md) diperketat agar lebih hemat token: task yang modelnya sama dengan sesi utama dikerjakan langsung (tanpa subagent model yang sama), task gampang tidak memakai subagent reviewer (cukup cek diff + pytest), dan beberapa task gampang kecil yang berurutan digabung ke satu subagent `haiku`. Perilaku bot tidak berubah.
 
 ## 2026-12-17
