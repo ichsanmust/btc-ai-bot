@@ -63,3 +63,11 @@ def test_palette_matches_css():
         css = re.search(rf"--{key}\s*:\s*(#[0-9a-fA-F]{{6}})\s*;", root)
         assert js and css, key
         assert js.group(1).lower() == css.group(1).lower(), key
+
+
+def test_every_page_opens_live_feed():
+    """The topbar feed status only leaves "Menyambung…" once the page opens the WebSocket."""
+    for path in STATIC.glob("*.js"):
+        js = path.read_text()
+        if path.name != "shell.js" and "initShell(" in js:
+            assert "connectWs(" in js, f"{path.name}: initShell tanpa connectWs, topbar macet di Menyambung…"
