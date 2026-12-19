@@ -1,6 +1,6 @@
 # Sinyal swing long/short di halaman Cycle
 
-Status: Disetujui
+Status: Selesai (2026-12-19, `0777637..204fc0c`)
 
 Tanggal: 2026-12-19. Lanjutan dari [menu Cycle](2026-12-19-menu-cycle-design.md).
 
