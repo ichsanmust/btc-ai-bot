@@ -196,7 +196,7 @@ Bila gagal, selisihnya dicari dan dijelaskan. Strategi tidak boleh dipasang ke b
 
 ## 11. Hasil (2026-12-19)
 
-Dijalankan dengan `python -m bot.backtest` di data Binance 2020-01-01 sampai 2025-12-01, sudah termasuk fee, slippage, dan funding. Laporan ada di `data/backtest/compare-20261219-122141.html` (tidak masuk git).
+Dijalankan dengan `python -m bot.backtest` di data Binance 2020-01-01 sampai 2025-11-30 (OOS = 2024-01-01 sampai 2025-11-30), sudah termasuk fee, slippage, dan funding. Fee mengikuti konfigurasi paper bot: taker 0.02%, maker 0%, slippage 0.02%. Laporan ada di `data/backtest/compare-20261219-122141.html` (tidak masuk git).
 
 **Parameter terpilih** (dari pencarian di data IS, dipilih yang tetangganya stabil):
 - R1: `n_days_1d` 3, `sl_buffer_atr` 0.3, `tp_r` 2.0, `release_tp` off. Skor 0.91, PF 0.94.
@@ -231,4 +231,6 @@ R per tahun:
 - Aturan Entry Agent yang diterjemahkan jadi kode **tidak punya keunggulan** di 6 tahun data. Ini sejalan dengan replay AI 17 Des (sekitar impas) dan temuan project lama (playbook intraday P1–P3 tanpa keunggulan).
 - Membatasi ke sesi NY dengan posisi maksimal 5 jam membuat hasilnya lebih buruk. Biaya per trade naik (0.07R di OOS) dan rata-rata per trade turun.
 - Satu-satunya strategi tanpa AI yang untung tetap **T1**, dan T1 sudah berjalan di bot sebagai akun pembanding.
+- **Sensitivitas fee** (dari review akhir): dengan fee standar Binance USDT-M (taker 0.05%, maker 0.02%), T1 turun menjadi PF 1.15 (IS) / 1.17 (OOS), dengan rata-rata +0.116R per trade. T1 masih untung, tetapi **di bawah batas PF > 1.2**. R1 turun menjadi 0.85 / 0.82. Fee sungguhan di bursa yang dipakai harus dicek dan T1 diuji ulang dengan fee itu sebelum memakai uang sungguhan.
+- **SL di simulator sedikit lebih buruk dari level** karena jalur tick, sama seperti replay: rata-rata 0.03–0.08R per trade. Bila SL dianggap kena tepat di level, R1 menjadi PF 0.96 / 0.95. Vonis tidak berubah.
 - **Rekomendasi:** R1 dan R1-NY tidak dipasang ke bot. Bila ingin trading malam tanpa AI, kandidat yang realistis adalah T1 (breakout 4h, rata-rata pegang ±3 hari) dengan uang sungguhan setelah paper test T1 cukup panjang. Atau strategi baru dengan dasar berbeda, misalnya funding/premium, yang harus diuji lewat alat yang sama.
