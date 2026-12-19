@@ -28,6 +28,7 @@ git log --oneline -- bot/risk_guard.py
 ## 2026-12-19
 
 ### Fitur
+- `d90a34c` Halaman **Cycle**: tooltip ikon DCL/WCL muncul saat kursor dekat ikon (dalam 14px), ditambah ikon perkiraan `≈ DCL` dan `≈ WCL` di tengah jendela berikutnya (arahkan kursor untuk melihat rentangnya). Tampilan awal D/4H/1H sekarang ikut menampilkan area masa depan. Info saja. Deploy: belum
 - `9452e6a..8483303` Menu baru **Cycle** di web: chart spot Binance BTCUSDT sejak 2017 (W/D/4H/1H, data lama dimuat saat chart digeser), tanda DCL/WCL (gagal = merah, kandidat = `WCL?`), garis 4-year low 2018 dan 2022, area arsir jendela DCL/WCL/4-year berikutnya, dan kartu posisi siklus. Data disimpan di tabel baru `market_candles` (migrasi 0003) dan diambil otomatis setiap 5 menit, terpisah dari trading. Info saja, tidak memengaruhi bot. Detail: [spec](superpowers/specs/2026-12-19-menu-cycle-design.md). Deploy: belum (VPS harus bisa mengakses `data-api.binance.vision`)
 - Alat **backtest tanpa AI** `python -m bot.backtest run|sweep|report|parity`: simulator cepat yang hitungannya sama dengan Paper Broker (6 tahun dalam beberapa detik), aturan R1 dan R1-NY, T1, pencarian parameter hanya di data 2020–2023, laporan HTML, dan cek paritas lewat replay driver. Hasil: R1 (PF 0.94 IS / 0.93 OOS) dan R1-NY (0.90 / 0.64) tidak lolos; T1 tetap untung (1.18 / 1.21). Paritas replay 54 vs 54 trade. Bot live tidak berubah. Detail: [spec §11](superpowers/specs/2026-12-19-strategi-tanpa-ai-design.md). Deploy: tidak perlu (alat riset)
 
