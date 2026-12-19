@@ -48,8 +48,10 @@ def _may_touch(t: SimTrade, hi: float, lo: float, candle_end: int) -> bool:
 
 
 def run(d: Data, strategy: Literal["R1", "R1-NY", "T1"], p: Params | None, start: int, end: int,
-        settings: BotSettings | None = None) -> RunResult:
+        settings: BotSettings | None = None, entry_end: int | None = None) -> RunResult:
+    """Entry hanya di [start, entry_end) (default end); posisi terbuka di `end` ditutup (END)."""
     s = settings or BotSettings()
+    entry_end = end if entry_end is None else entry_end
     broker = SimBroker(FEES, START_EQUITY)
     res = RunResult(strategy, asdict(p) if p else dict(T1_PARAMS), start, end, broker.closed)
     is_t1 = strategy == "T1"
@@ -75,6 +77,10 @@ def run(d: Data, strategy: Literal["R1", "R1-NY", "T1"], p: Params | None, start
             return
         broker.open_market(order, price, now, T1_PARAMS["max_hours"], "T1")
 
+    if is_t1:  # seperti BotRunner.start(): arm T1 disiapkan sebelum tick pertama
+        k = d.c4h.last_closed(start)
+        arm = t1_arm([d.c4h.candle(j) for j in range(max(0, k - T1_WINDOW), k + 1)]) if k >= 0 else None
+
     for i in range(i0, i1):
         t0 = c5.time[i]
         hi, lo = c5.high[i], c5.low[i]
@@ -98,7 +104,7 @@ def run(d: Data, strategy: Literal["R1", "R1-NY", "T1"], p: Params | None, start
             f_i += 1
         if is_t1:
             if b % (4 * H) == 0:
-                if broker.active is None:
+                if broker.active is None and b < entry_end:
                     k = d.c4h.last_closed(b)
                     arm = t1_arm([d.c4h.candle(j) for j in range(max(0, k - T1_WINDOW), k + 1)]) if k >= 0 else None
                 else:
@@ -117,7 +123,7 @@ def run(d: Data, strategy: Literal["R1", "R1-NY", "T1"], p: Params | None, start
                         broker.set_sl(new_sl)
                         t.lock_done = t.lock_done or kind == "LOCK"
             continue
-        if b % p.check_step or i + 1 >= len(c5.time):
+        if b % p.check_step or b >= entry_end or i + 1 >= len(c5.time):
             continue
         session = None
         if p.ny_only:

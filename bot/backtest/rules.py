@@ -48,9 +48,8 @@ def atr_1h(d: Data, now: int) -> float | None:
     return _ind(d.ind.atr14_1h, d.c1h.last_closed(now))
 
 
-def trend_4h(d: Data, now: int, price: float) -> str | None:
-    k = d.c4h.last_closed(now)
-    e20, e50 = _ind(d.ind.ema20_4h, k), _ind(d.ind.ema50_4h, k)
+# ---- inti murni (dipakai simulator dan RuleLLM replay) -------------------------------------------------
+def trend_4h_from(price: float, e20: float | None, e50: float | None) -> str | None:
     if e20 is None or e50 is None:
         return None
     if price > e20 > e50:
@@ -60,18 +59,58 @@ def trend_4h(d: Data, now: int, price: float) -> str | None:
     return None
 
 
-def trend_1d(d: Data, now: int, n: int) -> str | None:
-    k = d.c1d.last_closed(now)
-    if k - 2 * n + 1 < 0:
+def trend_1d_from(highs: list[float], lows: list[float], n: int) -> str | None:
+    """Candle 1D tutup (lama -> baru): n terakhir vs n sebelumnya, high dan low sama-sama naik/turun."""
+    if len(highs) < 2 * n:
         return None
-    hi, lo = d.c1d.high, d.c1d.low
-    rec_hi, rec_lo = max(hi[k - n + 1:k + 1]), min(lo[k - n + 1:k + 1])
-    pre_hi, pre_lo = max(hi[k - 2 * n + 1:k - n + 1]), min(lo[k - 2 * n + 1:k - n + 1])
+    rec_hi, rec_lo = max(highs[-n:]), min(lows[-n:])
+    pre_hi, pre_lo = max(highs[-2 * n:-n]), min(lows[-2 * n:-n])
     if rec_hi > pre_hi and rec_lo > pre_lo:
         return "LONG"
     if rec_hi < pre_hi and rec_lo < pre_lo:
         return "SHORT"
     return None
+
+
+def swing_levels(values: list[float], k: int, long: bool) -> list[float]:
+    """Swing low (long) / high: nilai yang lebih rendah/tinggi dari k nilai di kiri dan kanannya."""
+    out = []
+    for i in range(k, len(values) - k):
+        nb = values[i - k:i] + values[i + 1:i + k + 1]
+        if (long and all(values[i] < v for v in nb)) or (not long and all(values[i] > v for v in nb)):
+            out.append(values[i])
+    return out
+
+
+def pick_level(cands: list[float], side: str, price: float, atr: float) -> float | None:
+    """Level terdekat di sisi SL (di bawah harga untuk LONG) dengan jarak 0.5-3x ATR 1h."""
+    best = None
+    for lv in cands:
+        dist = price - lv if side == "LONG" else lv - price
+        if SL_MIN_ATR * atr <= dist <= SL_MAX_ATR * atr and (best is None or dist < best[0]):
+            best = (dist, lv)
+    return None if best is None else best[1]
+
+
+def proposal_from(side: str, level: float, price: float, atr: float, p: "Params") -> EntryProposal | None:
+    sl = _stop_loss(side, level, p.sl_buffer_atr * atr)
+    dist = price - sl if side == "LONG" else sl - price
+    if not SL_MIN_ATR * atr <= dist <= SL_MAX_ATR * atr:
+        return None
+    tp = price + p.tp_r * dist if side == "LONG" else price - p.tp_r * dist
+    return EntryProposal(side, price, sl, tp)
+
+
+# ---- pembungkus untuk Data simulator ----------------------------------------------------------------------
+def trend_4h(d: Data, now: int, price: float) -> str | None:
+    k = d.c4h.last_closed(now)
+    return trend_4h_from(price, _ind(d.ind.ema20_4h, k), _ind(d.ind.ema50_4h, k))
+
+
+def trend_1d(d: Data, now: int, n: int) -> str | None:
+    k = d.c1d.last_closed(now)
+    lo = max(0, k - 2 * n + 1)
+    return trend_1d_from(d.c1d.high[lo:k + 1], d.c1d.low[lo:k + 1], n)
 
 
 def _candidates(d: Data, now: int, side: str, swing_k: int) -> list[float]:
@@ -91,11 +130,7 @@ def _candidates(d: Data, now: int, side: str, swing_k: int) -> list[float]:
                 and a * H <= d.c1h.time[i] - day0 < b * H]
         if vals:
             out.append(min(vals) if long else max(vals))
-    lo_i = max(0, k - SWING_LOOKBACK + 1)
-    for i in range(lo_i + swing_k, k - swing_k + 1):
-        nb = pick[i - swing_k:i] + pick[i + 1:i + swing_k + 1]
-        if (long and all(pick[i] < v for v in nb)) or (not long and all(pick[i] > v for v in nb)):
-            out.append(pick[i])
+    out += swing_levels(pick[max(0, k - SWING_LOOKBACK + 1):k + 1], swing_k, long)
     for e in (d.ind.ema20_1h[k], d.ind.ema50_1h[k]):
         if e is not None:
             out.append(e)
@@ -103,13 +138,7 @@ def _candidates(d: Data, now: int, side: str, swing_k: int) -> list[float]:
 
 
 def find_level(d: Data, now: int, side: str, price: float, atr: float, swing_k: int) -> float | None:
-    """Level terdekat di sisi SL (di bawah harga untuk LONG) dengan jarak 0.5-3x ATR 1h."""
-    best = None
-    for lv in _candidates(d, now, side, swing_k):
-        dist = price - lv if side == "LONG" else lv - price
-        if SL_MIN_ATR * atr <= dist <= SL_MAX_ATR * atr and (best is None or dist < best[0]):
-            best = (dist, lv)
-    return None if best is None else best[1]
+    return pick_level(_candidates(d, now, side, swing_k), side, price, atr)
 
 
 def _stop_loss(side: str, level: float, buf: float) -> float:
@@ -134,12 +163,7 @@ def build_proposal(d: Data, now: int, price: float, p: Params) -> EntryProposal 
     level = find_level(d, now, side, price, atr, p.swing_k)
     if level is None:
         return None
-    sl = _stop_loss(side, level, p.sl_buffer_atr * atr)
-    dist = price - sl if side == "LONG" else sl - price
-    if not SL_MIN_ATR * atr <= dist <= SL_MAX_ATR * atr:
-        return None
-    tp = price + p.tp_r * dist if side == "LONG" else price - p.tp_r * dist
-    return EntryProposal(side, price, sl, tp)
+    return proposal_from(side, level, price, atr, p)
 
 
 def in_ny_window(now: int, window: tuple[int, int]) -> bool:
