@@ -59,7 +59,8 @@ Deteksi dihitung dari candle **harian** yang sudah tutup, memakai aturan yang sa
   - Top siklus = high harian tertinggi dari satu 4-year low sampai 4-year low berikutnya (final), atau sampai sekarang untuk siklus terakhir (top sejauh ini, bisa berubah).
   - Jendela top = 4-year low terakhir + 36 bulan ± 3 bulan, dengan ikon ≈ TOP di tengahnya.
   - Fase sekarang: bull kalau kurang dari 36 bulan sejak 4-year low, selain itu bear.
-  - Di chart: pita bull (hijau) dan bear (merah, pudar bergaris tepi kalau masih perkiraan sampai tengah jendela 4-year) di atas chart, garis top, jendela top. Semua di bawah satu tombol on/off "Bull/bear 3+1".
+  - Di chart: pita bull (hijau) dan bear (merah, pudar bergaris tepi kalau masih perkiraan sampai tengah jendela 4-year) di atas chart, garis top, jendela top. Semua di bawah satu tombol on/off "Bull/bear 3+1". Siklus terakhir: saat fase bull, pita bull berjalan sampai hari ini; saat fase bear, pita bear padat dari top sampai hari ini ("Bear berjalan"), lalu pita perkiraan sampai akhir jendela 4-year.
+  - Tanda WCL selalu juga DCL: keduanya digambar bertumpuk di candle yang sama, DCL di atas, WCL di bawah.
 - **DCL pindah vs gagal (diubah 19 Des 2026 atas permintaan pemilik repo):** close harian di bawah low DCL **sebelum hari ke-40** dari low itu berarti low siklus belum terbentuk: DCL dihapus dan dicari ulang dari jendela yang sama (low baru, konfirmasi SMA10 lagi). Close di bawah low **dari hari ke-40** ke atas = DCL gagal.
   - Akibatnya DCL terkonfirmasi bisa bergeser selama 40 hari pertama. DCL yang lebih dari 40 hari tidak bisa bergeser lagi.
   - Hanya DCL yang sudah lewat 40 hari yang boleh mengonfirmasi WCL, supaya WCL terkonfirmasi tetap tidak pernah pindah.

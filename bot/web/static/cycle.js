@@ -140,9 +140,11 @@ function renderMarkers() {
     if (t < first || t > last) continue;
     const w = view.layers.wcl ? wclTs.get(d.low_ts) : null;
     if (!w && !view.layers.dcl) continue;
-    const color = w ? (w.failed ? C.down : C.manage) : d.failed ? C.down : C.accent;
-    const text = w ? (w.confirmed ? "WCL" : "WCL?") + (w.failed ? " ✕" : "") : "";
-    out.push({ time: t + WIB, position: "belowBar", shape: "arrowUp", color, text, size: w ? 2 : 1 });
+    // A WCL is always a DCL too: draw both, DCL right under the bar and the WCL below it
+    // (markers on the same bar stack outward in array order; the sort below is stable).
+    if (view.layers.dcl) out.push({ time: t + WIB, position: "belowBar", shape: "arrowUp", color: d.failed ? C.down : C.accent, text: w ? "DCL" : "", size: 1 });
+    if (w) out.push({ time: t + WIB, position: "belowBar", shape: "arrowUp", color: w.failed ? C.down : C.manage,
+      text: (w.confirmed ? "WCL" : "WCL?") + (w.failed ? " ✕" : ""), size: 2 });
     const bar = view.bars.find((c) => c.time === t);
     view.markerInfo.set(t, { d, w, barLow: bar ? bar.low : d.low });
   }
@@ -263,7 +265,7 @@ function nearestMarker(point) {
     const dx = Math.abs(x - point.x);
     if (dx > HOVER_PX) continue;
     const yLow = series.priceToCoordinate(info.barLow);
-    if (yLow != null && (point.y < yLow - 24 || point.y > yLow + 70)) continue;
+    if (yLow != null && (point.y < yLow - 24 || point.y > yLow + (info.w ? 110 : 70))) continue;
     if (!best || dx < best.dx) best = { dx, info };
   }
   return best && best.info;
@@ -284,7 +286,7 @@ chart.subscribeCrosshairMove((p) => {
   if (w) lines.push(w.gap_weeks != null ? `WCL · ${fmtNum(w.gap_weeks, 1)} minggu dari WCL sebelumnya` : "WCL pertama di data");
   if (w && !w.confirmed) lines.push("WCL masih kandidat");
   if (w && w.failed) lines.push("WCL gagal: close mingguan di bawah low WCL sebelum WCL berikutnya");
-  showTip(w ? "WCL" : "DCL", fmtDate(d.low_ts), lines, p.point.x, p.point.y);
+  showTip(w ? "DCL + WCL" : "DCL", fmtDate(d.low_ts), lines, p.point.x, p.point.y);
 });
 
 // ---- 4-year phases: ~3 years bull (low → top), ~1 year bear (top → next low) ----------------
@@ -314,22 +316,41 @@ function drawPhases(host, st, w) {
     node.addEventListener("blur", hideTip);
     strip.append(node);
   };
+  const nowBar = shownBars()[shownBars().length - 1];
   for (const c of st.cycles) {
     if (!c.top_ts) continue;
+    if (!c.final && st.now.phase === "bull") {
+      // still inside the ~3-year bull: the bull runs up to today
+      const m = Math.round((last - c.low_ts) / MONTH);
+      seg("bull", c.low_ts, last + STEP[view.tf], `Bull berjalan · ${m} bln · top sejauh ini ${fmtPrice(c.top)}`,
+        [`sejak 4-year low ${fmtPrice(c.low)}`, `top sejauh ini ${fmtDate(c.top_ts)} · ${fmtPrice(c.top)}`, "teori: ± 3 tahun naik"],
+        `Bull ${m} bln`);
+      continue;
+    }
     const bullM = Math.round((c.top_ts - c.low_ts) / MONTH);
     seg("bull", c.low_ts, c.top_ts, `Bull · ${bullM} bln · ×${fmtNum(c.top / c.low, 1)}`,
       [`dari 4-year low ${fmtPrice(c.low)} ke top ${fmtPrice(c.top)}`, "teori: ± 3 tahun naik", c.final ? "top final" : "top sejauh ini, bisa berubah"],
       `Bull ${bullM} bln`);
-    const end = c.end_ts ?? guessLow;
-    if (!end) continue;
     const next = st.cycles.find((x) => x.low_ts === c.end_ts);
-    const bearM = Math.round((end - c.top_ts) / MONTH);
-    const label = next ? `Bear · ${bearM} bln · −${fmtNum((1 - next.low / c.top) * 100, 0)}%` : `Bear · ± ${bearM} bln (perkiraan)`;
-    const tip = next
-      ? [`dari top ${fmtPrice(c.top)} ke 4-year low ${fmtPrice(next.low)}`, "teori: ± 1 tahun turun"]
-      : [`dari top ${fmtPrice(c.top)} ke perkiraan low ± ${fmtDate(guessLow)}`, "teori: ± 1 tahun turun",
-         last > c.top_ts ? `sejauh ini ${fmtNum((1 - view.bars[view.bars.length - 1].close / c.top) * 100, 0)}% di bawah top` : ""].filter(Boolean);
-    seg(next ? "bear" : "bear guess", c.top_ts, end, label, tip, `Bear ${bearM} bln`);
+    if (next) {
+      const bearM = Math.round((c.end_ts - c.top_ts) / MONTH);
+      seg("bear", c.top_ts, c.end_ts, `Bear · ${bearM} bln · −${fmtNum((1 - next.low / c.top) * 100, 0)}%`,
+        [`dari top ${fmtPrice(c.top)} ke 4-year low ${fmtPrice(next.low)}`, "teori: ± 1 tahun turun"], `Bear ${bearM} bln`);
+      continue;
+    }
+    // last cycle: the bear runs from the top up to today, then the estimate runs to the end of the
+    // 4-year window (the next 4-year low is expected inside it)
+    if (last <= c.top_ts) continue;
+    const runM = Math.round((last - c.top_ts) / MONTH);
+    const down = fmtNum((1 - nowBar.close / c.top) * 100, 0);
+    seg("bear", c.top_ts, last + STEP[view.tf], `Bear berjalan · ${runM} bln · −${down}%`,
+      [`dari top ${fmtPrice(c.top)} sampai hari ini`, `harga sekarang ${fmtPrice(nowBar.close)}, ${down}% di bawah top`,
+       "teori: ± 1 tahun turun sampai 4-year low"], `Bear ${runM} bln`);
+    if (y4 && y4.end > last) {
+      seg("bear guess", last + STEP[view.tf], y4.end + STEP[view.tf], "perkiraan 4-year low",
+        [`jendela 4-year low ${fmtDate(y4.start)} – ${fmtDate(y4.end)}`, `tengah jendela ± ${fmtDate(guessLow)}`,
+         "bear selesai saat 4-year low baru terbentuk"], "perkiraan");
+    }
   }
   host.append(strip);
   for (const c of st.cycles) {
