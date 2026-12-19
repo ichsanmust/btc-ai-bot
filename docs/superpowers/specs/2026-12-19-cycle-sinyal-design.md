@@ -43,6 +43,8 @@ Deteksi diulang hari demi hari. Jadi konfirmasi DCL yang belakangan pindah (jebo
 - **Hasil 2017–2026:** 33 sinyal, win 57%, rata-rata +0.69R, PF 3.52, max DD 3.0R. Per periode bear: 2018 PF 2.26, 2021–22 PF 2.26, 2025–26 PF 7.78 (masing-masing 11).
 - **Kenapa:** aturan yang sama di fase bull hanya PF 0.29 (31 sinyal, win 19%). Short dekat jadwal WCL tidak lebih bagus (PF 2.32 vs 2.33), dan semua breakdown tanpa filter fase PF 1.37.
 - **Peringatan:** hanya 3 periode bear, dan filter fase dipilih setelah melihat data. Fase ditentukan dari waktu, bukan harga.
+- **Setelah bulan 51 tanpa 4-year low baru:** kartu menulis "fase belum diketahui" dan sinyal short mati. Saat 4-year low baru dimasukkan ke `FOUR_YEAR_LOWS` (dengan tanggal lampau), short sesudah tanggal itu hilang karena fasenya jadi bull, dan ringkasan ikut berubah.
+- Setelah DCL pindah, DCL yang berlaku kembali ke DCL sebelumnya, jadi short berikutnya bisa memakai low DCL yang lebih lama.
 - **Long tidak berubah** (dicek: long di bear PF 0.94, long "pantulan WCL" di bear PF 0.90; pemilik repo memilih long tetap di semua fase).
 
 **Zona waspada** (tanpa sinyal, hanya arsir dan alert)

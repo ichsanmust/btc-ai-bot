@@ -250,7 +250,7 @@ def cycle_state(daily: list[Candle], now: int) -> dict:
              "cycles": four_year_cycles(daily, [(f["ts"], f["low"]) for f in four], now),
              "windows": {"dcl": None, "wcl": None, "four_year": f_win, "top": t_win},
              "now": {"dcl_day": None, "wcl_week": None, "four_year_month": month,
-                     "phase": "bull" if month < BULL_MONTHS else "bear",
+                     "phase": phase_at(now),   # None past the 4-year window: new low not entered
                      "failed": None, "translation_so_far": None}}
     if not state["ready"]:
         return state

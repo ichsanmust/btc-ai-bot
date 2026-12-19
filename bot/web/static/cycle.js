@@ -547,6 +547,9 @@ function setTf(tf) {
 function phaseText(st) {
   const c = st.cycles && st.cycles[st.cycles.length - 1];
   if (!c || !c.top_ts) return [];
+  if (!st.now.phase) {
+    return [" · ", el("span", { class: "warn", text: "fase belum diketahui: jendela 4-year low sudah lewat, 4-year low baru belum dimasukkan · sinyal short mati sampai diperbarui" })];
+  }
   const bear = st.now.phase === "bear";
   return [" · fase ", el("span", { class: bear ? "down" : "up", text: bear ? "bear" : "bull" }),
     ` (teori 3 tahun naik + 1 tahun turun) · top sejauh ini ${fmtDate(c.top_ts)} (${fmtPrice(c.top)})`];

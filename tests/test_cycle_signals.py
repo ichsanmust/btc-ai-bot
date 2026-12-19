@@ -140,3 +140,8 @@ def test_short_only_on_first_breakdown_even_if_phase_turns_bear():
     turn = daily[106].time
     phase = lambda ts: "bear" if ts >= turn else "bull"            # noqa: E731
     assert not [s for s in _shorts(daily, phase) if s["dcl_ts"] == daily[60].time]
+
+
+def test_phase_at_exact_boundaries():
+    assert phase_at(_ts(2025, 11, 20)) == "bull" and phase_at(_ts(2025, 11, 21)) == "bear"   # month 36
+    assert phase_at(_ts(2027, 2, 20)) == "bear" and phase_at(_ts(2027, 2, 21)) is None       # month 51
