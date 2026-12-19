@@ -27,6 +27,9 @@ git log --oneline -- bot/risk_guard.py
 
 ## 2026-12-19
 
+### Fitur
+- Alat **backtest tanpa AI** `python -m bot.backtest run|sweep|report|parity`: simulator cepat yang hitungannya sama dengan Paper Broker (6 tahun dalam beberapa detik), aturan R1 dan R1-NY, T1, pencarian parameter hanya di data 2020–2023, laporan HTML, dan cek paritas lewat replay driver. Hasil: R1 (PF 0.94 IS / 0.93 OOS) dan R1-NY (0.90 / 0.64) tidak lolos; T1 tetap untung (1.18 / 1.21). Paritas replay 54 vs 54 trade. Bot live tidak berubah. Detail: [spec §11](superpowers/specs/2026-12-19-strategi-tanpa-ai-design.md). Deploy: tidak perlu (alat riset)
+
 ### Dokumen
 - Spec **strategi tanpa AI**: R1 (aturan Entry Agent + Position Manager sebagai kode), R1-NY (entry hanya sesi New York, pegang maks 5 jam), dan T1 sebagai patokan, diuji di data Binance 2020–2025 dengan fee dan funding (cari parameter 2020–2023, uji 2024–2025, lolos bila PF > 1.2 di keduanya dan lebih baik dari T1). Riset saja, bot tidak berubah. Status Draft. Detail: [spec](superpowers/specs/2026-12-19-strategi-tanpa-ai-design.md).
 - Plan **strategi tanpa AI** (9 task: data, SimBroker setara Paper Broker, aturan R1/R1-NY, engine + T1, metrik, sweep IS, CLI + laporan, paritas replay, jalankan backtest). Spec disetujui, dengan dua koreksi: `lock_r` dihapus dari grid (melanggar Risk Guard), dan paritas replay hanya untuk R1 dan T1. Detail: [plan](superpowers/plans/2026-12-19-strategi-tanpa-ai.md).

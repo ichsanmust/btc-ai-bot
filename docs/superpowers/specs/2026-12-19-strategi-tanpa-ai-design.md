@@ -1,6 +1,6 @@
 # Strategi tanpa AI (R1, R1-NY) dan backtest 2020–2025 — desain
 
-Status: Disetujui (2026-12-19)
+Status: Selesai (2026-12-19; R1 dan R1-NY tidak lolos, T1 tetap satu-satunya yang untung)
 
 ## 1. Maksud
 
@@ -193,3 +193,42 @@ Bila gagal, selisihnya dicari dan dijelaskan. Strategi tidak boleh dipasang ke b
 - Struktur kode di dalam `bot/backtest/` dan format CSV/JSON.
 - Tampilan laporan HTML, boleh memakai ulang gaya `bot/replay/report.py`.
 - Cara memasang aturan R1 ke replay driver untuk cek paritas (misalnya objek pengganti EntryAgent/PositionManager), selama mesin replay tidak diubah perilakunya.
+
+## 11. Hasil (2026-12-19)
+
+Dijalankan dengan `python -m bot.backtest` di data Binance 2020-01-01 sampai 2025-12-01, sudah termasuk fee, slippage, dan funding. Laporan ada di `data/backtest/compare-20261219-122141.html` (tidak masuk git).
+
+**Parameter terpilih** (dari pencarian di data IS, dipilih yang tetangganya stabil):
+- R1: `n_days_1d` 3, `sl_buffer_atr` 0.3, `tp_r` 2.0, `release_tp` off. Skor 0.91, PF 0.94.
+- R1-NY: `n_days_1d` 5, `sl_buffer_atr` 0.1, `tp_r` 1.5, jendela 08–12 NY. Skor 0.88, PF 0.90.
+
+Tidak ada satu pun dari 72 kombinasi R1 yang PF-nya di atas 1.0 di IS (terbaik 0.96). Untuk R1-NY, terbaik 0.91 dari 108 kombinasi.
+
+| Strategi | Periode | Trade | Win % | PF | R/trade | Total R | Max DD | Pegang (jam) | Biaya R/trade |
+|---|---|---|---|---|---|---|---|---|---|
+| R1 | IS 2020–2023 | 1538 | 42.5 | 0.94 | −0.038 | −57.7 | 80.2 | 8.9 | 0.042 |
+| R1 | OOS 2024–2025 | 793 | 43.3 | 0.93 | −0.040 | −31.8 | 49.6 | 9.4 | 0.047 |
+| R1-NY | IS | 725 | 46.8 | 0.90 | −0.052 | −37.9 | 67.5 | 2.5 | 0.056 |
+| R1-NY | OOS | 369 | 39.0 | 0.64 | −0.257 | −94.7 | 98.7 | 2.1 | 0.074 |
+| T1 | IS | 211 | 30.3 | 1.18 | +0.132 | +27.9 | 17.4 | 77.2 | 0.048 |
+| T1 | OOS | 107 | 32.7 | 1.21 | +0.142 | +15.1 | 15.7 | 80.6 | 0.031 |
+
+R per tahun:
+- **R1:** 2020 −5.7, 2021 −15.0, 2022 −21.2, 2023 −15.7, 2024 +4.4, 2025 −36.2.
+- **R1-NY:** 2020 +9.1, 2021 +13.1, 2022 −21.0, 2023 −39.2, 2024 −35.2, 2025 −59.5.
+- **T1:** 2020 +10.2, 2021 −1.2, 2022 −0.2, 2023 +19.1, 2024 +7.5, 2025 +7.7.
+
+**Kriteria lolos:**
+- **R1 tidak lolos.** PF IS dan OOS di bawah 1.2, DD OOS 49.6R, lebih buruk dari T1, dan hanya 1 tahun positif.
+- **R1-NY tidak lolos.** Gagal di semua kriteria, dan OOS jauh memburuk (−0.26R per trade).
+
+**Cek simulator:**
+- Sinyal T1 sama persis dengan referensi project lama: sisi dan candle fill setiap trade di 2024H1 identik.
+- T1 seluruh periode: PF 1.19 (acuan 1.24), 4.5 trade per bulan (acuan 4.6), win 31.1% (acuan 32.2%). Masih dalam toleransi §5.4.
+- **Paritas R1 lewat replay driver asli** (RuleLLM, parameter R1 terpilih, 4 jendela `windows.json`): 54 trade di replay vs 54 di simulator, total R +0.33 vs +0.34. Setiap jendela lolos. T1 di jendela yang sama identik (9 trade, +3.47R). Jadi simulator mencerminkan mesin bot, dan vonis gagal bukan akibat simulator.
+
+**Kesimpulan:**
+- Aturan Entry Agent yang diterjemahkan jadi kode **tidak punya keunggulan** di 6 tahun data. Ini sejalan dengan replay AI 17 Des (sekitar impas) dan temuan project lama (playbook intraday P1–P3 tanpa keunggulan).
+- Membatasi ke sesi NY dengan posisi maksimal 5 jam membuat hasilnya lebih buruk. Biaya per trade naik (0.07R di OOS) dan rata-rata per trade turun.
+- Satu-satunya strategi tanpa AI yang untung tetap **T1**, dan T1 sudah berjalan di bot sebagai akun pembanding.
+- **Rekomendasi:** R1 dan R1-NY tidak dipasang ke bot. Bila ingin trading malam tanpa AI, kandidat yang realistis adalah T1 (breakout 4h, rata-rata pegang ±3 hari) dengan uang sungguhan setelah paper test T1 cukup panjang. Atau strategi baru dengan dasar berbeda, misalnya funding/premium, yang harus diuji lewat alat yang sama.

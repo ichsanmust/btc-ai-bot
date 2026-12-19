@@ -1,6 +1,6 @@
 # Strategi tanpa AI (R1, R1-NY) dan backtest 2020–2025 — plan
 
-Status: Draft
+Status: Selesai (2026-12-19)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
