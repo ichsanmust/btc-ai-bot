@@ -1,6 +1,6 @@
 # Menu Cycle (DCL, WCL, 4-year cycle) — desain
 
-Status: Disetujui (2026-12-19)
+Status: Selesai (2026-12-19; `9452e6a..` lihat tabel README)
 
 ## 1. Maksud
 
@@ -60,7 +60,8 @@ Deteksi dihitung dari candle **harian** yang sudah tutup, memakai aturan yang sa
 
 **WCL**
 - WCL = DCL dengan low terendah di antara DCL yang terjadi **22–40 minggu** setelah WCL sebelumnya.
-- WCL terkonfirmasi saat ada DCL berikutnya yang low-nya lebih tinggi, atau saat 40 minggu sudah lewat.
+- WCL terkonfirmasi saat ada DCL berikutnya yang low-nya lebih tinggi, atau saat sudah ada DCL terkonfirmasi di luar jendela 40 minggu.
+- *Catatan implementasi (review akhir):* "40 minggu lewat" saja tidak cukup, karena DCL yang low-nya di dalam jendela bisa baru terkonfirmasi sesudahnya. Akibatnya WCL bisa berpindah. Karena WCL dikunci di DCL pertama yang diikuti DCL lebih tinggi, low yang lebih rendah sesudahnya dalam jendela yang sama tidak menggantikannya (misalnya low 100, 110, 90 memberi WCL 100). Ini harga supaya WCL yang sudah terkonfirmasi tidak pernah berpindah.
 - WCL pertama = DCL terendah di 40 minggu pertama data.
 - Batas 22–40 minggu ini pilihan saya, karena tabel hanya memberi 28–32 minggu tanpa batas toleransi. Batasnya dibuat sebagai konstanta supaya mudah disetel.
 
