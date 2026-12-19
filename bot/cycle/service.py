@@ -22,6 +22,7 @@ DAILY_ALL = 100_000
 LIVE_TTL = 5      # seconds: the page polls about every 10 s, many tabs share one Binance call
 LIVE_LIMIT = 3   # running candle + the closed ones the 5-minute sync may not have stored yet
 SENT_KEY = "cycle_alerts_sent"
+RECENT = 3 * 86400   # a new key for an older event (rule change, downtime) is marked, not sent
 
 
 class CycleService:
@@ -108,14 +109,15 @@ class CycleService:
         sent, on = await asyncio.to_thread(load_sent)
         first = sent is None
         known = set(sent or [])
-        new = [(k, t) for k, t in events if k not in known]
+        new = [(k, t, ts) for k, t, ts in events if k not in known]
         count = 0
         if not first and on:
-            for k, text in new:
-                await self.notifier.send(text)
-                count += 1
+            for k, text, ts in new:
+                if ts is not None and ts >= now - RECENT:
+                    await self.notifier.send(text)
+                    count += 1
         if new or first:
-            keys = [k for k, _ in events]   # every event key derives from history: bounded, never trimmed
+            keys = [k for k, _, _ in events]   # every event key derives from history: bounded, never trimmed
 
             def save():
                 with self.sf() as s:

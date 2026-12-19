@@ -209,6 +209,19 @@ def _window(start: int, end: int, now: int) -> dict:
     return {"start": start, "end": end, "late_days": max(0, (now - end) // DAY)}
 
 
+def phase_at(ts: int) -> str | None:
+    """4-year phase on a date by theory: bull until month 36 after the last 4-year low, bear until the
+    end of the next 4-year window (month 51). After that the next low is due but not entered in
+    FOUR_YEAR_LOWS yet, so the phase is unknown (None)."""
+    lows = [_utc(day) for day, _ in FOUR_YEAR_LOWS if _utc(day) <= ts]
+    if not lows:
+        return None
+    month = _months_between(lows[-1], ts)
+    if month < BULL_MONTHS:
+        return "bull"
+    return "bear" if month < FOUR_YEAR_MONTHS + FOUR_YEAR_SPREAD else None
+
+
 def four_year_cycles(daily: list[Candle], lows: list[tuple[int, float]], now: int) -> list[dict]:
     """One entry per 4-year low: the cycle top is the highest daily high from that low up to the next
     4-year low (final) or up to now for the last cycle (can still move). top is None without data."""
@@ -247,7 +260,7 @@ def cycle_state(daily: list[Candle], now: int) -> dict:
     state["wcl"] = [asdict(x) for x in wcls]
     from bot.cycle.signals import replay_dcl, signal_stats, swing_signals, warning_zones
     rep = replay_dcl(daily)
-    state["signals"] = swing_signals(daily, rep)
+    state["signals"] = swing_signals(daily, rep, phase_at)
     state["signal_stats"] = signal_stats(state["signals"])
     if dcls:
         last = dcls[-1]

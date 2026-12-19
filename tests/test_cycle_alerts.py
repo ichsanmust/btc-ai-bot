@@ -32,6 +32,10 @@ def _long(entry_ts=T, open_=False):
             "best": 60000.0, "r": 0.5 if open_ else 2.0, "reason": "berjalan" if open_ else "hari ke-40", "open": open_}
 
 
+def _texts(events):
+    return {k: text for k, text, _ in events}
+
+
 def _state(signals=(), zones=()):
     return {"ready": True, "signals": list(signals), "zones": list(zones)}
 
@@ -43,20 +47,20 @@ def _service(sf, state):
 
 
 def test_alert_texts():
-    ev = dict(alert_events(_state([_long(open_=True)])))
+    ev = _texts(alert_events(_state([_long(open_=True)])))
     text = ev[f"long:{T}"]
     assert "LONG" in text and "50,000" in text and "46,000" in text and "8.0%" in text
     assert "bukan saran investasi" in text
 
 
 def test_alert_exit_only_when_closed():
-    assert not any(k.startswith("exit:") for k, _ in alert_events(_state([_long(open_=True)])))
-    ev = dict(alert_events(_state([_long()])))
+    assert not any(k.startswith("exit:") for k, _, _ in alert_events(_state([_long(open_=True)])))
+    ev = _texts(alert_events(_state([_long()])))
     assert f"exit:long:{T}" in ev and "+2.00R" in ev[f"exit:long:{T}"]
 
 
 def test_zone_alert():
-    ev = dict(alert_events(_state(zones=[{"kind": "hari ke-40", "start": T, "end": None}])))
+    ev = _texts(alert_events(_state(zones=[{"kind": "hari ke-40", "start": T, "end": None}])))
     assert any(k == f"zone:hari ke-40:{T}" for k in ev) and "zona waspada" in ev[f"zone:hari ke-40:{T}"]
 
 
@@ -123,3 +127,22 @@ async def test_failed_check_retries_same_day(sf):
         await svc._maybe_alert(T)
     await svc._maybe_alert(T)                       # same daily candle: must try again
     assert len(calls) == 2
+
+
+def test_event_time_is_when_it_happened():
+    ev = {k: ts for k, _, ts in alert_events(_state([_long()], [{"kind": "hari ke-40", "start": T, "end": None}]))}
+    assert ev[f"long:{T}"] == T and ev[f"exit:long:{T}"] == T + 37 * D and ev[f"zone:hari ke-40:{T}"] == T
+
+
+async def test_old_new_events_marked_not_sent(sf):
+    svc = _service(sf, _state([_long()]))
+    await svc.check_alerts(T)                                  # baseline
+    with sf() as s:
+        save_settings(s, {"cycle_alert_telegram": True})
+    now = T + 200 * D
+    old = dict(_long(T - 300 * D), side="short")              # appears only after a rule change
+    svc.state = lambda now: _state([_long(), old, _long(now - D, open_=True)])
+    assert await svc.check_alerts(now) == 1                   # only the recent long is sent
+    with sf() as s:
+        sent = get_state(s, "cycle_alerts_sent")
+    assert f"short:{T - 300 * D}" in sent and f"exit:short:{T - 300 * D}" in sent

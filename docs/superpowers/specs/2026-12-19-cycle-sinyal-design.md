@@ -36,6 +36,15 @@ Deteksi diulang hari demi hari. Jadi konfirmasi DCL yang belakangan pindah (jebo
 - **Peringatan:** sampelnya kecil, dan angka 5% dipilih dari 3 percobaan (3%, 5%, high 3 hari), jadi mudah terlalu pas dengan data lama.
 - **Aturan short berbasis waktu ditolak.** Short saat close turun di bawah SMA10 sejak hari ke-35 atau ke-45 menghasilkan PF 0.45–0.64.
 
+**Short, aturan baru (disetujui 19 Des 2026, menggantikan aturan short di atas)**
+- **Hanya di fase bear** siklus 4-year menurut teori: bulan 36 sampai sebelum bulan 51 sejak 4-year low terakhir di `FOUR_YEAR_LOWS` (`phase_at`). Setelah bulan 51, fase dianggap belum diketahui dan tidak ada short sampai 4-year low baru dimasukkan.
+- **Entry:** close harian pertama di bawah low DCL yang berlaku kemarin, di hari ke berapa pun (sebelum hari ke-40 DCL lalu pindah, mulai hari ke-40 DCL gagal). Satu kali per DCL, yaitu jebol pertama; kalau jebol pertama terjadi saat fase belum bear, DCL itu tidak dapat short.
+- **Stop dan keluar:** sama seperti sebelumnya (low DCL × 1.05; close saat DCL berikutnya terkonfirmasi).
+- **Hasil 2017–2026:** 33 sinyal, win 57%, rata-rata +0.69R, PF 3.52, max DD 3.0R. Per periode bear: 2018 PF 2.26, 2021–22 PF 2.26, 2025–26 PF 7.78 (masing-masing 11).
+- **Kenapa:** aturan yang sama di fase bull hanya PF 0.29 (31 sinyal, win 19%). Short dekat jadwal WCL tidak lebih bagus (PF 2.32 vs 2.33), dan semua breakdown tanpa filter fase PF 1.37.
+- **Peringatan:** hanya 3 periode bear, dan filter fase dipilih setelah melihat data. Fase ditentukan dari waktu, bukan harga.
+- **Long tidak berubah** (dicek: long di bear PF 0.94, long "pantulan WCL" di bear PF 0.90; pemilik repo memilih long tetap di semua fase).
+
 **Zona waspada** (tanpa sinyal, hanya arsir dan alert)
 - Mulai hari ke-40 sejak low DCL terakhir sampai DCL berikutnya terkonfirmasi. Di zona ini tidak ada long baru, dan data menunjukkan peluang turun lebih besar.
 - Mulai tanggal awal jendela WCL berikutnya.
@@ -58,6 +67,7 @@ Deteksi diulang hari demi hari. Jadi konfirmasi DCL yang belakangan pindah (jebo
 - **Saklar:** setting baru `cycle_alert_telegram` (bool) di halaman Setting. **Default: mati.** Pemilik repo menyalakannya kalau mau.
 - **Waktu cek:** setelah sinkron candle harian baru (siklus sinkron 5 menit yang sudah ada). Hanya candle yang sudah tutup yang dipakai.
 - **Tidak terkirim dua kali:** kunci setiap kejadian disimpan lewat `set_state`, jadi restart bot tidak mengirim ulang. Saat saklar baru dinyalakan, kejadian lama tidak dikirim.
+- **Hanya kejadian 3 hari terakhir yang dikirim.** Kunci baru untuk kejadian yang lebih lama (misalnya setelah aturan berubah, atau bot mati beberapa hari) hanya ditandai, tidak dikirim.
 
 ## Bagian yang ditentukan builder
 

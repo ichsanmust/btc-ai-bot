@@ -1,10 +1,44 @@
-from bot.cycle.detect import cycle_state, detect_dcl
+from datetime import datetime, timezone
+
+from bot.cycle.detect import cycle_state, detect_dcl, phase_at
 from bot.cycle.signals import FEE_PCT, replay_dcl, signal_stats, swing_signals, warning_zones
 from tests.test_cycle_detect import EVEN, TROUGHS, _poke, _random_walk, day, series
 
+BEAR = lambda ts: "bear"   # noqa: E731
+BULL = lambda ts: "bull"   # noqa: E731
 
-def _longs(daily):
-    return [s for s in swing_signals(daily, replay_dcl(daily)) if s["side"] == "long"]
+
+def _longs(daily, phase_of=BEAR):
+    return [s for s in swing_signals(daily, replay_dcl(daily), phase_of) if s["side"] == "long"]
+
+
+def _shorts(daily, phase_of=BEAR):
+    return [s for s in swing_signals(daily, replay_dcl(daily), phase_of) if s["side"] == "short"]
+
+
+def _ts(y, m, d):
+    return int(datetime(y, m, d, tzinfo=timezone.utc).timestamp())
+
+
+def test_phase_at_from_four_year_lows():
+    assert phase_at(_ts(2017, 6, 1)) == "bull"     # 29 months after 2015-01-14
+    assert phase_at(_ts(2018, 6, 1)) == "bear"     # 40 months
+    assert phase_at(_ts(2019, 6, 1)) == "bull"     # after the 2018-12-15 low
+    assert phase_at(_ts(2026, 12, 19)) == "bear"   # 48 months after 2022-11-21
+    assert phase_at(_ts(2027, 3, 1)) is None       # past the 4-year window (month 51): new low not entered yet
+
+
+def test_short_on_any_breakdown_in_bear():
+    daily = _poke(series(EVEN, TROUGHS), 75, low=93.0, close=93.5)   # day 15 of the DCL at day 60
+    s = next(x for x in _shorts(daily) if day(x["entry_ts"]) == 75)
+    assert day(s["dcl_ts"]) == 60 and s["entry"] == 93.5 and abs(s["sl"] - 94.8 * 1.05) < 1e-9
+
+
+def test_no_short_outside_bear():
+    daily = _poke(series(EVEN, TROUGHS), 105, low=93.0, close=93.5)
+    assert _shorts(daily, BULL) == []
+    assert _shorts(daily, lambda ts: None) == []
+    assert _longs(daily, BULL) == _longs(daily, BEAR)              # longs ignore the phase
 
 
 def test_replay_matches_dcl_points():
@@ -37,8 +71,7 @@ def test_long_stopped_when_dcl_moves():
 
 def test_short_on_failure_exits_at_next_confirm_or_stop():
     daily = _poke(series(EVEN, TROUGHS), 105, low=93.0, close=93.5)
-    shorts = [s for s in swing_signals(daily, replay_dcl(daily)) if s["side"] == "short"]
-    s = next(x for x in shorts if day(x["entry_ts"]) == 105)
+    s = next(x for x in _shorts(daily) if day(x["entry_ts"]) == 105)
     assert day(s["dcl_ts"]) == 60 and s["entry"] == 93.5
     assert abs(s["sl"] - 94.8 * 1.05) < 1e-9
     assert s["reason"] in ("DCL berikutnya", "stop") and s["open"] is False
@@ -49,12 +82,10 @@ def test_short_on_failure_exits_at_next_confirm_or_stop():
         assert s["exit_ts"] == nxt
 
 
-def test_short_only_once_per_dcl_and_not_before_day_40():
-    daily = series(EVEN, TROUGHS)
-    rep = replay_dcl(daily)
-    shorts = [s for s in swing_signals(daily, rep) if s["side"] == "short"]
-    assert len({s["dcl_ts"] for s in shorts}) == len(shorts)
-    assert all(day(s["entry_ts"]) - day(s["dcl_ts"]) >= 40 for s in shorts)
+def test_short_only_once_per_dcl():
+    daily = _random_walk(7)
+    shorts = _shorts(daily)
+    assert shorts and len({s["dcl_ts"] for s in shorts}) == len(shorts)
 
 
 def test_open_long_signal():
@@ -101,3 +132,11 @@ def test_state_has_signals():
     st = cycle_state(daily, daily[-1].time)
     assert st["signals"] and {"long", "short"} == set(st["signal_stats"])
     assert isinstance(st["zones"], list)
+
+
+def test_short_only_on_first_breakdown_even_if_phase_turns_bear():
+    daily = _poke(series(EVEN, TROUGHS), 105, low=93.0, close=93.5)   # day 45: the DCL failed
+    daily = _poke(daily, 107, low=92.0, close=92.5)                     # broken again 2 days later
+    turn = daily[106].time
+    phase = lambda ts: "bear" if ts >= turn else "bull"            # noqa: E731
+    assert not [s for s in _shorts(daily, phase) if s["dcl_ts"] == daily[60].time]
