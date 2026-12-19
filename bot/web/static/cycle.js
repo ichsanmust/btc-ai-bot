@@ -580,29 +580,11 @@ function setTf(tf) {
 }
 
 // ---- card -------------------------------------------------------------------------------
-function phaseText(st) {
-  const c = st.cycles && st.cycles[st.cycles.length - 1];
-  if (!c || !c.top_ts) return [];
-  if (!st.now.phase) {
-    return [" · ", el("span", { class: "warn", text: "fase belum diketahui: jendela 4-year low sudah lewat, 4-year low baru belum dimasukkan · sinyal short mati sampai diperbarui" })];
-  }
-  const bear = st.now.phase === "bear";
-  return [" · fase ", el("span", { class: bear ? "down" : "up", text: bear ? "bear" : "bull" }),
-    ` (teori 3 tahun naik + 1 tahun turun) · top sejauh ini ${fmtDate(c.top_ts)} (${fmtPrice(c.top)})`];
-}
 
-function winText(win, unit) {
-  if (!win) return "—";
-  const late = win.late_days > 0 ? el("span", { class: "late", text: ` · terlambat ${win.late_days} hari` }) : null;
-  return [`jendela ${unit}: ${fmtDate(win.start)} – ${fmtDate(win.end)}`, late];
-}
 
-function row(label, ...parts) {
-  return el("div", { class: "row" }, el("span", { class: "lbl", text: label }), el("span", {}, ...parts));
-}
 
 function sizingInputs() {
-  const num = (key, step, label) => {
+  const num = (key, step, label, unit) => {
     const input = el("input", { type: "number", class: "cyc-num", min: "0", step, value: String(sizing[key]), "aria-label": label });
     input.addEventListener("change", () => {
       const v = Number(input.value);
@@ -612,27 +594,38 @@ function sizingInputs() {
       renderCard();
       scheduleOverlay();
     });
-    return input;
+    return el("label", { class: "cyc-field" }, el("span", { text: label }),
+      el("span", { class: "cyc-field-in" }, input, el("span", { class: "cyc-unit", text: unit })));
   };
   return el("div", { class: "cyc-calc" },
-    el("label", {}, "Saldo ", num("balance", "10", "Saldo USDT"), " USDT"),
-    el("label", {}, "Risiko long ", num("long", "0.5", "Risiko long persen"), " %"),
-    el("label", {}, "short ", num("short", "0.5", "Risiko short persen"), " %"));
+    num("balance", "10", "Saldo", "USDT"),
+    num("long", "0.5", "Risiko long", "%"),
+    num("short", "0.5", "Risiko short", "%"));
 }
 
 function openSignalBlock(st) {
   const open = (st.signals || []).filter((s) => s.open);
-  const lines = open.map((s) => {
-    const dist = fmtNum(Math.abs(s.entry - s.sl) / s.entry * 100, 1);
+  const cell = (label, value, sub, cls = "") => el("div", { class: "cyc-calc-cell" },
+    el("span", { class: "cyc-calc-lbl", text: label }), el("b", { class: cls, text: value }), sub ? el("span", { class: "cyc-calc-sub", text: sub }) : null);
+  const blocks = open.map((s) => {
+    const dist = Math.abs(s.entry - s.sl) / s.entry * 100;
     const z = sizeOf(s);
+    const risk = s.side === "long" ? sizing.long : sizing.short;
+    const long = s.side === "long";
     return el("div", { class: "cyc-pos" },
-      el("div", {}, el("span", { class: s.side === "long" ? "up" : "down", text: `${s.side.toUpperCase()} ` }),
-        `entry ${fmtPrice(s.entry)} · stop ${fmtPrice(s.sl)} (${dist}%) · leverage maks ${z.lev}x`),
-      el("div", { class: "cyc-pos-size" },
-        `posisi ${fmtNum(z.pos, 0)} USDT · margin ${fmtNum(z.margin, 0)} USDT · rugi di stop ${fmtNum(z.loss, 0)} USDT`,
-        z.capped ? " (dibatasi leverage maks)" : ""));
+      el("div", { class: "cyc-pos-head" },
+        el("span", { class: `cyc-badge ${long ? "up" : "down"}`, text: `${s.side.toUpperCase()} sejak ${fmtDate(s.entry_ts)}` }),
+        el("span", {}, `entry ${fmtPrice(s.entry)} · stop ${fmtPrice(s.sl)} `, el("span", { class: "muted", text: `(${fmtNum(dist, 1)}% dari entry)` }))),
+      el("div", { class: "cyc-calc-cells" },
+        cell("Ukuran posisi", `${fmtNum(z.pos, 0)} USDT`, z.capped ? "dibatasi leverage maks" : `${fmtNum(z.pos / sizing.balance * 100, 0)}% saldo`),
+        cell("Leverage maks", `${z.lev}x`, "likuidasi di luar stop"),
+        cell("Margin isolated", `${fmtNum(z.margin, 0)} USDT`, `${fmtNum(z.margin / sizing.balance * 100, 1)}% saldo`),
+        cell("Rugi kalau kena stop", `−${fmtNum(z.loss, 0)} USDT`, `${fmtNum(risk, 1)}% saldo`, "down")));
   });
-  return el("div", { class: "cyc-signal" }, ...lines, sizingInputs());
+  if (!blocks.length) blocks.push(el("div", { class: "cyc-pos-empty muted", text: "Tidak ada sinyal berjalan. Ukuran dihitung saat sinyal berikutnya muncul." }));
+  return el("div", { class: "cyc-signal" },
+    el("div", { class: "cyc-signal-title" }, el("span", { text: "Kalkulator posisi" }), el("span", { class: "muted", text: "isi saldo terbaru tiap ada sinyal baru · contoh, bukan saran" })),
+    ...blocks, sizingInputs());
 }
 
 function tile(label, main, sub, cls = "") {
@@ -676,31 +669,58 @@ function renderCard() {
       lastWcl ? `berikutnya ${shortWin(st.windows.wcl)}${lastWcl.failed ? " · terakhir gagal" : ""}` : "belum ada WCL terkonfirmasi"),
     open.length
       ? tile("Sinyal", open.map((s) => `${s.side.toUpperCase()} ${s.r >= 0 ? "+" : "−"}${fmtNum(Math.abs(s.r), 2)}R`).join(" · "),
-          [open[0].side === "long" ? `keluar ${fmtDate(open[0].dcl_ts + 40 * DAY)} atau stop` : "keluar saat DCL berikutnya atau stop",
+          [`muncul ${fmtDate(open[0].entry_ts)} · `, open[0].side === "long" ? `keluar ${fmtDate(open[0].dcl_ts + 40 * DAY)} atau stop` : "keluar saat DCL berikutnya atau stop",
             zone ? el("span", { class: "warn", text: " · zona waspada" }) : null], open[0].side === "long" ? "up" : "down")
       : tile("Sinyal", "tidak ada", zone ? el("span", { class: "warn", text: `zona waspada (${zone.kind})` }) : "menunggu DCL terkonfirmasi"));
 
-  const dclBits = [`hari ke-${n.dcl_day} sejak DCL ${fmtDate(lastDcl.low_ts)} (${fmtPrice(lastDcl.low)}) · `, ...winText(st.windows.dcl, "55–75 hari")];
-  if (n.translation_so_far) dclBits.push(` · translation ${n.translation_so_far}`);
-  if (n.failed) dclBits.push(el("span", { class: "down", text: " · gagal (close harian di bawah low DCL)" }));
-  const wclBits = lastWcl
-    ? [`minggu ke-${n.wcl_week} sejak WCL ${fmtDate(lastWcl.low_ts)} (${fmtPrice(lastWcl.low)}) · `, ...winText(st.windows.wcl, "28–32 minggu")]
-    : ["belum ada WCL terkonfirmasi"];
-  if (lastWcl && lastWcl.failed) wclBits.push(el("span", { class: "down", text: " · gagal (close mingguan di bawah low WCL)" }));
-  if (cand) wclBits.push(` · kandidat WCL ${fmtDate(cand.low_ts)} (${fmtPrice(cand.low)}), belum terkonfirmasi`);
   const ss = st.signal_stats;
-  const one = (k) => {
+  const kv = (k, ...v) => [el("dt", { text: k }), el("dd", {}, ...v)];
+  const badge = (text, cls) => el("span", { class: `cyc-badge ${cls}`, text });
+  const winBits = (win, unit) => win
+    ? [`${fmtDate(win.start, false)} – ${fmtDate(win.end)} `, el("span", { class: "muted", text: `(${unit})` }),
+       win.late_days > 0 ? badge(`terlambat ${win.late_days} hari`, "late") : null]
+    : ["—"];
+  const dcard = (title, status, ...rows) => el("div", { class: "cyc-dcard" },
+    el("div", { class: "cyc-dcard-head" }, el("span", { text: title }), status), el("dl", {}, ...rows.flat()));
+  const c4 = st.cycles && st.cycles[st.cycles.length - 1];
+  const ph = n.phase;
+  const cycleCards = el("div", { class: "cyc-dgrid" },
+    dcard("DCL", n.failed ? badge("gagal", "down") : badge("aman", "up"),
+      kv("Terakhir", `${fmtDate(lastDcl.low_ts)} · low ${fmtPrice(lastDcl.low)}`),
+      kv("Sekarang", `hari ke-${n.dcl_day}`, n.translation_so_far ? el("span", { class: "muted", text: ` · translation ${n.translation_so_far}` }) : null),
+      kv("Berikutnya", ...winBits(st.windows.dcl, "55–75 hari"))),
+    dcard("WCL", lastWcl ? (lastWcl.failed ? badge("gagal", "down") : badge("aman", "up")) : null,
+      ...(lastWcl ? [kv("Terakhir", `${fmtDate(lastWcl.low_ts)} · low ${fmtPrice(lastWcl.low)}`), kv("Sekarang", `minggu ke-${n.wcl_week}`),
+        kv("Berikutnya", ...winBits(st.windows.wcl, "28–32 minggu"))] : [kv("Status", "belum ada WCL terkonfirmasi")]),
+      cand ? kv("Kandidat", `${fmtDate(cand.low_ts)} · ${fmtPrice(cand.low)}`, el("span", { class: "muted", text: " · belum terkonfirmasi" })) : []),
+    dcard("4-year", ph ? badge(ph, ph === "bear" ? "down" : "up") : badge("fase belum diketahui", "late"),
+      kv("Low terakhir", `${fmtDate(f.ts)} · ${fmtPrice(f.low)}`),
+      kv("Sekarang", `bulan ke-${n.four_year_month}`, el("span", { class: "muted", text: " · teori 3 tahun naik + 1 tahun turun" })),
+      kv("Low berikutnya", ...winBits(st.windows.four_year, "48 ± 3 bulan")),
+      c4 && c4.top_ts ? kv("Top sejauh ini", `${fmtDate(c4.top_ts)} · ${fmtPrice(c4.top)}`) : [],
+      ph ? [] : kv("Catatan", el("span", { class: "warn", text: "4-year low baru belum dimasukkan; sinyal short mati sampai diperbarui" }))));
+  const statCard = (k) => {
     const x = ss && ss[k];
-    return x && x.n ? `${k} ${x.n} sinyal, win ${x.win_pct}%, rata ${x.avg_r >= 0 ? "+" : ""}${fmtNum(x.avg_r, 2)}R, PF ${x.pf == null ? "-" : fmtNum(x.pf, 2)}` : `${k} belum ada`;
+    const cls = k === "long" ? "up" : "down";
+    if (!x || !x.n) return el("div", { class: "cyc-stat" }, el("span", { class: `cyc-stat-side ${cls}`, text: k.toUpperCase() }), el("span", { class: "muted", text: "belum ada sinyal" }));
+    const cell = (v, l) => el("div", {}, el("b", { text: v }), el("span", { text: l }));
+    return el("div", { class: "cyc-stat" }, el("span", { class: `cyc-stat-side ${cls}`, text: k.toUpperCase() }),
+      el("div", { class: "cyc-stat-cells" }, cell(String(x.n), "sinyal"), cell(`${x.win_pct}%`, "win"),
+        cell(`${x.avg_r >= 0 ? "+" : "−"}${fmtNum(Math.abs(x.avg_r), 2)}R`, "rata-rata"), cell(x.pf == null ? "-" : fmtNum(x.pf, 2), "PF")));
   };
+  const tip = (lead, text) => el("li", {}, el("b", { text: lead }), " ", text);
   const details = el("details", { class: "cyc-details" }, el("summary", { text: "Detail siklus, riwayat sinyal, cara baca" }),
-    row("DCL", ...dclBits),
-    row("WCL", ...wclBits),
-    row("4-year", `bulan ke-${n.four_year_month} sejak low ${fmtDate(f.ts)} (${fmtPrice(f.low)}) · `, ...winText(st.windows.four_year, "4 tahun ± 3 bulan"), ...phaseText(st)),
-    row("Riwayat", `${one("long")} · ${one("short")} (fee 0.1%)`),
-    el("div", { class: "note", text: "Long di setiap DCL terkonfirmasi (stop low DCL, keluar close hari ke-40). Short hanya di fase bear, di jebol DCL pertama (stop low DCL + 5%, keluar saat DCL berikutnya). Untung long datang dari sedikit tren besar; sebagian besar long kena stop." }),
-    el("div", { class: "note", text: "Ukuran posisi = saldo × risiko ÷ jarak stop. Leverage maks = leverage tertinggi yang likuidasi isolated-nya masih di luar stop (maintenance margin 0.5%, maks 10x). Hitungan contoh, bukan saran." }),
-    el("div", { class: "note", text: "Jadwal siklus tidak presisi: di data 2020–2025 hanya 9 dari 36 jarak DCL jatuh di 55–75 hari (median semua data 54 hari). Halaman ini info saja, bukan saran investasi." }));
+    el("h4", { class: "cyc-dtitle", text: "Siklus sekarang" }), cycleCards,
+    el("h4", { class: "cyc-dtitle", text: "Riwayat sinyal" }, el("span", { class: "muted", text: " · sejak 2017, fee 0.1%" })),
+    el("div", { class: "cyc-stats" }, statCard("long"), statCard("short")),
+    el("h4", { class: "cyc-dtitle", text: "Cara baca" }),
+    el("ul", { class: "cyc-tips" },
+      tip("Long:", "masuk saat DCL terkonfirmasi, stop di low DCL, keluar hari ke-40 atau saat zona waspada."),
+      tip("Short:", "hanya di fase bear, saat close harian pertama menembus low DCL; stop low DCL + 5%."),
+      tip("Menang sedikit, untung besar:", "sebagian besar long kena stop; untungnya datang dari beberapa tren besar."),
+      tip("Ukuran:", "posisi = saldo × risiko ÷ jarak stop; leverage maks menjaga likuidasi di luar stop (maks 10x)."),
+      tip("Jadwal tidak presisi:", "di data 2020–2025 hanya 9 dari 36 jarak DCL jatuh di 55–75 hari (median 54 hari)."),
+      tip("Aturan lengkap", "ada di bagian Aturan di bawah chart. Info saja, bukan saran investasi.")));
   const rows = [tiles, openSignalBlock(st), details];
   if (data.error) rows.push(el("div", { class: "note down", text: `Gagal mengambil data terbaru dari Binance (${data.error}); yang tampil data tersimpan terakhir.` }));
   const wasOpen = card.querySelector("details.cyc-details")?.open;
