@@ -1140,3 +1140,10 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.74); }
 @media (max-width: 767px) { .cycle-chart { height: 420px; } .cycle-card .row { grid-template-columns: 1fr; gap: 2px; } }
 .cycle .chart-tip { max-width: 340px; }
 .cycle .chart-tip .tip-body { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.cycle-guess { position: absolute; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: auto; cursor: pointer; padding: 4px 6px; border-radius: 8px; }
+.cycle-guess:hover, .cycle-guess:focus-visible { background: rgba(255, 255, 255, 0.06); }
+.cycle-guess .tri { width: 0; height: 0; border-left: 8px solid transparent; border-right: 8px solid transparent; border-bottom: 13px solid currentColor; opacity: 0.55; }
+.cycle-guess .lbl { font-size: var(--fs-xs); font-weight: 700; white-space: nowrap; }
+.cycle-guess.dcl { color: var(--accent); }
+.cycle-guess.wcl { color: var(--manage); }
+.cyc-dot.ghost { border-bottom-color: var(--muted); opacity: 0.7; }

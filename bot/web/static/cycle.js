@@ -72,12 +72,22 @@ function render(keepRange) {
     while (t <= stop) { data.push({ time: t + WIB }); t += s; }
   }
   series.setData(data);
+  if (view.fresh && end) { initialRange(); renderMarkers(); scheduleOverlay(); return; }
   if (range) {  // keep the view put when bars are prepended or future whitespace changes
     const add = keepRange.added || 0;
     chart.timeScale().setVisibleLogicalRange({ from: range.from + add, to: range.to + add });
   }
   renderMarkers();
   scheduleOverlay();
+}
+
+function initialRange() {
+  // Needs the future whitespace (from the cycle state) to show the windows; until it is there the
+  // range would be clipped at the last bar, so stay "fresh" and apply it once the state arrives.
+  if (!view.bars.length) return;
+  if (view.tf === "1w") chart.timeScale().fitContent();
+  else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, view.bars.length - 400), to: view.bars.length + 70 });
+  if (futureEnd()) view.fresh = false;
 }
 
 // ---- markers ------------------------------------------------------------------------
@@ -108,7 +118,8 @@ function renderMarkers() {
     const color = w ? C.manage : d.failed ? C.down : C.accent;
     const text = w ? (w.confirmed ? "WCL" : "WCL?") : "";
     out.push({ time: t + WIB, position: "belowBar", shape: "arrowUp", color, text, size: w ? 2 : 1 });
-    view.markerInfo.set(t, { d, w });
+    const bar = view.bars.find((c) => c.time === t);
+    view.markerInfo.set(t, { d, w, barLow: bar ? bar.low : d.low });
   }
   out.sort((a, b) => a.time - b.time);
   series.setMarkers(out);
@@ -149,6 +160,26 @@ function drawOverlay() {
       nearEdge ? null : el("span", { class: "tag", text: label + late })));
     if (nearEdge) host.append(el("span", { class: `cycle-edge-tag ${cls}`, text: label + late }));
   }
+  const guesses = [["dcl", "DCL", "55–75 hari dari DCL terakhir"], ["wcl", "WCL", "28–32 minggu dari WCL terakhir"]];
+  guesses.forEach(([k, who, rule], n) => {
+    const win = st.windows[k];
+    if (!win) return;
+    const mid = Math.round((win.start + win.end) / 2);
+    const x = xOf(mid);
+    if (x == null || x < 0 || x > w) return;
+    const lines = [`tengah jendela ${rule}`, `rentang ${fmtDate(win.start)} – ${fmtDate(win.end)}`,
+      "perkiraan teori, bukan prediksi"];
+    if (win.late_days > 0) lines.push(`jendela sudah lewat ${win.late_days} hari tanpa ${who} baru`);
+    const node = el("div", { class: `cycle-guess ${k}`, style: `left:${x}px;bottom:${10 + n * 34}px`, tabindex: "0",
+      "aria-label": `Perkiraan ${who} berikutnya sekitar ${fmtDate(mid)}` },
+      el("span", { class: "tri" }), el("span", { class: "lbl", text: `≈ ${who}` }));
+    const show = () => showTip(`Perkiraan ${who} berikutnya`, `± ${fmtDate(mid)}`, lines, x, host.clientHeight - 10 - n * 34);
+    node.addEventListener("mouseenter", show);
+    node.addEventListener("focus", show);
+    node.addEventListener("mouseleave", hideTip);
+    node.addEventListener("blur", hideTip);
+    host.append(node);
+  });
   for (const f of st.four_year) {
     if (!f.in_data || f.ts < first) continue;
     const x = xOf(f.ts);
@@ -164,11 +195,46 @@ chart.timeScale().subscribeVisibleLogicalRangeChange((r) => {
 });
 new ResizeObserver(scheduleOverlay).observe($("chart"));
 
-// ---- tooltip on markers --------------------------------------------------------------
-chart.subscribeCrosshairMove((p) => {
+// ---- tooltip ----------------------------------------------------------------------------
+const HOVER_PX = 14;  // markers are small: accept the pointer this close (horizontally) to one
+
+function showTip(who, when, lines, x, y) {
   const tip = $("tip");
-  const info = p && p.time != null ? view.markerInfo.get(p.time - WIB) : null;
-  if (!info || !p.point) { tip.hidden = true; return; }
+  tip.replaceChildren(
+    el("div", { class: "tip-head" }, el("span", { class: "tip-who", text: who }),
+      el("span", { class: "tip-time num", text: when })),
+    el("div", { class: "tip-body", text: lines.join(" · ") }));
+  tip.hidden = false;
+  const host = $("chart");
+  const left = Math.min(x + 14, host.clientWidth - tip.offsetWidth - 8);
+  tip.style.left = `${Math.max(8, left)}px`;
+  tip.style.top = `${Math.max(8, y - tip.offsetHeight - 14)}px`;
+}
+
+function hideTip() {
+  $("tip").hidden = true;
+}
+
+function nearestMarker(point) {
+  // The marker sits under its bar's low: match on x within HOVER_PX, and on y from a little above
+  // the low to well below it (where the arrow and its label are drawn).
+  let best = null;
+  for (const [t, info] of view.markerInfo) {
+    const x = chart.timeScale().timeToCoordinate(t + WIB);
+    if (x == null) continue;
+    const dx = Math.abs(x - point.x);
+    if (dx > HOVER_PX) continue;
+    const yLow = series.priceToCoordinate(info.barLow);
+    if (yLow != null && (point.y < yLow - 24 || point.y > yLow + 70)) continue;
+    if (!best || dx < best.dx) best = { dx, info };
+  }
+  return best && best.info;
+}
+
+chart.subscribeCrosshairMove((p) => {
+  const info = p && p.point ? nearestMarker(p.point) : null;
+  $("chart").style.cursor = info ? "pointer" : "";
+  if (!info) { hideTip(); return; }
   const { d, w } = info;
   const lines = [
     `Low ${fmtPrice(d.low)}`,
@@ -179,15 +245,7 @@ chart.subscribeCrosshairMove((p) => {
   if (d.failed) lines.push("gagal: low dijebol sebelum DCL berikutnya");
   if (w) lines.push(w.gap_weeks != null ? `WCL · ${fmtNum(w.gap_weeks, 1)} minggu dari WCL sebelumnya` : "WCL pertama di data");
   if (w && !w.confirmed) lines.push("WCL masih kandidat");
-  tip.replaceChildren(
-    el("div", { class: "tip-head" }, el("span", { class: "tip-who", text: w ? "WCL" : "DCL" }),
-      el("span", { class: "tip-time num", text: fmtDate(d.low_ts) })),
-    el("div", { class: "tip-body", text: lines.join(" · ") }));
-  tip.hidden = false;
-  const host = $("chart");
-  const left = Math.min(p.point.x + 12, host.clientWidth - tip.offsetWidth - 8);
-  tip.style.left = `${Math.max(8, left)}px`;
-  tip.style.top = `${Math.max(8, p.point.y - tip.offsetHeight - 12)}px`;
+  showTip(w ? "WCL" : "DCL", fmtDate(d.low_ts), lines, p.point.x, p.point.y);
 });
 
 // ---- data -----------------------------------------------------------------------------
@@ -203,9 +261,9 @@ async function loadBars() {
     view.bars = bars;
     view.exhausted = bars.length < PAGE;
     chart.priceScale("right").applyOptions({ mode: view.tf === "1w" ? LWC.PriceScaleMode.Logarithmic : LWC.PriceScaleMode.Normal });
+    view.fresh = true;
     render(null);
-    if (view.tf === "1w") chart.timeScale().fitContent();
-    else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 500), to: bars.length + 60 });
+    initialRange();
     if (!bars.length) $("loader-text").textContent = "Data sedang dimuat dari Binance…";
     else $("chart-loader").hidden = true;
   } catch (e) {
