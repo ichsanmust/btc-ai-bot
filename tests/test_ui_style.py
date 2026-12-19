@@ -71,3 +71,13 @@ def test_every_page_opens_live_feed():
         js = path.read_text()
         if path.name != "shell.js" and "initShell(" in js:
             assert "connectWs(" in js, f"{path.name}: initShell tanpa connectWs, topbar macet di Menyambung…"
+
+
+def test_cycle_layer_buttons_match_defaults():
+    """Every Cycle toggle button has a layer default, and long/short signals toggle separately."""
+    html = (STATIC / "cycle.html").read_text()
+    js = (STATIC / "cycle.js").read_text()
+    buttons = set(re.findall(r'data-layer="(\w+)"', html))
+    defaults = set(re.findall(r"(\w+): true", re.search(r"LAYER_DEFAULT = \{([^}]*)\}", js).group(1)))
+    assert {"long", "short"} <= buttons
+    assert buttons == defaults

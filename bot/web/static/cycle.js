@@ -15,7 +15,7 @@ const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 const $ = (id) => document.getElementById(id);
 const LAYERS_KEY = "btcbot.cycle.layers";
 const LIVE_MS = 10000;
-const LAYER_DEFAULT = { dcl: true, wcl: true, wdcl: true, wwcl: true, y4: true, phase: true, sig: true, zone: true };
+const LAYER_DEFAULT = { dcl: true, wcl: true, wdcl: true, wwcl: true, y4: true, phase: true, long: true, short: true, zone: true };
 function loadLayers() {
   try { return { ...LAYER_DEFAULT, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || "{}") }; }
   catch { return { ...LAYER_DEFAULT }; }
@@ -174,7 +174,7 @@ function drawOverlay() {
   const first = view.bars[0].time;
   const on = { dcl: view.layers.wdcl, wcl: view.layers.wwcl, four_year: view.layers.y4, top: view.layers.phase };
   if (view.layers.zone) drawZones(host, st, w);
-  if (view.layers.sig) drawSignals(host, st, w);
+  if (view.layers.long || view.layers.short) drawSignals(host, st, w);
   if (on.top) drawPhases(host, st, w);
   const bands = [["dcl", "DCL berikutnya"], ["wcl", "WCL berikutnya"], ["four_year", "4-year low berikutnya"],
     ["top", "jendela top siklus (3 tahun ± 3 bulan)"]];
@@ -323,6 +323,7 @@ function drawSignals(host, st, w) {
   const h = host.clientHeight;
   const last = view.bars[view.bars.length - 1].time;
   for (const s of st.signals || []) {
+    if (!view.layers[s.side]) continue;
     const end = s.exit_ts ?? last;
     if (end < view.bars[0].time) continue;
     const x1 = xOf(s.entry_ts), x2 = xOf(end + STEP[view.tf]);

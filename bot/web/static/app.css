@@ -1179,6 +1179,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.74); }
 .cycle-zone.wcl { background: rgba(245, 158, 11, 0.04); }
 .cycle-zone.thin { border-left: 0; }
 .cycle-zone .tag { position: absolute; top: 76px; left: 4px; font-size: var(--fs-xs); color: var(--manage); white-space: nowrap; }
-.cyc-sw.sig { background: rgba(0, 186, 124, 0.45); border-bottom: 4px solid rgba(244, 33, 46, 0.6); height: 6px; }
+.cyc-sw.long { background: rgba(0, 186, 124, 0.45); border-bottom: 3px solid rgba(244, 33, 46, 0.6); height: 7px; }
+.cyc-sw.short { background: rgba(0, 186, 124, 0.45); border-top: 3px solid rgba(244, 33, 46, 0.6); height: 7px; }
 .cyc-sw.zone { background: rgba(245, 158, 11, 0.25); border-left: 1px dashed var(--manage); }
 .cycle-card .warn { color: var(--manage); }
