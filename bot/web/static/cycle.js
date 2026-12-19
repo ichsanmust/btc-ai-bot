@@ -614,7 +614,7 @@ function openSignalBlock(st) {
     const long = s.side === "long";
     return el("div", { class: "cyc-pos" },
       el("div", { class: "cyc-pos-head" },
-        el("span", { class: `cyc-badge ${long ? "up" : "down"}`, text: `${s.side.toUpperCase()} berjalan` }),
+        el("span", { class: `cyc-badge ${long ? "up" : "down"}`, text: `${s.side.toUpperCase()} sejak ${fmtDate(s.entry_ts)}` }),
         el("span", {}, `entry ${fmtPrice(s.entry)} · stop ${fmtPrice(s.sl)} `, el("span", { class: "muted", text: `(${fmtNum(dist, 1)}% dari entry)` }))),
       el("div", { class: "cyc-calc-cells" },
         cell("Ukuran posisi", `${fmtNum(z.pos, 0)} USDT`, z.capped ? "dibatasi leverage maks" : `${fmtNum(z.pos / sizing.balance * 100, 0)}% saldo`),
@@ -669,7 +669,7 @@ function renderCard() {
       lastWcl ? `berikutnya ${shortWin(st.windows.wcl)}${lastWcl.failed ? " · terakhir gagal" : ""}` : "belum ada WCL terkonfirmasi"),
     open.length
       ? tile("Sinyal", open.map((s) => `${s.side.toUpperCase()} ${s.r >= 0 ? "+" : "−"}${fmtNum(Math.abs(s.r), 2)}R`).join(" · "),
-          [open[0].side === "long" ? `keluar ${fmtDate(open[0].dcl_ts + 40 * DAY)} atau stop` : "keluar saat DCL berikutnya atau stop",
+          [`muncul ${fmtDate(open[0].entry_ts)} · `, open[0].side === "long" ? `keluar ${fmtDate(open[0].dcl_ts + 40 * DAY)} atau stop` : "keluar saat DCL berikutnya atau stop",
             zone ? el("span", { class: "warn", text: " · zona waspada" }) : null], open[0].side === "long" ? "up" : "down")
       : tile("Sinyal", "tidak ada", zone ? el("span", { class: "warn", text: `zona waspada (${zone.kind})` }) : "menunggu DCL terkonfirmasi"));
 
