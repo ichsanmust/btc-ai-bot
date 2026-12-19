@@ -60,8 +60,12 @@ Deteksi dihitung dari candle **harian** yang sudah tutup, memakai aturan yang sa
   - Jendela top = 4-year low terakhir + 36 bulan ± 3 bulan, dengan ikon ≈ TOP di tengahnya.
   - Fase sekarang: bull kalau kurang dari 36 bulan sejak 4-year low, selain itu bear.
   - Di chart: pita bull (hijau) dan bear (merah, pudar bergaris tepi kalau masih perkiraan sampai tengah jendela 4-year) di atas chart, garis top, jendela top. Semua di bawah satu tombol on/off "Bull/bear 3+1".
+- **DCL pindah vs gagal (diubah 19 Des 2026 atas permintaan pemilik repo):** close harian di bawah low DCL **sebelum hari ke-40** dari low itu berarti low siklus belum terbentuk: DCL dihapus dan dicari ulang dari jendela yang sama (low baru, konfirmasi SMA10 lagi). Close di bawah low **dari hari ke-40** ke atas = DCL gagal.
+  - Akibatnya DCL terkonfirmasi bisa bergeser selama 40 hari pertama. DCL yang lebih dari 40 hari tidak bisa bergeser lagi.
+  - Hanya DCL yang sudah lewat 40 hari yang boleh mengonfirmasi WCL, supaya WCL terkonfirmasi tetap tidak pernah pindah.
+  - Data 2017–sekarang: DCL 76 → 55, DCL gagal 33 → 17, median jarak 54 hari; 2020–2025: 9 dari 36 jarak di 55–75 hari (catatan halaman diperbarui).
 - **Failed cycle (diubah 19 Des 2026 atas permintaan pemilik repo):** dinilai dari harga penutupan, bukan wick.
-  - DCL gagal: sejak DCL terkonfirmasi sampai DCL berikutnya terkonfirmasi, ada **close harian** di bawah low DCL itu.
+  - DCL gagal: dari hari ke-40 setelah low DCL sampai DCL berikutnya terkonfirmasi, ada **close harian** di bawah low DCL itu.
   - WCL gagal: sejak DCL-nya terkonfirmasi sampai low WCL berikutnya (plus satu minggu), ada **close mingguan** (minggu Senin–Minggu UTC yang sudah tutup, seperti candle 1w Binance) di bawah low WCL itu.
   - Wick yang menembus low lalu close kembali di atasnya (retest) tidak dihitung gagal.
 - **Translation per siklus DCL yang sudah selesai:** hari puncak (high tertinggi antara dua DCL) dihitung dari DCL awal. Puncak sebelum hari ke-30 disebut *kiri*, sesudahnya *kanan*.

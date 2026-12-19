@@ -471,7 +471,7 @@ function renderCard() {
     row("DCL", ...dclBits),
     row("WCL", ...wclBits),
     row("4-year", `bulan ke-${n.four_year_month} sejak low ${fmtDate(f.ts)} (${fmtPrice(f.low)}) · `, ...winText(st.windows.four_year, "4 tahun ± 3 bulan"), ...phaseText(st)),
-    el("div", { class: "note", text: "Jadwal siklus tidak presisi: uji data 2020–2025 hanya 7 dari 26 jarak DCL jatuh di 55–75 hari. Halaman ini info saja, bukan sinyal trading." }),
+    el("div", { class: "note", text: "Jadwal siklus tidak presisi: di data 2020–2025 hanya 9 dari 36 jarak DCL jatuh di 55–75 hari (median semua data 54 hari). Halaman ini info saja, bukan sinyal trading." }),
   ];
   if (data.error) rows.push(el("div", { class: "note down", text: `Gagal mengambil data terbaru dari Binance (${data.error}); yang tampil data tersimpan terakhir.` }));
   card.replaceChildren(...rows);

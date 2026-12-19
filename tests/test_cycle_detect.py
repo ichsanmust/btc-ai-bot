@@ -144,12 +144,6 @@ def test_dcl_wick_below_but_close_above_is_not_failed():
     assert by_day[60] is False
 
 
-def test_dcl_close_below_is_failed():
-    daily = _poke(series(EVEN, TROUGHS), 80, low=94.0, close=94.5)
-    by_day = {day(x.low_ts): x.failed for x in detect_dcl(daily)}
-    assert by_day[60] is True
-
-
 def test_wcl_failed_on_close_below_only():
     daily = series(EVEN, TROUGHS)
     wcls = detect_wcl(detect_dcl(daily), daily[-1].time, daily)
@@ -212,3 +206,20 @@ def test_state_has_top_window_and_phase():
     assert datetime.fromtimestamp(w["end"], timezone.utc).strftime("%Y-%m-%d") == "2026-02-21"
     assert last_low == st["cycles"][-1]["low_ts"]
     assert st["now"]["phase"] in ("bull", "bear")
+
+
+def test_dcl_close_break_before_day_40_moves_the_dcl():
+    # DCL day 60 (low 94.8); day 75 closes below it, only 15 days in: the low was not in yet
+    daily = _poke(series(EVEN, TROUGHS), 75, low=93.0, close=93.5)
+    dcls = detect_dcl(daily)
+    days = [day(x.low_ts) for x in dcls]
+    assert 60 not in days and 75 in days
+    moved = next(x for x in dcls if day(x.low_ts) == 75)
+    assert moved.low == 93.0 and moved.failed is False and moved.confirm_ts > moved.low_ts
+    assert moved.gap_days == 75   # gap from the DCL before (day 0)
+
+
+def test_dcl_close_break_from_day_40_is_failed():
+    daily = _poke(series(EVEN, TROUGHS), 105, low=93.0, close=93.5)   # 45 days after DCL 60
+    by_day = {day(x.low_ts): x.failed for x in detect_dcl(daily)}
+    assert by_day[60] is True

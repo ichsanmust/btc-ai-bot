@@ -97,14 +97,24 @@ def _dcl_points(daily: list[Candle]) -> list[tuple[int, int | None]]:
     sma = _sma(closes)
     first = _argmin(lows, 0, FIRST_DCL_DAYS - 1)
     first_conf = next((i for i in range(first + 1, n) if _cross_up(closes, sma, i)), None)
+    if first_conf is None:
+        return [(first, None)]
     pts: list[tuple[int, int | None]] = [(first, first_conf)]
-    ws = first + DCL_MIN_DAYS        # candidate window starts here
-    i = ws                           # scan only moves forward; the window may start before i
+    starts = [0]                     # candidate-window start each DCL was found from
+    ws = first + DCL_MIN_DAYS        # candidate window for the next DCL starts here
+    i = first + 1                    # scan only moves forward; the window may start before i
     while i < n:
+        m0, c0 = pts[-1] if pts else (None, None)
+        if m0 is not None and c0 < i < m0 + DCL_MIN_DAYS and closes[i] < lows[m0]:
+            # a daily close under the last DCL low within 40 days of it: that low was not the cycle
+            # low. The DCL moves: drop it and search again from where it was found.
+            pts.pop()
+            ws = starts.pop()
         if i >= ws:
             m = _argmin(lows, ws, i)     # lowest low since ws, known at day i
             if m < i and _cross_up(closes, sma, i):
                 pts.append((m, i))
+                starts.append(ws)
                 ws = m + DCL_MIN_DAYS
         i += 1
     return pts
@@ -119,9 +129,10 @@ def detect_dcl(daily: list[Candle]) -> list[DCL]:
     out = []
     for k, (m, c) in enumerate(pts):
         nxt = pts[k + 1] if k + 1 < len(pts) else None
-        # failed: a later daily CLOSE below this DCL's low, from its confirmation up to the next
-        # confirmation. A wick under the low that closes back above (a retest) does not count.
-        start = (c if c is not None else m) + 1
+        # failed: a later daily CLOSE below this DCL's low, from day 40 after the low up to the next
+        # confirmation (an earlier close below moves the DCL instead, see _dcl_points). A wick under
+        # the low that closes back above (a retest) does not count.
+        start = max((c if c is not None else m) + 1, m + DCL_MIN_DAYS)
         stop = nxt[1] if nxt is not None and nxt[1] is not None else n - 1
         failed = any(closes[j] < lows[m] for j in range(start, stop + 1))
         top_ts = translation = None
@@ -170,6 +181,11 @@ def _wcl_points(dcls: list[DCL], last_ts: int) -> list[WCL]:
     out: list[WCL] = []
     if not dcls:
         return out
+    def locked(x: DCL) -> bool:
+        # a DCL can still move until 40 days after its low (see _dcl_points); only a locked DCL
+        # may confirm a WCL, so a confirmed WCL never moves
+        return x.low_ts + DCL_MIN_DAYS * DAY <= last_ts
+
     prev: DCL | None = None
     lo_ts, hi_ts = dcls[0].low_ts, dcls[0].low_ts + WCL_MAX_WEEKS * WEEK
     while True:
@@ -179,18 +195,20 @@ def _wcl_points(dcls: list[DCL], last_ts: int) -> list[WCL]:
             if not after:
                 return out          # no DCL in the window yet
             cand = after[:1]        # window had no DCL: take the first one after it
-        best, confirmed = None, False
+        best, confirmed, waiting = None, False, False
         for x in cand:
             if best is not None and x.low > best.low:
-                confirmed = True
+                confirmed = locked(x)
+                waiting = not confirmed      # a higher DCL that can still move: wait for it
                 break
             if best is None or x.low < best.low:
                 best = x
-        if not confirmed:
+        if not confirmed and not waiting:
             # A DCL's low can sit inside the window while its confirmation comes later, so "40 weeks
             # passed" is not enough: the window is closed only once a confirmed DCL lies beyond it.
             later = [x for x in dcls if x.low_ts > best.low_ts]
-            confirmed = any(x.low_ts > hi_ts for x in dcls) or (bool(later) and later[0].low > best.low)
+            confirmed = (any(x.low_ts > hi_ts and locked(x) for x in dcls)
+                         or (bool(later) and later[0].low > best.low and locked(later[0])))
         gap = None if prev is None else (best.low_ts - prev.low_ts) / WEEK
         out.append(WCL(best.low_ts, best.low, gap, confirmed))
         if not confirmed:
