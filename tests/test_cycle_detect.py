@@ -172,3 +172,43 @@ def test_wcl_weekly_close_below_is_failed():
     poked = _poke(series(EVEN, TROUGHS), 305, low=87.0, close=87.5)   # Sunday: the weekly close
     by_day = {day(w.low_ts): w.failed for w in detect_wcl(detect_dcl(poked), poked[-1].time, poked)}
     assert by_day[240] is True
+
+
+def _flat(n, price=100.0):
+    return [Candle(T0 + i * D, price, price + 1, price - 1, price, 1.0) for i in range(n)]
+
+
+def _spike(daily, i, high):
+    c = daily[i]
+    daily[i] = Candle(c.time, c.open, high, c.low, c.close, c.volume)
+    return daily
+
+
+def test_four_year_cycles_top_between_lows_and_phase():
+    from bot.cycle.detect import four_year_cycles
+    daily = _spike(_spike(_flat(900), 200, 150.0), 700, 180.0)
+    lows = [(T0 + 10 * D, 99.0), (T0 + 500 * D, 98.0)]
+    cyc = four_year_cycles(daily, lows, now=T0 + 899 * D)
+    assert [(day(c["low_ts"]), day(c["top_ts"]), c["top"], c["final"]) for c in cyc] == [
+        (10, 200, 150.0, True),     # top = highest high between the two lows
+        (500, 700, 180.0, False),   # last cycle: highest high since the low, can still move
+    ]
+    assert day(cyc[0]["end_ts"]) == 500 and cyc[1]["end_ts"] is None
+
+
+def test_four_year_cycles_low_before_data_uses_data_from_start():
+    from bot.cycle.detect import four_year_cycles
+    daily = _spike(_flat(300), 50, 160.0)
+    cyc = four_year_cycles(daily, [(T0 - 400 * D, 90.0), (T0 + 200 * D, 95.0)], now=T0 + 299 * D)
+    assert day(cyc[0]["top_ts"]) == 50 and cyc[0]["top"] == 160.0
+
+
+def test_state_has_top_window_and_phase():
+    daily = series(EVEN, TROUGHS)
+    st = cycle_state(daily, daily[-1].time)
+    last_low = st["four_year"][-1]["ts"]
+    w = st["windows"]["top"]
+    assert datetime.fromtimestamp(w["start"], timezone.utc).strftime("%Y-%m-%d") == "2025-08-21"
+    assert datetime.fromtimestamp(w["end"], timezone.utc).strftime("%Y-%m-%d") == "2026-02-21"
+    assert last_low == st["cycles"][-1]["low_ts"]
+    assert st["now"]["phase"] in ("bull", "bear")

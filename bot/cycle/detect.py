@@ -22,6 +22,7 @@ DCL_WINDOW = (55, 75)  # days after the last DCL
 WCL_WINDOW = (28, 32)  # weeks after the last confirmed WCL
 FOUR_YEAR_MONTHS = 48
 FOUR_YEAR_SPREAD = 3   # months either side
+BULL_MONTHS = 36       # theory: ~3 years from the 4-year low to the cycle top, then ~1 year down
 MIN_DAILY = 120        # fewer closed daily candles than this: state not ready
 
 # Known 4-year cycle lows (date UTC, low). 2015 is before Binance data and is shown in the card only.
@@ -217,15 +218,34 @@ def _window(start: int, end: int, now: int) -> dict:
     return {"start": start, "end": end, "late_days": max(0, (now - end) // DAY)}
 
 
+def four_year_cycles(daily: list[Candle], lows: list[tuple[int, float]], now: int) -> list[dict]:
+    """One entry per 4-year low: the cycle top is the highest daily high from that low up to the next
+    4-year low (final) or up to now for the last cycle (can still move). top is None without data."""
+    out = []
+    for k, (low_ts, low) in enumerate(lows):
+        end_ts = lows[k + 1][0] if k + 1 < len(lows) else None
+        stop = end_ts if end_ts is not None else now
+        span = [c for c in daily if low_ts <= c.time < stop]
+        top = max(span, key=lambda c: c.high) if span else None
+        out.append({"low_ts": low_ts, "low": low, "end_ts": end_ts, "final": end_ts is not None,
+                    "top_ts": top.time if top else None, "top": top.high if top else None})
+    return out
+
+
 def cycle_state(daily: list[Candle], now: int) -> dict:
     four = [{"date": d, "ts": _utc(d), "low": low,
              "in_data": bool(daily) and _utc(d) >= daily[0].time} for d, low in FOUR_YEAR_LOWS]
     f_ts = four[-1]["ts"]
     f_win = _window(_add_months(f_ts, FOUR_YEAR_MONTHS - FOUR_YEAR_SPREAD),
                     _add_months(f_ts, FOUR_YEAR_MONTHS + FOUR_YEAR_SPREAD), now)
+    t_win = _window(_add_months(f_ts, BULL_MONTHS - FOUR_YEAR_SPREAD),
+                    _add_months(f_ts, BULL_MONTHS + FOUR_YEAR_SPREAD), now)
+    month = _months_between(f_ts, now)
     state = {"ready": len(daily) >= MIN_DAILY, "dcl": [], "wcl": [], "four_year": four,
-             "windows": {"dcl": None, "wcl": None, "four_year": f_win},
-             "now": {"dcl_day": None, "wcl_week": None, "four_year_month": _months_between(f_ts, now),
+             "cycles": four_year_cycles(daily, [(f["ts"], f["low"]) for f in four], now),
+             "windows": {"dcl": None, "wcl": None, "four_year": f_win, "top": t_win},
+             "now": {"dcl_day": None, "wcl_week": None, "four_year_month": month,
+                     "phase": "bull" if month < BULL_MONTHS else "bear",
                      "failed": None, "translation_so_far": None}}
     if not state["ready"]:
         return state

@@ -1117,18 +1117,18 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.74); }
 .cycle-card .note { color: var(--muted); font-size: var(--fs-xs); border-top: 1px solid var(--line); padding-top: 8px; }
 .cycle-overlay { position: absolute; inset: 0 62px 26px 0; z-index: 2; pointer-events: none; overflow: hidden; }
 .cycle-band { position: absolute; top: 0; bottom: 0; }
-.cycle-band .tag { position: absolute; top: 6px; left: 4px; font-size: var(--fs-xs); white-space: nowrap; color: var(--text-soft); }
+.cycle-band .tag { position: absolute; top: 24px; left: 4px; font-size: var(--fs-xs); white-space: nowrap; color: var(--text-soft); }
 .cycle-band.dcl { background: rgba(29, 155, 240, 0.10); border-left: 1px dashed rgba(29, 155, 240, 0.5); }
 .cycle-band.wcl { background: rgba(245, 158, 11, 0.10); border-left: 1px dashed rgba(245, 158, 11, 0.5); }
 .cycle-band.y4 { background: rgba(168, 85, 247, 0.10); border-left: 1px dashed rgba(168, 85, 247, 0.5); }
-.cycle-band.wcl .tag { top: 22px; }
-.cycle-band.y4 .tag { top: 38px; }
+.cycle-band.wcl .tag { top: 40px; }
+.cycle-band.y4 .tag { top: 56px; }
 .cycle-edge-tag { position: absolute; right: 6px; font-size: var(--fs-xs); white-space: nowrap; padding: 1px 6px; border-radius: 6px; background: rgba(0, 0, 0, 0.6); color: var(--text-soft); }
-.cycle-edge-tag.dcl { top: 6px; border-left: 3px solid var(--accent); }
-.cycle-edge-tag.wcl { top: 26px; border-left: 3px solid var(--manage); }
-.cycle-edge-tag.y4 { top: 46px; border-left: 3px solid var(--action); }
+.cycle-edge-tag.dcl { top: 24px; border-left: 3px solid var(--accent); }
+.cycle-edge-tag.wcl { top: 44px; border-left: 3px solid var(--manage); }
+.cycle-edge-tag.y4 { top: 64px; border-left: 3px solid var(--action); }
 .cycle-vline { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--action); }
-.cycle-vline .tag { position: absolute; top: 6px; left: 4px; font-size: var(--fs-xs); color: var(--action); white-space: nowrap; }
+.cycle-vline .tag { position: absolute; top: 24px; left: 4px; font-size: var(--fs-xs); color: var(--action); white-space: nowrap; }
 .cyc-dot { display: inline-block; width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 8px solid var(--accent); }
 .cyc-dot.failed { border-bottom-color: var(--down); }
 .cyc-dot.wcl { border-bottom-color: var(--manage); }
@@ -1153,3 +1153,17 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.74); }
 .cyc-toggle:hover { border-color: var(--line-strong); color: var(--text); }
 .cyc-toggle.off { opacity: 0.45; text-decoration: line-through; }
 .cycle-guess.y4 { color: var(--action); }
+.cycle-band.top { background: rgba(0, 186, 124, 0.07); border-left: 1px dashed rgba(0, 186, 124, 0.45); }
+.cycle-band.top .tag { top: 72px; }
+.cycle-edge-tag.top { top: 84px; border-left: 3px solid var(--up); }
+.cycle-guess.top { color: var(--up); }
+.cycle-phase-strip { position: absolute; top: 0; left: 0; right: 0; height: 18px; }
+.cycle-phase { position: absolute; top: 0; height: 18px; pointer-events: auto; cursor: default; overflow: hidden; display: flex; align-items: center; }
+.cycle-phase.bull { background: rgba(0, 186, 124, 0.28); }
+.cycle-phase.bear { background: rgba(244, 33, 46, 0.26); }
+.cycle-phase.bear.guess { background: rgba(244, 33, 46, 0.12); outline: 1px dashed rgba(244, 33, 46, 0.6); outline-offset: -1px; }
+.cycle-phase .lbl { padding: 0 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--text); white-space: nowrap; }
+.cycle-topline { position: absolute; top: 18px; bottom: 0; width: 0; border-left: 1px dashed var(--up); }
+.cycle-topline .tag { position: absolute; top: 26px; left: 4px; font-size: var(--fs-xs); color: var(--up); white-space: nowrap; }
+.cyc-sw.phase { background: rgba(0, 186, 124, 0.6); border-right: 4px solid rgba(244, 33, 46, 0.7); }
+.cycle-topline.flip .tag { left: auto; right: 4px; }

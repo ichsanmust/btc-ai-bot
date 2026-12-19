@@ -55,6 +55,11 @@ Deteksi dihitung dari candle **harian** yang sudah tutup, memakai aturan yang sa
 - DCL **terkonfirmasi** saat close harian naik melewati SMA 10 hari (close kemarin ≤ SMA, close hari ini > SMA), dan kandidatnya bukan hari ini.
 - DCL pertama di data = low terendah di 75 hari pertama.
 - Tanda di chart hanya muncul setelah terkonfirmasi. Tanda yang sudah muncul tidak berpindah.
+- **Fase bull/bear 4-year (ditambah 19 Des 2026 atas permintaan pemilik repo):** teori siklus 4 tahun = ± 3 tahun naik dari 4-year low ke top, lalu ± 1 tahun turun ke low berikutnya.
+  - Top siklus = high harian tertinggi dari satu 4-year low sampai 4-year low berikutnya (final), atau sampai sekarang untuk siklus terakhir (top sejauh ini, bisa berubah).
+  - Jendela top = 4-year low terakhir + 36 bulan ± 3 bulan, dengan ikon ≈ TOP di tengahnya.
+  - Fase sekarang: bull kalau kurang dari 36 bulan sejak 4-year low, selain itu bear.
+  - Di chart: pita bull (hijau) dan bear (merah, pudar bergaris tepi kalau masih perkiraan sampai tengah jendela 4-year) di atas chart, garis top, jendela top. Semua di bawah satu tombol on/off "Bull/bear 3+1".
 - **Failed cycle (diubah 19 Des 2026 atas permintaan pemilik repo):** dinilai dari harga penutupan, bukan wick.
   - DCL gagal: sejak DCL terkonfirmasi sampai DCL berikutnya terkonfirmasi, ada **close harian** di bawah low DCL itu.
   - WCL gagal: sejak DCL-nya terkonfirmasi sampai low WCL berikutnya (plus satu minggu), ada **close mingguan** (minggu Senin–Minggu UTC yang sudah tutup, seperti candle 1w Binance) di bawah low WCL itu.
