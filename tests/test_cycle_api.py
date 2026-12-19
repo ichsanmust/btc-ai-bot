@@ -88,11 +88,16 @@ def test_state_recomputed_after_new_daily(sf):
     assert svc.state(now)["ready"] is True
 
 
-def test_cycle_page_route(sf):
+def test_cycle_page_hidden(sf):
+    """Cycle pindah ke aplikasi terpisah: tidak ada halaman /cycle, menu, atau alert dari bot ini."""
+    from pathlib import Path
     c = _client(sf, CycleService(sf, FakeClient()))
-    assert c.get("/cycle").status_code in (302, 303, 307, 401)
     _login(c)
-    assert c.get("/cycle").status_code == 200
+    assert c.get("/cycle").status_code == 404
+    static = Path("bot/web/static")
+    assert '"/cycle", "Cycle"' not in (static / "shell.js").read_text()
+    assert "cycle_alert_telegram" not in (static / "settings.js").read_text()
+    assert "CycleService" not in Path("bot/__main__.py").read_text()
 
 
 def test_cycle_503_without_service(sf):

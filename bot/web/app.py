@@ -12,7 +12,7 @@ from bot.auth import require_user
 from bot.web import api, ws
 
 STATIC = Path(__file__).resolve().parent / "static"
-PAGES = {"/": "index", "/audit": "audit", "/performance": "performance", "/settings": "settings", "/cycle": "cycle"}
+PAGES = {"/": "index", "/audit": "audit", "/performance": "performance", "/settings": "settings"}  # Cycle disembunyikan
 
 
 def _page(name: str):
