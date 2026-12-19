@@ -2,13 +2,13 @@
 // Satu-satunya tempat warna di JS (spec 5.1); nilainya sama dengan token di app.css.
 export const PALETTE = {
   bg: "#000000", surface: "#16181c", line: "#2f3336", text: "#e7e9ea", muted: "#71767b",
-  up: "#00ba7c", down: "#f4212e", accent: "#1d9bf0",
+  up: "#00ba7c", down: "#f4212e", accent: "#1d9bf0", manage: "#f59e0b", action: "#a855f7",
   grid: "rgba(231, 233, 234, 0.05)",
   upVol: "rgba(0, 186, 124, 0.35)", downVol: "rgba(244, 33, 46, 0.35)",
 };
 const WIB_OFFSET = 7 * 3600;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-const TABS = [["/", "Dashboard"], ["/audit", "Audit"], ["/performance", "Performa"], ["/settings", "Setting"]];
+const TABS = [["/", "Dashboard"], ["/audit", "Audit"], ["/performance", "Performa"], ["/cycle", "Cycle"], ["/settings", "Setting"]];
 
 // ---- DOM helper ---------------------------------------------------------------
 export function el(tag, attrs = {}, ...children) {
@@ -169,7 +169,7 @@ export async function initShell() {
   }
   const host = document.getElementById("nav");
   const here = location.pathname.replace(/\/+$/, "") || "/";
-  const pageName = { "/": "dashboard", "/audit": "audit", "/performance": "performance", "/settings": "settings" }[here];
+  const pageName = { "/": "dashboard", "/audit": "audit", "/performance": "performance", "/cycle": "cycle", "/settings": "settings" }[here];
   if (pageName) document.body.classList.add("page-" + pageName);
   nav.bot = el("span", { class: "stat", text: "Bot …" });
   nav.feed = el("span", { class: "stat", text: "Menyambung…" });
