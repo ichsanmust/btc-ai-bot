@@ -22,6 +22,7 @@ DCL_WINDOW = (55, 75)  # days after the last DCL
 WCL_WINDOW = (28, 32)  # weeks after the last confirmed WCL
 FOUR_YEAR_MONTHS = 48
 FOUR_YEAR_SPREAD = 3   # months either side
+BULL_MONTHS = 36       # theory: ~3 years from the 4-year low to the cycle top, then ~1 year down
 MIN_DAILY = 120        # fewer closed daily candles than this: state not ready
 
 # Known 4-year cycle lows (date UTC, low). 2015 is before Binance data and is shown in the card only.
@@ -49,6 +50,7 @@ class WCL:
     low: float
     gap_weeks: float | None
     confirmed: bool
+    failed: bool = False        # a daily close below the WCL low before the next WCL
 
 
 def _sma(closes: list[float]) -> list[float | None]:
@@ -95,14 +97,24 @@ def _dcl_points(daily: list[Candle]) -> list[tuple[int, int | None]]:
     sma = _sma(closes)
     first = _argmin(lows, 0, FIRST_DCL_DAYS - 1)
     first_conf = next((i for i in range(first + 1, n) if _cross_up(closes, sma, i)), None)
+    if first_conf is None:
+        return [(first, None)]
     pts: list[tuple[int, int | None]] = [(first, first_conf)]
-    ws = first + DCL_MIN_DAYS        # candidate window starts here
-    i = ws                           # scan only moves forward; the window may start before i
+    starts = [0]                     # candidate-window start each DCL was found from
+    ws = first + DCL_MIN_DAYS        # candidate window for the next DCL starts here
+    i = first + 1                    # scan only moves forward; the window may start before i
     while i < n:
+        m0, c0 = pts[-1] if pts else (None, None)
+        if m0 is not None and c0 < i < m0 + DCL_MIN_DAYS and closes[i] < lows[m0]:
+            # a daily close under the last DCL low within 40 days of it: that low was not the cycle
+            # low. The DCL moves: drop it and search again from where it was found.
+            pts.pop()
+            ws = starts.pop()
         if i >= ws:
             m = _argmin(lows, ws, i)     # lowest low since ws, known at day i
             if m < i and _cross_up(closes, sma, i):
                 pts.append((m, i))
+                starts.append(ws)
                 ws = m + DCL_MIN_DAYS
         i += 1
     return pts
@@ -112,14 +124,17 @@ def detect_dcl(daily: list[Candle]) -> list[DCL]:
     pts = _dcl_points(daily)
     lows = [c.low for c in daily]
     highs = [c.high for c in daily]
+    closes = [c.close for c in daily]
     n = len(daily)
     out = []
     for k, (m, c) in enumerate(pts):
         nxt = pts[k + 1] if k + 1 < len(pts) else None
-        # failed: a later low breaks this DCL's low, from its confirmation up to the next confirmation
-        start = (c if c is not None else m) + 1
+        # failed: a later daily CLOSE below this DCL's low, from day 40 after the low up to the next
+        # confirmation (an earlier close below moves the DCL instead, see _dcl_points). A wick under
+        # the low that closes back above (a retest) does not count.
+        start = max((c if c is not None else m) + 1, m + DCL_MIN_DAYS)
         stop = nxt[1] if nxt is not None and nxt[1] is not None else n - 1
-        failed = any(lows[j] < lows[m] for j in range(start, stop + 1))
+        failed = any(closes[j] < lows[m] for j in range(start, stop + 1))
         top_ts = translation = None
         if nxt is not None:
             top = _argmax(highs, m, nxt[0])
@@ -131,13 +146,46 @@ def detect_dcl(daily: list[Candle]) -> list[DCL]:
     return out
 
 
-def detect_wcl(dcls: list[DCL], last_ts: int) -> list[WCL]:
+def detect_wcl(dcls: list[DCL], last_ts: int, daily: list[Candle] | None = None) -> list[WCL]:
     """WCL = lowest DCL in 22-40 weeks after the previous WCL, fixed at the first later DCL that is
     higher (or once a DCL lies beyond the window), so a confirmed WCL never moves. The first window
     runs 40 weeks from the first DCL. `last_ts` is kept for API symmetry."""
+    out = _wcl_points(dcls, last_ts)
+    if daily:
+        weeks = weekly_closes(daily)
+        out = [_with_failed(w, out[k + 1].low_ts if k + 1 < len(out) else None, dcls, weeks)
+               for k, w in enumerate(out)]
+    return out
+
+
+def weekly_closes(daily: list[Candle]) -> list[tuple[int, float]]:
+    """(time of the week's last day, close) for each complete Monday-Sunday UTC week, as Binance 1w."""
+    out = []
+    for c in daily:
+        if (c.time // DAY + 3) % 7 == 6:   # 1970-01-01 was a Thursday: index 6 = Sunday
+            out.append((c.time, c.close))
+    return out
+
+
+def _with_failed(w: WCL, next_low_ts: int | None, dcls: list[DCL], weeks: list[tuple[int, float]]) -> WCL:
+    """Failed when a WEEKLY close falls below the WCL low after its DCL confirmed, up to the next WCL
+    low. A daily close or a wick below the low that the week closes back above does not count."""
+    dcl = next((x for x in dcls if x.low_ts == w.low_ts), None)
+    start = dcl.confirm_ts if dcl is not None and dcl.confirm_ts is not None else w.low_ts
+    stop = next_low_ts if next_low_ts is not None else weeks[-1][0] if weeks else start
+    failed = any(close < w.low for t, close in weeks if start < t <= stop + 6 * DAY)
+    return WCL(w.low_ts, w.low, w.gap_weeks, w.confirmed, failed)
+
+
+def _wcl_points(dcls: list[DCL], last_ts: int) -> list[WCL]:
     out: list[WCL] = []
     if not dcls:
         return out
+    def locked(x: DCL) -> bool:
+        # a DCL can still move until 40 days after its low (see _dcl_points); only a locked DCL
+        # may confirm a WCL, so a confirmed WCL never moves
+        return x.low_ts + DCL_MIN_DAYS * DAY <= last_ts
+
     prev: DCL | None = None
     lo_ts, hi_ts = dcls[0].low_ts, dcls[0].low_ts + WCL_MAX_WEEKS * WEEK
     while True:
@@ -147,18 +195,20 @@ def detect_wcl(dcls: list[DCL], last_ts: int) -> list[WCL]:
             if not after:
                 return out          # no DCL in the window yet
             cand = after[:1]        # window had no DCL: take the first one after it
-        best, confirmed = None, False
+        best, confirmed, waiting = None, False, False
         for x in cand:
             if best is not None and x.low > best.low:
-                confirmed = True
+                confirmed = locked(x)
+                waiting = not confirmed      # a higher DCL that can still move: wait for it
                 break
             if best is None or x.low < best.low:
                 best = x
-        if not confirmed:
+        if not confirmed and not waiting:
             # A DCL's low can sit inside the window while its confirmation comes later, so "40 weeks
             # passed" is not enough: the window is closed only once a confirmed DCL lies beyond it.
             later = [x for x in dcls if x.low_ts > best.low_ts]
-            confirmed = any(x.low_ts > hi_ts for x in dcls) or (bool(later) and later[0].low > best.low)
+            confirmed = (any(x.low_ts > hi_ts and locked(x) for x in dcls)
+                         or (bool(later) and later[0].low > best.low and locked(later[0])))
         gap = None if prev is None else (best.low_ts - prev.low_ts) / WEEK
         out.append(WCL(best.low_ts, best.low, gap, confirmed))
         if not confirmed:
@@ -186,20 +236,39 @@ def _window(start: int, end: int, now: int) -> dict:
     return {"start": start, "end": end, "late_days": max(0, (now - end) // DAY)}
 
 
+def four_year_cycles(daily: list[Candle], lows: list[tuple[int, float]], now: int) -> list[dict]:
+    """One entry per 4-year low: the cycle top is the highest daily high from that low up to the next
+    4-year low (final) or up to now for the last cycle (can still move). top is None without data."""
+    out = []
+    for k, (low_ts, low) in enumerate(lows):
+        end_ts = lows[k + 1][0] if k + 1 < len(lows) else None
+        stop = end_ts if end_ts is not None else now
+        span = [c for c in daily if low_ts <= c.time < stop]
+        top = max(span, key=lambda c: c.high) if span else None
+        out.append({"low_ts": low_ts, "low": low, "end_ts": end_ts, "final": end_ts is not None,
+                    "top_ts": top.time if top else None, "top": top.high if top else None})
+    return out
+
+
 def cycle_state(daily: list[Candle], now: int) -> dict:
     four = [{"date": d, "ts": _utc(d), "low": low,
              "in_data": bool(daily) and _utc(d) >= daily[0].time} for d, low in FOUR_YEAR_LOWS]
     f_ts = four[-1]["ts"]
     f_win = _window(_add_months(f_ts, FOUR_YEAR_MONTHS - FOUR_YEAR_SPREAD),
                     _add_months(f_ts, FOUR_YEAR_MONTHS + FOUR_YEAR_SPREAD), now)
+    t_win = _window(_add_months(f_ts, BULL_MONTHS - FOUR_YEAR_SPREAD),
+                    _add_months(f_ts, BULL_MONTHS + FOUR_YEAR_SPREAD), now)
+    month = _months_between(f_ts, now)
     state = {"ready": len(daily) >= MIN_DAILY, "dcl": [], "wcl": [], "four_year": four,
-             "windows": {"dcl": None, "wcl": None, "four_year": f_win},
-             "now": {"dcl_day": None, "wcl_week": None, "four_year_month": _months_between(f_ts, now),
+             "cycles": four_year_cycles(daily, [(f["ts"], f["low"]) for f in four], now),
+             "windows": {"dcl": None, "wcl": None, "four_year": f_win, "top": t_win},
+             "now": {"dcl_day": None, "wcl_week": None, "four_year_month": month,
+                     "phase": "bull" if month < BULL_MONTHS else "bear",
                      "failed": None, "translation_so_far": None}}
     if not state["ready"]:
         return state
     dcls = detect_dcl(daily)
-    wcls = detect_wcl(dcls, daily[-1].time)
+    wcls = detect_wcl(dcls, daily[-1].time, daily)
     state["dcl"] = [asdict(x) for x in dcls]
     state["wcl"] = [asdict(x) for x in wcls]
     if dcls:

@@ -112,3 +112,45 @@ def test_service_start_does_not_block(sf):
         return took
 
     assert asyncio.run(go()) < 0.1
+
+
+class LiveClient(FakeClient):
+    def __init__(self, fail=False):
+        super().__init__(fail=fail)
+        self.latest_calls = 0
+
+    async def fetch(self, interval, start=None, limit=1000):
+        if start is None:
+            self.latest_calls += 1
+            if self.fail:
+                raise BinanceError("down")
+            base = START_TS + 100 * D
+            return [Candle(base + i * D, 1.0, 2.0, 0.5, 1.5, 1.0) for i in range(3)]
+        return []
+
+
+def test_live_returns_latest_and_caches(sf):
+    lc = LiveClient()
+    svc = CycleService(sf, lc)
+    now = START_TS + 102 * D + 100  # third candle still open
+    out = asyncio.run(svc.live("1d", now))
+    assert [c["time"] for c in out["candles"]] == [START_TS + (100 + i) * D for i in range(3)]
+    assert [c["open"] for c in out["candles"]][-1] is not None
+    assert out["candles"][-1]["running"] is True and out["candles"][0]["running"] is False
+    asyncio.run(svc.live("1d", now + 2))
+    assert lc.latest_calls == 1      # cached for a few seconds
+    asyncio.run(svc.live("1d", now + 30))
+    assert lc.latest_calls == 2
+
+
+def test_live_error_is_reported_not_raised(sf):
+    out = asyncio.run(CycleService(sf, LiveClient(fail=True)).live("1h", START_TS + 10 * D))
+    assert out["candles"] == [] and out["error"]
+
+
+def test_live_endpoint(sf):
+    c = _client(sf, CycleService(sf, LiveClient()))
+    assert c.get("/api/cycle/live?tf=1d").status_code == 401
+    _login(c)
+    r = c.get("/api/cycle/live?tf=4h")
+    assert r.status_code == 200 and len(r.json()["candles"]) == 3

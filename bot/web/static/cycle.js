@@ -13,9 +13,17 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 const $ = (id) => document.getElementById(id);
+const LAYERS_KEY = "btcbot.cycle.layers";
+const LIVE_MS = 10000;
+const LAYER_DEFAULT = { dcl: true, wcl: true, wdcl: true, wwcl: true, y4: true, phase: true };
+function loadLayers() {
+  try { return { ...LAYER_DEFAULT, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || "{}") }; }
+  catch { return { ...LAYER_DEFAULT }; }
+}
 const view = {
   tf: STEP[localStorage.getItem(TF_KEY)] ? localStorage.getItem(TF_KEY) : "1d",
-  bars: [], loading: false, exhausted: false, token: 0, st: null, markerInfo: new Map(),
+  bars: [], live: [], loading: false, exhausted: false, token: 0, st: null, markerInfo: new Map(),
+  layers: loadLayers(),
 };
 
 // ---- helpers ------------------------------------------------------------------------
@@ -58,26 +66,52 @@ const series = chart.addCandlestickSeries({
 function futureEnd() {
   const w = view.st && view.st.windows;
   if (!w) return null;
-  return Math.max(...["dcl", "wcl", "four_year"].map((k) => (w[k] ? w[k].end : 0)));
+  return Math.max(...["dcl", "wcl", "four_year", "top"].map((k) => (w[k] ? w[k].end : 0)));
 }
 
 function render(keepRange) {
   const range = keepRange ? chart.timeScale().getVisibleLogicalRange() : null;
   const s = STEP[view.tf];
-  const data = view.bars.map((c) => ({ time: c.time + WIB, open: c.open, high: c.high, low: c.low, close: c.close }));
+  const all = shownBars();
+  const data = all.map((c) => ({ time: c.time + WIB, open: c.open, high: c.high, low: c.low, close: c.close }));
   const end = futureEnd();
-  if (view.bars.length && end) {
-    let t = view.bars[view.bars.length - 1].time + s;
+  if (all.length && end) {
+    let t = all[all.length - 1].time + s;
     const stop = barTime(end, view.tf) + 3 * s;
     while (t <= stop) { data.push({ time: t + WIB }); t += s; }
   }
   series.setData(data);
+  if (view.fresh && end) { initialRange(); renderMarkers(); scheduleOverlay(); return; }
   if (range) {  // keep the view put when bars are prepended or future whitespace changes
     const add = keepRange.added || 0;
     chart.timeScale().setVisibleLogicalRange({ from: range.from + add, to: range.to + add });
   }
   renderMarkers();
   scheduleOverlay();
+}
+
+function shownBars() {
+  // Stored closed bars, then the live ones from Binance that are newer (the running candle included).
+  if (!view.bars.length) return view.bars;
+  const last = view.bars[view.bars.length - 1].time;
+  const extra = view.live.filter((c) => c.time > last);
+  return extra.length ? view.bars.concat(extra) : view.bars;
+}
+
+function initialRange() {
+  // Needs the future whitespace (from the cycle state) to show the windows; until it is there the
+  // range would be clipped at the last bar, so stay "fresh" and apply it once the state arrives.
+  if (!view.bars.length) return;
+  if (futureEnd()) view.fresh = false;
+  const n = view.bars.length;
+  const tf = view.tf;
+  // Lightweight Charts applies its own default view on the frame after the first setData, which
+  // would override a range set right now: set it two frames later.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (tf !== view.tf) return;
+    if (tf === "1w") chart.timeScale().fitContent();
+    else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 400), to: n + 70 });
+  }));
 }
 
 // ---- markers ------------------------------------------------------------------------
@@ -104,11 +138,15 @@ function renderMarkers() {
   for (const d of st.dcl) {
     const t = intraday ? lowestBarOfDay(d.low_ts) : barTime(d.low_ts, view.tf);
     if (t < first || t > last) continue;
-    const w = wclTs.get(d.low_ts);
-    const color = w ? C.manage : d.failed ? C.down : C.accent;
-    const text = w ? (w.confirmed ? "WCL" : "WCL?") : "";
-    out.push({ time: t + WIB, position: "belowBar", shape: "arrowUp", color, text, size: w ? 2 : 1 });
-    view.markerInfo.set(t, { d, w });
+    const w = view.layers.wcl ? wclTs.get(d.low_ts) : null;
+    if (!w && !view.layers.dcl) continue;
+    // A WCL is always a DCL too: draw both, DCL right under the bar and the WCL below it
+    // (markers on the same bar stack outward in array order; the sort below is stable).
+    if (view.layers.dcl) out.push({ time: t + WIB, position: "belowBar", shape: "arrowUp", color: d.failed ? C.down : C.accent, text: w ? "DCL" : "", size: 1 });
+    if (w) out.push({ time: t + WIB, position: "belowBar", shape: "arrowUp", color: w.failed ? C.down : C.manage,
+      text: (w.confirmed ? "WCL" : "WCL?") + (w.failed ? " ✕" : ""), size: 2 });
+    const bar = view.bars.find((c) => c.time === t);
+    view.markerInfo.set(t, { d, w, barLow: bar ? bar.low : d.low });
   }
   out.sort((a, b) => a.time - b.time);
   series.setMarkers(out);
@@ -134,9 +172,13 @@ function drawOverlay() {
   if (!st || !view.bars.length) return;
   const w = host.clientWidth;
   const first = view.bars[0].time;
-  const bands = [["dcl", "DCL berikutnya"], ["wcl", "WCL berikutnya"], ["four_year", "4-year low berikutnya"]];
+  const on = { dcl: view.layers.wdcl, wcl: view.layers.wwcl, four_year: view.layers.y4, top: view.layers.phase };
+  if (on.top) drawPhases(host, st, w);
+  const bands = [["dcl", "DCL berikutnya"], ["wcl", "WCL berikutnya"], ["four_year", "4-year low berikutnya"],
+    ["top", "jendela top siklus (3 tahun ± 3 bulan)"]];
   for (const [k, label] of bands) {
     const win = st.windows[k];
+    if (!on[k]) continue;
     if (!win || win.end < first) continue;
     const x1 = xOf(win.start), x2 = xOf(win.end + STEP[view.tf]);
     if (x1 == null || x2 == null || x2 < 0 || x1 > w) continue;
@@ -144,12 +186,41 @@ function drawOverlay() {
     if (right - left < 1) continue;
     const late = win.late_days > 0 ? ` · terlambat ${win.late_days} hari` : "";
     const cls = k === "four_year" ? "y4" : k;
+    if (k === "top" && win.late_days > 0 && st.cycles.length && st.cycles[st.cycles.length - 1].top_ts) {
+      // window already passed: the cycle top is known, no "late" note
+      host.append(el("div", { class: `cycle-band ${cls}`, style: `left:${left}px;width:${right - left}px` }));
+      continue;
+    }
     const nearEdge = left > w - 170;  // narrow band at the right edge: put its label inside the plot
     host.append(el("div", { class: `cycle-band ${cls}`, style: `left:${left}px;width:${right - left}px` },
       nearEdge ? null : el("span", { class: "tag", text: label + late })));
     if (nearEdge) host.append(el("span", { class: `cycle-edge-tag ${cls}`, text: label + late }));
   }
-  for (const f of st.four_year) {
+  const guesses = [["dcl", "DCL", "55–75 hari dari DCL terakhir", 0], ["wcl", "WCL", "28–32 minggu dari WCL terakhir", 1],
+    ["four_year", "4Y", "4 tahun ± 3 bulan dari 4-year low terakhir", 2], ["top", "TOP", "3 tahun ± 3 bulan dari 4-year low terakhir", 2]];
+  guesses.forEach(([k, who, rule, n]) => {
+    const win = st.windows[k];
+    if (!win || !on[k]) return;
+    const mid = Math.round((win.start + win.end) / 2);
+    const x = xOf(mid);
+    if (x == null || x < 0 || x > w) return;
+    const lines = [`tengah jendela ${rule}`, `rentang ${fmtDate(win.start)} – ${fmtDate(win.end)}`,
+      "perkiraan teori, bukan prediksi"];
+    if (win.late_days > 0 && k !== "top") lines.push(`jendela sudah lewat ${win.late_days} hari tanpa ${who} baru`);
+    const cyc = st.cycles[st.cycles.length - 1];
+    if (k === "top" && cyc && cyc.top_ts) lines.push(`top sejauh ini: ${fmtDate(cyc.top_ts)} · ${fmtPrice(cyc.top)}`);
+    const node = el("div", { class: `cycle-guess ${k === "four_year" ? "y4" : k}`, style: `left:${x}px;bottom:${10 + n * 34}px`, tabindex: "0",
+      "aria-label": `${k === "top" ? "Perkiraan top siklus" : `Perkiraan ${who} berikutnya`} sekitar ${fmtDate(mid)}` },
+      el("span", { class: "tri" }), el("span", { class: "lbl", text: `≈ ${who}` }));
+    const title = k === "four_year" ? "Perkiraan 4-year low berikutnya" : k === "top" ? "Perkiraan top siklus" : `Perkiraan ${who} berikutnya`;
+    const show = () => showTip(title, `± ${fmtDate(mid)}`, lines, x, host.clientHeight - 10 - n * 34);
+    node.addEventListener("mouseenter", show);
+    node.addEventListener("focus", show);
+    node.addEventListener("mouseleave", hideTip);
+    node.addEventListener("blur", hideTip);
+    host.append(node);
+  });
+  for (const f of on.four_year ? st.four_year : []) {
     if (!f.in_data || f.ts < first) continue;
     const x = xOf(f.ts);
     if (x == null || x < 0 || x > w) continue;
@@ -164,11 +235,46 @@ chart.timeScale().subscribeVisibleLogicalRangeChange((r) => {
 });
 new ResizeObserver(scheduleOverlay).observe($("chart"));
 
-// ---- tooltip on markers --------------------------------------------------------------
-chart.subscribeCrosshairMove((p) => {
+// ---- tooltip ----------------------------------------------------------------------------
+const HOVER_PX = 14;  // markers are small: accept the pointer this close (horizontally) to one
+
+function showTip(who, when, lines, x, y) {
   const tip = $("tip");
-  const info = p && p.time != null ? view.markerInfo.get(p.time - WIB) : null;
-  if (!info || !p.point) { tip.hidden = true; return; }
+  tip.replaceChildren(
+    el("div", { class: "tip-head" }, el("span", { class: "tip-who", text: who }),
+      el("span", { class: "tip-time num", text: when })),
+    el("div", { class: "tip-body", text: lines.join(" · ") }));
+  tip.hidden = false;
+  const host = $("chart");
+  const left = Math.min(x + 14, host.clientWidth - tip.offsetWidth - 8);
+  tip.style.left = `${Math.max(8, left)}px`;
+  tip.style.top = `${Math.max(8, y - tip.offsetHeight - 14)}px`;
+}
+
+function hideTip() {
+  $("tip").hidden = true;
+}
+
+function nearestMarker(point) {
+  // The marker sits under its bar's low: match on x within HOVER_PX, and on y from a little above
+  // the low to well below it (where the arrow and its label are drawn).
+  let best = null;
+  for (const [t, info] of view.markerInfo) {
+    const x = chart.timeScale().timeToCoordinate(t + WIB);
+    if (x == null) continue;
+    const dx = Math.abs(x - point.x);
+    if (dx > HOVER_PX) continue;
+    const yLow = series.priceToCoordinate(info.barLow);
+    if (yLow != null && (point.y < yLow - 24 || point.y > yLow + (info.w ? 110 : 70))) continue;
+    if (!best || dx < best.dx) best = { dx, info };
+  }
+  return best && best.info;
+}
+
+chart.subscribeCrosshairMove((p) => {
+  const info = p && p.point ? nearestMarker(p.point) : null;
+  $("chart").style.cursor = info ? "pointer" : "";
+  if (!info) { hideTip(); return; }
   const { d, w } = info;
   const lines = [
     `Low ${fmtPrice(d.low)}`,
@@ -176,19 +282,85 @@ chart.subscribeCrosshairMove((p) => {
     d.confirm_ts ? `terkonfirmasi ${fmtDate(d.confirm_ts)} (close > SMA10)` : "belum terkonfirmasi",
   ];
   if (d.translation) lines.push(`translation ${d.translation}`);
-  if (d.failed) lines.push("gagal: low dijebol sebelum DCL berikutnya");
+  if (d.failed) lines.push("DCL gagal: close harian di bawah low DCL sebelum DCL berikutnya");
   if (w) lines.push(w.gap_weeks != null ? `WCL · ${fmtNum(w.gap_weeks, 1)} minggu dari WCL sebelumnya` : "WCL pertama di data");
   if (w && !w.confirmed) lines.push("WCL masih kandidat");
-  tip.replaceChildren(
-    el("div", { class: "tip-head" }, el("span", { class: "tip-who", text: w ? "WCL" : "DCL" }),
-      el("span", { class: "tip-time num", text: fmtDate(d.low_ts) })),
-    el("div", { class: "tip-body", text: lines.join(" · ") }));
-  tip.hidden = false;
-  const host = $("chart");
-  const left = Math.min(p.point.x + 12, host.clientWidth - tip.offsetWidth - 8);
-  tip.style.left = `${Math.max(8, left)}px`;
-  tip.style.top = `${Math.max(8, p.point.y - tip.offsetHeight - 12)}px`;
+  if (w && w.failed) lines.push("WCL gagal: close mingguan di bawah low WCL sebelum WCL berikutnya");
+  showTip(w ? "DCL + WCL" : "DCL", fmtDate(d.low_ts), lines, p.point.x, p.point.y);
 });
+
+// ---- 4-year phases: ~3 years bull (low → top), ~1 year bear (top → next low) ----------------
+const MONTH = 30.44 * 86400;
+function fitLabel(px, ...texts) {
+  // the longest text that fits the segment (about 6.5 px per character at --fs-xs, plus padding)
+  const t = texts.find((x) => x && x.length * 6.5 + 12 <= px);
+  return t ? el("span", { class: "lbl", text: t }) : null;
+}
+
+function drawPhases(host, st, w) {
+  const strip = el("div", { class: "cycle-phase-strip" });
+  const y4 = st.windows.four_year;
+  const guessLow = y4 ? Math.round((y4.start + y4.end) / 2) : null;
+  const last = view.bars[view.bars.length - 1].time;
+  const seg = (cls, from, to, label, tip, short) => {
+    const x1 = xOf(from), x2 = xOf(to);
+    if (x1 == null || x2 == null || x2 < 0 || x1 > w) return;
+    const left = Math.max(0, x1), right = Math.min(w, x2);
+    if (right - left < 2) return;
+    const node = el("div", { class: `cycle-phase ${cls}`, style: `left:${left}px;width:${right - left}px`, tabindex: "0", "aria-label": `${label}. ${tip.join(". ")}` },
+      fitLabel(right - left, label, short));
+    const show = (e) => showTip(label, `${fmtDate(from)} – ${fmtDate(to)}`, tip, e && e.offsetX != null ? left + e.offsetX : (left + right) / 2, 30);
+    node.addEventListener("mousemove", show);
+    node.addEventListener("focus", show);
+    node.addEventListener("mouseleave", hideTip);
+    node.addEventListener("blur", hideTip);
+    strip.append(node);
+  };
+  const nowBar = shownBars()[shownBars().length - 1];
+  for (const c of st.cycles) {
+    if (!c.top_ts) continue;
+    if (!c.final && st.now.phase === "bull") {
+      // still inside the ~3-year bull: the bull runs up to today
+      const m = Math.round((last - c.low_ts) / MONTH);
+      seg("bull", c.low_ts, last + STEP[view.tf], `Bull berjalan · ${m} bln · top sejauh ini ${fmtPrice(c.top)}`,
+        [`sejak 4-year low ${fmtPrice(c.low)}`, `top sejauh ini ${fmtDate(c.top_ts)} · ${fmtPrice(c.top)}`, "teori: ± 3 tahun naik"],
+        `Bull ${m} bln`);
+      continue;
+    }
+    const bullM = Math.round((c.top_ts - c.low_ts) / MONTH);
+    seg("bull", c.low_ts, c.top_ts, `Bull · ${bullM} bln · ×${fmtNum(c.top / c.low, 1)}`,
+      [`dari 4-year low ${fmtPrice(c.low)} ke top ${fmtPrice(c.top)}`, "teori: ± 3 tahun naik", c.final ? "top final" : "top sejauh ini, bisa berubah"],
+      `Bull ${bullM} bln`);
+    const next = st.cycles.find((x) => x.low_ts === c.end_ts);
+    if (next) {
+      const bearM = Math.round((c.end_ts - c.top_ts) / MONTH);
+      seg("bear", c.top_ts, c.end_ts, `Bear · ${bearM} bln · −${fmtNum((1 - next.low / c.top) * 100, 0)}%`,
+        [`dari top ${fmtPrice(c.top)} ke 4-year low ${fmtPrice(next.low)}`, "teori: ± 1 tahun turun"], `Bear ${bearM} bln`);
+      continue;
+    }
+    // last cycle: the bear runs from the top up to today, then the estimate runs to the end of the
+    // 4-year window (the next 4-year low is expected inside it)
+    if (last <= c.top_ts) continue;
+    const runM = Math.round((last - c.top_ts) / MONTH);
+    const down = fmtNum((1 - nowBar.close / c.top) * 100, 0);
+    seg("bear", c.top_ts, last + STEP[view.tf], `Bear berjalan · ${runM} bln · −${down}%`,
+      [`dari top ${fmtPrice(c.top)} sampai hari ini`, `harga sekarang ${fmtPrice(nowBar.close)}, ${down}% di bawah top`,
+       "teori: ± 1 tahun turun sampai 4-year low"], `Bear ${runM} bln`);
+    if (y4 && y4.end > last) {
+      seg("bear guess", last + STEP[view.tf], y4.end + STEP[view.tf], "perkiraan 4-year low",
+        [`jendela 4-year low ${fmtDate(y4.start)} – ${fmtDate(y4.end)}`, `tengah jendela ± ${fmtDate(guessLow)}`,
+         "bear selesai saat 4-year low baru terbentuk"], "perkiraan");
+    }
+  }
+  host.append(strip);
+  for (const c of st.cycles) {
+    if (!c.top_ts) continue;
+    const x = xOf(c.top_ts);
+    if (x == null || x < 0 || x > w || c.top_ts < view.bars[0].time) continue;
+    host.append(el("div", { class: `cycle-topline${x > w - 300 ? " flip" : ""}`, style: `left:${x}px` },
+      el("span", { class: "tag", text: `Top ${fmtDate(c.top_ts).slice(-4)} · ${fmtPrice(c.top)}${c.final ? "" : " (sejauh ini)"}` })));
+  }
+}
 
 // ---- data -----------------------------------------------------------------------------
 async function loadBars() {
@@ -196,18 +368,21 @@ async function loadBars() {
   $("chart-loader").hidden = false;
   $("loader-text").textContent = "Memuat chart…";
   view.bars = [];
+  view.live = [];
   view.exhausted = false;
   try {
     const bars = await api(`/api/cycle/candles?tf=${view.tf}&limit=${PAGE}`);
+    // first draw waits for the cycle state: the future whitespace must exist when the range is set
+    await view.stateLoaded;
     if (token !== view.token) return;
     view.bars = bars;
     view.exhausted = bars.length < PAGE;
     chart.priceScale("right").applyOptions({ mode: view.tf === "1w" ? LWC.PriceScaleMode.Logarithmic : LWC.PriceScaleMode.Normal });
+    view.fresh = true;
     render(null);
-    if (view.tf === "1w") chart.timeScale().fitContent();
-    else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 500), to: bars.length + 60 });
+    initialRange();
     if (!bars.length) $("loader-text").textContent = "Data sedang dimuat dari Binance…";
-    else $("chart-loader").hidden = true;
+    else { $("chart-loader").hidden = true; pollLive(); }
   } catch (e) {
     if (token === view.token) $("loader-text").textContent = `Gagal memuat chart: ${e.message || e}`;
   }
@@ -232,6 +407,34 @@ async function loadOlder() {
   }
 }
 
+async function pollLive() {
+  // Running candle (and any closed ones the 5-minute sync has not stored yet) straight from Binance.
+  const token = view.token;
+  if (!view.bars.length || document.hidden) return;
+  try {
+    const r = await api(`/api/cycle/live?tf=${view.tf}`);
+    if (token !== view.token) return;
+    if (!r.candles.length) {
+      $("live-note").textContent = r.error ? "live terputus, menampilkan data tersimpan" : "";
+      return;
+    }
+    const step = STEP[view.tf];
+    const last = view.bars[view.bars.length - 1].time;
+    if (r.candles[0].time > last + step) {
+      // page open for a while: fetch the closed bars stored since, so there is no hole before the live ones
+      const fresh = await api(`/api/cycle/candles?tf=${view.tf}&limit=200`);
+      if (token !== view.token) return;
+      view.bars = view.bars.concat(fresh.filter((c) => c.time > last));
+    }
+    view.live = r.candles;
+    render({ added: 0 });
+    const run = r.candles[r.candles.length - 1];
+    $("live-note").textContent = `live · ${fmtPrice(run.close)} · diperbarui tiap 10 detik`;
+  } catch {
+    // keep what is shown; the next poll retries
+  }
+}
+
 function setTf(tf) {
   view.tf = tf;
   localStorage.setItem(TF_KEY, tf);
@@ -240,6 +443,14 @@ function setTf(tf) {
 }
 
 // ---- card -------------------------------------------------------------------------------
+function phaseText(st) {
+  const c = st.cycles && st.cycles[st.cycles.length - 1];
+  if (!c || !c.top_ts) return [];
+  const bear = st.now.phase === "bear";
+  return [" · fase ", el("span", { class: bear ? "down" : "up", text: bear ? "bear" : "bull" }),
+    ` (teori 3 tahun naik + 1 tahun turun) · top sejauh ini ${fmtDate(c.top_ts)} (${fmtPrice(c.top)})`];
+}
+
 function winText(win, unit) {
   if (!win) return "—";
   const late = win.late_days > 0 ? el("span", { class: "late", text: ` · terlambat ${win.late_days} hari` }) : null;
@@ -271,16 +482,17 @@ function renderCard() {
   const f = st.four_year[st.four_year.length - 1];
   const dclBits = [`hari ke-${n.dcl_day} sejak DCL ${fmtDate(lastDcl.low_ts)} (${fmtPrice(lastDcl.low)}) · `, ...winText(st.windows.dcl, "55–75 hari")];
   if (n.translation_so_far) dclBits.push(` · translation ${n.translation_so_far}`);
-  if (n.failed) dclBits.push(el("span", { class: "down", text: " · gagal (low DCL dijebol)" }));
+  if (n.failed) dclBits.push(el("span", { class: "down", text: " · gagal (close harian di bawah low DCL)" }));
   const wclBits = lastWcl
     ? [`minggu ke-${n.wcl_week} sejak WCL ${fmtDate(lastWcl.low_ts)} (${fmtPrice(lastWcl.low)}) · `, ...winText(st.windows.wcl, "28–32 minggu")]
     : ["belum ada WCL terkonfirmasi"];
+  if (lastWcl && lastWcl.failed) wclBits.push(el("span", { class: "down", text: " · gagal (close mingguan di bawah low WCL)" }));
   if (cand) wclBits.push(` · kandidat WCL ${fmtDate(cand.low_ts)} (${fmtPrice(cand.low)}), belum terkonfirmasi`);
   const rows = [
     row("DCL", ...dclBits),
     row("WCL", ...wclBits),
-    row("4-year", `bulan ke-${n.four_year_month} sejak low ${fmtDate(f.ts)} (${fmtPrice(f.low)}) · `, ...winText(st.windows.four_year, "4 tahun ± 3 bulan")),
-    el("div", { class: "note", text: "Jadwal siklus tidak presisi: uji data 2020–2025 hanya 7 dari 26 jarak DCL jatuh di 55–75 hari. Halaman ini info saja, bukan sinyal trading." }),
+    row("4-year", `bulan ke-${n.four_year_month} sejak low ${fmtDate(f.ts)} (${fmtPrice(f.low)}) · `, ...winText(st.windows.four_year, "4 tahun ± 3 bulan"), ...phaseText(st)),
+    el("div", { class: "note", text: "Jadwal siklus tidak presisi: di data 2020–2025 hanya 9 dari 36 jarak DCL jatuh di 55–75 hari (median semua data 54 hari). Halaman ini info saja, bukan sinyal trading." }),
   ];
   if (data.error) rows.push(el("div", { class: "note down", text: `Gagal mengambil data terbaru dari Binance (${data.error}); yang tampil data tersimpan terakhir.` }));
   card.replaceChildren(...rows);
@@ -300,12 +512,33 @@ async function loadState() {
   }
 }
 
+// ---- layer toggles ------------------------------------------------------------------------
+function renderToggles() {
+  for (const b of document.querySelectorAll("[data-layer]")) {
+    const on = !!view.layers[b.dataset.layer];
+    b.classList.toggle("off", !on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+}
+
+$("layers").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-layer]");
+  if (!b) return;
+  view.layers[b.dataset.layer] = !view.layers[b.dataset.layer];
+  localStorage.setItem(LAYERS_KEY, JSON.stringify(view.layers));
+  renderToggles();
+  renderMarkers();
+  scheduleOverlay();
+});
+
 // ---- boot -------------------------------------------------------------------------------
 $("tf").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tf]");
   if (b && b.dataset.tf !== view.tf) setTf(b.dataset.tf);
 });
 initShell();
+view.stateLoaded = loadState();
 setTf(view.tf);
-loadState();
 setInterval(loadState, 5 * 60 * 1000);
+setInterval(pollLive, LIVE_MS);
+renderToggles();

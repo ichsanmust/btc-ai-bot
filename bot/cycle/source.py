@@ -30,8 +30,11 @@ class BinanceKlines:
         self._base = base.rstrip("/")
         self._http = http or httpx.AsyncClient(timeout=15)
 
-    async def fetch(self, interval: str, start: int, limit: int = LIMIT) -> list[Candle]:
-        params = {"symbol": SYMBOL, "interval": interval, "startTime": start * 1000, "limit": limit}
+    async def fetch(self, interval: str, start: int | None, limit: int = LIMIT) -> list[Candle]:
+        """Candles from `start` (unix s); start=None gives the latest `limit`, running candle included."""
+        params = {"symbol": SYMBOL, "interval": interval, "limit": limit}
+        if start is not None:
+            params["startTime"] = start * 1000
         last: Exception | None = None
         for attempt in range(RETRIES):
             try:

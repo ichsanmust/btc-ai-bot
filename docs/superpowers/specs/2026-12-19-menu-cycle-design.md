@@ -55,7 +55,20 @@ Deteksi dihitung dari candle **harian** yang sudah tutup, memakai aturan yang sa
 - DCL **terkonfirmasi** saat close harian naik melewati SMA 10 hari (close kemarin ≤ SMA, close hari ini > SMA), dan kandidatnya bukan hari ini.
 - DCL pertama di data = low terendah di 75 hari pertama.
 - Tanda di chart hanya muncul setelah terkonfirmasi. Tanda yang sudah muncul tidak berpindah.
-- **Failed cycle:** sejak DCL terkonfirmasi, ada low harian yang turun di bawah low DCL itu. Status ini ditandai di DCL yang bersangkutan.
+- **Fase bull/bear 4-year (ditambah 19 Des 2026 atas permintaan pemilik repo):** teori siklus 4 tahun = ± 3 tahun naik dari 4-year low ke top, lalu ± 1 tahun turun ke low berikutnya.
+  - Top siklus = high harian tertinggi dari satu 4-year low sampai 4-year low berikutnya (final), atau sampai sekarang untuk siklus terakhir (top sejauh ini, bisa berubah).
+  - Jendela top = 4-year low terakhir + 36 bulan ± 3 bulan, dengan ikon ≈ TOP di tengahnya.
+  - Fase sekarang: bull kalau kurang dari 36 bulan sejak 4-year low, selain itu bear.
+  - Di chart: pita bull (hijau) dan bear (merah, pudar bergaris tepi kalau masih perkiraan sampai tengah jendela 4-year) di atas chart, garis top, jendela top. Semua di bawah satu tombol on/off "Bull/bear 3+1". Siklus terakhir: saat fase bull, pita bull berjalan sampai hari ini; saat fase bear, pita bear padat dari top sampai hari ini ("Bear berjalan"), lalu pita perkiraan sampai akhir jendela 4-year.
+  - Tanda WCL selalu juga DCL: keduanya digambar bertumpuk di candle yang sama, DCL di atas, WCL di bawah.
+- **DCL pindah vs gagal (diubah 19 Des 2026 atas permintaan pemilik repo):** close harian di bawah low DCL **sebelum hari ke-40** dari low itu berarti low siklus belum terbentuk: DCL dihapus dan dicari ulang dari jendela yang sama (low baru, konfirmasi SMA10 lagi). Close di bawah low **dari hari ke-40** ke atas = DCL gagal.
+  - Akibatnya DCL terkonfirmasi bisa bergeser selama 40 hari pertama. DCL yang lebih dari 40 hari tidak bisa bergeser lagi.
+  - Hanya DCL yang sudah lewat 40 hari yang boleh mengonfirmasi WCL, supaya WCL terkonfirmasi tetap tidak pernah pindah.
+  - Data 2017–sekarang: DCL 76 → 55, DCL gagal 33 → 17, median jarak 54 hari; 2020–2025: 9 dari 36 jarak di 55–75 hari (catatan halaman diperbarui).
+- **Failed cycle (diubah 19 Des 2026 atas permintaan pemilik repo):** dinilai dari harga penutupan, bukan wick.
+  - DCL gagal: dari hari ke-40 setelah low DCL sampai DCL berikutnya terkonfirmasi, ada **close harian** di bawah low DCL itu.
+  - WCL gagal: sejak DCL-nya terkonfirmasi sampai low WCL berikutnya (plus satu minggu), ada **close mingguan** (minggu Senin–Minggu UTC yang sudah tutup, seperti candle 1w Binance) di bawah low WCL itu.
+  - Wick yang menembus low lalu close kembali di atasnya (retest) tidak dihitung gagal.
 - **Translation per siklus DCL yang sudah selesai:** hari puncak (high tertinggi antara dua DCL) dihitung dari DCL awal. Puncak sebelum hari ke-30 disebut *kiri*, sesudahnya *kanan*.
 
 **WCL**
