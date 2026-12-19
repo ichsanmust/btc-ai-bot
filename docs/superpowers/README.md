@@ -57,7 +57,7 @@ Bug fix:
 | 2026-12-17 | Varian gabungan Entry selektif (prompt) + TIGHTEN_SL lebih jarang (kode), diuji lewat replay | [design](specs/2026-12-17-varian-entry-tighten-design.md) | [plan](plans/2026-12-17-varian-entry-tighten.md) | Selesai (2026-12-17, replay lolos kriteria; aktif di lokal sejak 17 Des 17:07) | `689734b..1e9f66e` |
 | 2026-12-19 | Strategi tanpa AI (R1, R1-NY sesi NY) dan backtest 2020–2025 | [design](specs/2026-12-19-strategi-tanpa-ai-design.md) | [plan](plans/2026-12-19-strategi-tanpa-ai.md) | Selesai (2026-12-19; R1 dan R1-NY tidak lolos, paritas replay lolos) | `57513c2..` (lihat changelog) |
 | 2026-12-19 | Menu Cycle: chart BTC 2017–sekarang (W/D/4H/1H), tanda DCL/WCL/4-year low dan jendela perkiraan | [design](specs/2026-12-19-menu-cycle-design.md) | [plan](plans/2026-12-19-menu-cycle.md) | Selesai (2026-12-19; review akhir: 1 Critical + 2 Important diperbaiki) | `9452e6a..8483303` |
-| 2026-12-19 | Sinyal swing long/short, zona waspada, dan alert Telegram di halaman Cycle | [design](specs/2026-12-19-cycle-sinyal-design.md) | [plan](plans/2026-12-19-cycle-sinyal.md) | Selesai (2026-12-19; review akhir: 0 Critical/Important, 1 Minor dinaikkan dan diperbaiki) | `0777637..204fc0c` |
+| 2026-12-19 | Sinyal swing long/short, zona waspada, dan alert Telegram di halaman Cycle | [design](specs/2026-12-19-cycle-sinyal-design.md) | [plan](plans/2026-12-19-cycle-sinyal.md) | Selesai (2026-12-19; review akhir: 0 Critical/Important, 1 Minor dinaikkan dan diperbaiki; aktif di lokal sejak 19 Des 15:24) | `0777637..204fc0c` |
 
 ## Daftar bug fix
 
