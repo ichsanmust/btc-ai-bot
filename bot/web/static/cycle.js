@@ -1,6 +1,6 @@
 // Cycle (spec 2026-12-19-menu-cycle): spot Binance BTCUSDT chart W/D/4H/1H with DCL/WCL markers,
 // 4-year lows, and shaded windows for the next DCL/WCL/4-year low. Info only, not a trading signal.
-import { api, el, fmtNum, initShell, PALETTE } from "/static/shell.js";
+import { api, connectWs, el, fmtNum, initShell, PALETTE } from "/static/shell.js";
 
 const C = PALETTE;
 const WIB = 7 * 3600;
@@ -638,6 +638,7 @@ $("tf").addEventListener("click", (e) => {
   if (b && b.dataset.tf !== view.tf) setTf(b.dataset.tf);
 });
 initShell();
+connectWs(() => {});  // nav price and status only
 view.stateLoaded = loadState();
 setTf(view.tf);
 setInterval(loadState, 5 * 60 * 1000);
