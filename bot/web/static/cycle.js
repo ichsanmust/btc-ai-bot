@@ -72,8 +72,9 @@ function render(keepRange) {
     while (t <= stop) { data.push({ time: t + WIB }); t += s; }
   }
   series.setData(data);
-  if (range && keepRange.added) {
-    chart.timeScale().setVisibleLogicalRange({ from: range.from + keepRange.added, to: range.to + keepRange.added });
+  if (range) {  // keep the view put when bars are prepended or future whitespace changes
+    const add = keepRange.added || 0;
+    chart.timeScale().setVisibleLogicalRange({ from: range.from + add, to: range.to + add });
   }
   renderMarkers();
   scheduleOverlay();
@@ -256,9 +257,10 @@ function renderCard() {
   const lastDay = data.last && data.last["1d"];
   $("data-note").textContent = "BTCUSDT spot Binance" + (lastDay ? ` · candle harian terakhir ${fmtDate(lastDay)}` : "");
   if (!st.ready) {
-    card.replaceChildren(el("div", { class: "empty", text: data.filling
-      ? "Data sedang dimuat dari Binance (sekali saja, beberapa menit)…"
-      : "Data belum cukup untuk menghitung siklus." }));
+    const msg = data.error
+      ? `Gagal mengambil data dari Binance (${data.error}). Dicoba lagi otomatis.`
+      : data.filling ? "Data sedang dimuat dari Binance (sekali saja, beberapa menit)…" : "Data belum cukup untuk menghitung siklus.";
+    card.replaceChildren(el("div", { class: `empty${data.error ? " down" : ""}`, text: msg }));
     return;
   }
   const n = st.now;
@@ -289,7 +291,7 @@ async function loadState() {
     view.st = await api("/api/cycle/state");
     renderCard();
     render({ added: 0 });
-    if ((!view.st.ready || view.st.data.filling) && !view.polling) {
+    if ((!view.st.ready || view.st.data.filling || view.st.data.error) && !view.polling) {
       view.polling = true;
       setTimeout(async () => { view.polling = false; await loadState(); if (!view.bars.length) loadBars(); }, 10000);
     }

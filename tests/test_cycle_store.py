@@ -98,3 +98,12 @@ def test_load_before_and_limit(session_factory):
         out = load(s, "1d", before=START_TS + 8 * 86400, limit=3)
         assert [c.time for c in out] == [START_TS + i * 86400 for i in (5, 6, 7)]
         assert len(load(s, "1d", before=None, limit=100)) == 10
+
+
+def test_weekly_sync_starts_on_first_monday(session_factory):
+    from bot.cycle.source import WEEK_START_TS
+    fc = FakeClient("1w", 3, start=WEEK_START_TS)
+    asyncio.run(sync_interval(session_factory, fc, "1w", WEEK_START_TS + 10 * 604800))
+    assert fc.calls[0] == WEEK_START_TS
+    with session_factory() as s:
+        assert load(s, "1w", None, 10)[0].time == WEEK_START_TS

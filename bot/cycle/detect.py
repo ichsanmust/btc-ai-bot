@@ -97,7 +97,7 @@ def _dcl_points(daily: list[Candle]) -> list[tuple[int, int | None]]:
     first_conf = next((i for i in range(first + 1, n) if _cross_up(closes, sma, i)), None)
     pts: list[tuple[int, int | None]] = [(first, first_conf)]
     ws = first + DCL_MIN_DAYS        # candidate window starts here
-    i = ws                           # scan never goes back before the last confirmation
+    i = ws                           # scan only moves forward; the window may start before i
     while i < n:
         if i >= ws:
             m = _argmin(lows, ws, i)     # lowest low since ws, known at day i
@@ -132,8 +132,9 @@ def detect_dcl(daily: list[Candle]) -> list[DCL]:
 
 
 def detect_wcl(dcls: list[DCL], last_ts: int) -> list[WCL]:
-    """WCL = lowest DCL in 22-40 weeks after the previous WCL; fixed once a later DCL is higher
-    or the 40-week window has closed. The first window runs 40 weeks from the first DCL."""
+    """WCL = lowest DCL in 22-40 weeks after the previous WCL, fixed at the first later DCL that is
+    higher (or once a DCL lies beyond the window), so a confirmed WCL never moves. The first window
+    runs 40 weeks from the first DCL. `last_ts` is kept for API symmetry."""
     out: list[WCL] = []
     if not dcls:
         return out
@@ -154,8 +155,10 @@ def detect_wcl(dcls: list[DCL], last_ts: int) -> list[WCL]:
             if best is None or x.low < best.low:
                 best = x
         if not confirmed:
+            # A DCL's low can sit inside the window while its confirmation comes later, so "40 weeks
+            # passed" is not enough: the window is closed only once a confirmed DCL lies beyond it.
             later = [x for x in dcls if x.low_ts > best.low_ts]
-            confirmed = last_ts > hi_ts or (bool(later) and later[0].low > best.low)
+            confirmed = any(x.low_ts > hi_ts for x in dcls) or (bool(later) and later[0].low > best.low)
         gap = None if prev is None else (best.low_ts - prev.low_ts) / WEEK
         out.append(WCL(best.low_ts, best.low, gap, confirmed))
         if not confirmed:

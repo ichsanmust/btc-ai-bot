@@ -5,7 +5,7 @@ import asyncio
 
 from sqlalchemy import func, select
 
-from bot.cycle.source import LIMIT, START_TS, STEP
+from bot.cycle.source import LIMIT, START_TS, STEP, WEEK_START_TS
 from bot.market.types import Candle
 from bot.models import MarketCandle
 
@@ -54,7 +54,8 @@ async def sync_interval(sf, client, interval: str, now: int) -> int:
             return upsert(s, interval, batch)
 
     last = await asyncio.to_thread(_last)
-    start = START_TS if last is None else last + step
+    first = WEEK_START_TS if interval == "1w" else START_TS
+    start = first if last is None else last + step
     added = 0
     while start + step <= now:
         got = await client.fetch(interval, start, LIMIT)

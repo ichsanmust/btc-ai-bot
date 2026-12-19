@@ -26,7 +26,6 @@ class CycleService:
         self.filling = True
         self.error: str | None = None
         self._task: asyncio.Task | None = None
-        self._daily_last: int | None = None
         self._state: dict | None = None
         self._state_key: tuple | None = None
 
@@ -65,11 +64,6 @@ class CycleService:
                 errors.append(f"{iv}: {type(e).__name__}")
                 log.warning("cycle sync %s failed: %s", iv, e)
         self.error = "; ".join(errors) or None
-        self._daily_last = await asyncio.to_thread(self._last, "1d")
-
-    def _last(self, interval: str) -> int | None:
-        with self.sf() as s:
-            return last_time(s, interval)
 
     def candles(self, interval: str, before: int | None, limit: int):
         with self.sf() as s:

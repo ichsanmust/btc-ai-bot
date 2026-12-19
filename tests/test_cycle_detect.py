@@ -109,3 +109,24 @@ def test_state_not_ready_with_little_data():
     st = cycle_state(daily, daily[-1].time + D)
     assert st["ready"] is False
     assert cycle_state([], T0)["ready"] is False
+
+
+def _random_walk(seed, n=900):
+    import random
+    rng = random.Random(seed)
+    p, out = 1000.0, []
+    for i in range(n):
+        o = p
+        p = max(50.0, p * (1 + rng.gauss(0, 0.03)))
+        out.append(Candle(T0 + i * D, o, max(o, p) * 1.01, min(o, p) * 0.99, p, 1.0))
+    return out
+
+
+def test_confirmed_wcl_never_moves():
+    for seed in range(40):
+        daily = _random_walk(seed)
+        full = detect_wcl(detect_dcl(daily), daily[-1].time)
+        for k in range(150, len(daily), 3):
+            part = detect_wcl(detect_dcl(daily[:k]), daily[k - 1].time)
+            done = [w for w in part if w.confirmed]
+            assert done == full[:len(done)], f"seed {seed} k {k}"

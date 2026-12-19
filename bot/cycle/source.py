@@ -11,6 +11,7 @@ BASE = "https://data-api.binance.vision"
 SYMBOL = "BTCUSDT"
 STEP = {"1w": 604800, "1d": 86400, "4h": 14400, "1h": 3600}
 START_TS = 1502928000  # 2017-08-17 UTC, first BTCUSDT candle on Binance
+WEEK_START_TS = 1502668800  # 2017-08-14 Monday: the first weekly candle opens before START_TS
 LIMIT = 1000
 RETRIES = 3
 
