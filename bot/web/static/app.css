@@ -1106,3 +1106,37 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.74); }
 
 .brake-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px 14px; }
 .brake-actions .btn { min-height: 32px; padding: 0 14px; }
+
+/* ---- Cycle page ---- */
+.cycle .section + .section { margin-top: 16px; }
+.cycle-chart { height: 520px; }
+.cycle-card { display: grid; gap: 8px; padding: 0 18px 16px; font-size: var(--fs-sm); }
+.cycle-card .row { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.cycle-card .lbl { color: var(--muted); font-weight: 700; }
+.cycle-card .late { color: var(--manage); }
+.cycle-card .note { color: var(--muted); font-size: var(--fs-xs); border-top: 1px solid var(--line); padding-top: 8px; }
+.cycle-overlay { position: absolute; inset: 0 62px 26px 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.cycle-band { position: absolute; top: 0; bottom: 0; }
+.cycle-band .tag { position: absolute; top: 6px; left: 4px; font-size: var(--fs-xs); white-space: nowrap; color: var(--text-soft); }
+.cycle-band.dcl { background: rgba(29, 155, 240, 0.10); border-left: 1px dashed rgba(29, 155, 240, 0.5); }
+.cycle-band.wcl { background: rgba(245, 158, 11, 0.10); border-left: 1px dashed rgba(245, 158, 11, 0.5); }
+.cycle-band.y4 { background: rgba(168, 85, 247, 0.10); border-left: 1px dashed rgba(168, 85, 247, 0.5); }
+.cycle-band.wcl .tag { top: 22px; }
+.cycle-band.y4 .tag { top: 38px; }
+.cycle-edge-tag { position: absolute; right: 6px; font-size: var(--fs-xs); white-space: nowrap; padding: 1px 6px; border-radius: 6px; background: rgba(0, 0, 0, 0.6); color: var(--text-soft); }
+.cycle-edge-tag.dcl { top: 6px; border-left: 3px solid var(--accent); }
+.cycle-edge-tag.wcl { top: 26px; border-left: 3px solid var(--manage); }
+.cycle-edge-tag.y4 { top: 46px; border-left: 3px solid var(--action); }
+.cycle-vline { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--action); }
+.cycle-vline .tag { position: absolute; top: 6px; left: 4px; font-size: var(--fs-xs); color: var(--action); white-space: nowrap; }
+.cyc-dot { display: inline-block; width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 8px solid var(--accent); }
+.cyc-dot.failed { border-bottom-color: var(--down); }
+.cyc-dot.wcl { border-bottom-color: var(--manage); }
+.cyc-sw { display: inline-block; width: 14px; height: 10px; border-radius: 2px; vertical-align: -1px; }
+.cyc-sw.dcl { background: rgba(29, 155, 240, 0.35); }
+.cyc-sw.wcl { background: rgba(245, 158, 11, 0.35); }
+.cyc-sw.y4 { background: rgba(168, 85, 247, 0.35); }
+.cyc-line { display: inline-block; width: 0; height: 12px; border-left: 2px solid var(--action); vertical-align: -2px; }
+@media (max-width: 767px) { .cycle-chart { height: 420px; } .cycle-card .row { grid-template-columns: 1fr; gap: 2px; } }
+.cycle .chart-tip { max-width: 340px; }
+.cycle .chart-tip .tip-body { display: block; -webkit-line-clamp: unset; overflow: visible; }

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cycle - BTC AI Bot</title>
+<link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header id="nav"></header>
+<main class="page cycle">
+  <section class="section">
+    <div class="section-head"><h3>Posisi siklus</h3><span class="aside" id="data-note">BTCUSDT spot Binance</span></div>
+    <div id="card" class="sec-body cycle-card"><div class="empty">Memuat&hellip;</div></div>
+  </section>
+  <section class="section chart-sec">
+    <div class="pills" id="tf">
+      <button type="button" class="pill" data-tf="1w">W</button>
+      <button type="button" class="pill" data-tf="1d">D</button>
+      <button type="button" class="pill" data-tf="4h">4H</button>
+      <button type="button" class="pill" data-tf="1h">1H</button>
+    </div>
+    <div class="chart-wrap">
+      <div class="chart cycle-chart" id="chart"></div>
+      <div class="cycle-overlay" id="overlay"></div>
+      <div class="chart-tip" id="tip" hidden></div>
+      <div class="chart-loader" id="chart-loader" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span><span id="loader-text">Memuat chart&hellip;</span>
+      </div>
+    </div>
+    <div class="legend">
+      <span><span class="cyc-dot dcl"></span> DCL</span>
+      <span><span class="cyc-dot failed"></span> DCL gagal (low dijebol)</span>
+      <span><span class="cyc-dot wcl"></span> WCL</span>
+      <span><span class="cyc-sw dcl"></span> jendela DCL</span>
+      <span><span class="cyc-sw wcl"></span> jendela WCL</span>
+      <span><span class="cyc-sw y4"></span> jendela 4-year</span>
+      <span><span class="cyc-line"></span> 4-year low</span>
+      <span class="legend-wib">waktu WIB &middot; geser ke kiri untuk data lama</span>
+    </div>
+  </section>
+</main>
+<script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
+<script type="module" src="/static/cycle.js"></script>
+</body>
+</html>

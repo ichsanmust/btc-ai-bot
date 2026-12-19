@@ -1,0 +1,311 @@
+// Cycle (spec 2026-12-19-menu-cycle): spot Binance BTCUSDT chart W/D/4H/1H with DCL/WCL markers,
+// 4-year lows, and shaded windows for the next DCL/WCL/4-year low. Info only, not a trading signal.
+import { api, el, fmtNum, initShell, PALETTE } from "/static/shell.js";
+
+const C = PALETTE;
+const WIB = 7 * 3600;
+const DAY = 86400;
+const STEP = { "1w": 604800, "1d": DAY, "4h": 14400, "1h": 3600 };
+const WEEK_ANCHOR = 345600;  // 1970-01-05 Monday 00:00 UTC: Binance weekly candles open on Monday
+const TF_KEY = "btcbot.cycle.tf";
+const PAGE = 1000;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+
+const $ = (id) => document.getElementById(id);
+const view = {
+  tf: STEP[localStorage.getItem(TF_KEY)] ? localStorage.getItem(TF_KEY) : "1d",
+  bars: [], loading: false, exhausted: false, token: 0, st: null, markerInfo: new Map(),
+};
+
+// ---- helpers ------------------------------------------------------------------------
+function fmtDate(ts, withYear = true) {
+  if (ts == null) return "—";
+  const d = new Date(ts * 1000);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${withYear ? " " + d.getUTCFullYear() : ""}`;
+}
+
+function barTime(ts, tf) {
+  const s = STEP[tf];
+  if (tf === "1w") return Math.floor((ts - WEEK_ANCHOR) / s) * s + WEEK_ANCHOR;
+  return Math.floor(ts / s) * s;
+}
+
+function fmtPrice(p) {
+  return p == null ? "—" : p.toLocaleString("en-US", { maximumFractionDigits: p < 100 ? 2 : 0 });
+}
+
+// ---- chart --------------------------------------------------------------------------
+const LWC = window.LightweightCharts;
+const chart = LWC.createChart($("chart"), {
+  autoSize: true,
+  layout: { background: { type: "solid", color: C.bg }, textColor: C.muted, fontFamily: FONT, fontSize: 12 },
+  grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
+  rightPriceScale: { borderColor: C.line, mode: LWC.PriceScaleMode.Normal },
+  timeScale: { borderColor: C.line, timeVisible: true, secondsVisible: false, rightOffset: 6 },
+  crosshair: {
+    mode: LWC.CrosshairMode.Normal,
+    vertLine: { color: C.muted, labelBackgroundColor: C.line },
+    horzLine: { color: C.muted, labelBackgroundColor: C.line },
+  },
+  localization: { priceFormatter: (p) => fmtPrice(p) },
+});
+const series = chart.addCandlestickSeries({
+  upColor: C.up, downColor: C.down, borderUpColor: C.up, borderDownColor: C.down,
+  wickUpColor: C.up, wickDownColor: C.down, priceFormat: { type: "price", precision: 0, minMove: 1 },
+});
+
+function futureEnd() {
+  const w = view.st && view.st.windows;
+  if (!w) return null;
+  return Math.max(...["dcl", "wcl", "four_year"].map((k) => (w[k] ? w[k].end : 0)));
+}
+
+function render(keepRange) {
+  const range = keepRange ? chart.timeScale().getVisibleLogicalRange() : null;
+  const s = STEP[view.tf];
+  const data = view.bars.map((c) => ({ time: c.time + WIB, open: c.open, high: c.high, low: c.low, close: c.close }));
+  const end = futureEnd();
+  if (view.bars.length && end) {
+    let t = view.bars[view.bars.length - 1].time + s;
+    const stop = barTime(end, view.tf) + 3 * s;
+    while (t <= stop) { data.push({ time: t + WIB }); t += s; }
+  }
+  series.setData(data);
+  if (range) {  // keep the view put when bars are prepended or future whitespace changes
+    const add = keepRange.added || 0;
+    chart.timeScale().setVisibleLogicalRange({ from: range.from + add, to: range.to + add });
+  }
+  renderMarkers();
+  scheduleOverlay();
+}
+
+// ---- markers ------------------------------------------------------------------------
+function lowestBarOfDay(dayTs) {
+  // 4H/1H: place the marker on the bar with the lowest low inside that UTC day, when loaded
+  let best = null;
+  for (const c of view.bars) {
+    if (c.time < dayTs) continue;
+    if (c.time >= dayTs + DAY) break;
+    if (!best || c.low < best.low) best = c;
+  }
+  return best ? best.time : barTime(dayTs, view.tf);
+}
+
+function renderMarkers() {
+  view.markerInfo = new Map();
+  const st = view.st;
+  if (!st || !st.ready || !view.bars.length) { series.setMarkers([]); return; }
+  const first = view.bars[0].time;
+  const last = view.bars[view.bars.length - 1].time;
+  const intraday = view.tf === "4h" || view.tf === "1h";
+  const wclTs = new Map(st.wcl.map((w) => [w.low_ts, w]));
+  const out = [];
+  for (const d of st.dcl) {
+    const t = intraday ? lowestBarOfDay(d.low_ts) : barTime(d.low_ts, view.tf);
+    if (t < first || t > last) continue;
+    const w = wclTs.get(d.low_ts);
+    const color = w ? C.manage : d.failed ? C.down : C.accent;
+    const text = w ? (w.confirmed ? "WCL" : "WCL?") : "";
+    out.push({ time: t + WIB, position: "belowBar", shape: "arrowUp", color, text, size: w ? 2 : 1 });
+    view.markerInfo.set(t, { d, w });
+  }
+  out.sort((a, b) => a.time - b.time);
+  series.setMarkers(out);
+}
+
+// ---- overlay: windows and 4-year lines ----------------------------------------------------
+let raf = 0;
+function scheduleOverlay() {
+  if (!raf) raf = requestAnimationFrame(drawOverlay);
+}
+
+function xOf(ts) {
+  if (!view.bars.length) return null;
+  const t = Math.max(barTime(ts, view.tf), view.bars[0].time);
+  return chart.timeScale().timeToCoordinate(t + WIB);
+}
+
+function drawOverlay() {
+  raf = 0;
+  const host = $("overlay");
+  host.replaceChildren();
+  const st = view.st;
+  if (!st || !view.bars.length) return;
+  const w = host.clientWidth;
+  const first = view.bars[0].time;
+  const bands = [["dcl", "DCL berikutnya"], ["wcl", "WCL berikutnya"], ["four_year", "4-year low berikutnya"]];
+  for (const [k, label] of bands) {
+    const win = st.windows[k];
+    if (!win || win.end < first) continue;
+    const x1 = xOf(win.start), x2 = xOf(win.end + STEP[view.tf]);
+    if (x1 == null || x2 == null || x2 < 0 || x1 > w) continue;
+    const left = Math.max(0, x1), right = Math.min(w, x2);
+    if (right - left < 1) continue;
+    const late = win.late_days > 0 ? ` · terlambat ${win.late_days} hari` : "";
+    const cls = k === "four_year" ? "y4" : k;
+    const nearEdge = left > w - 170;  // narrow band at the right edge: put its label inside the plot
+    host.append(el("div", { class: `cycle-band ${cls}`, style: `left:${left}px;width:${right - left}px` },
+      nearEdge ? null : el("span", { class: "tag", text: label + late })));
+    if (nearEdge) host.append(el("span", { class: `cycle-edge-tag ${cls}`, text: label + late }));
+  }
+  for (const f of st.four_year) {
+    if (!f.in_data || f.ts < first) continue;
+    const x = xOf(f.ts);
+    if (x == null || x < 0 || x > w) continue;
+    host.append(el("div", { class: "cycle-vline", style: `left:${x}px` },
+      el("span", { class: "tag", text: `4Y low ${f.date.slice(0, 4)} · ${fmtPrice(f.low)}` })));
+  }
+}
+
+chart.timeScale().subscribeVisibleLogicalRangeChange((r) => {
+  scheduleOverlay();
+  if (r && r.from < 50) loadOlder();
+});
+new ResizeObserver(scheduleOverlay).observe($("chart"));
+
+// ---- tooltip on markers --------------------------------------------------------------
+chart.subscribeCrosshairMove((p) => {
+  const tip = $("tip");
+  const info = p && p.time != null ? view.markerInfo.get(p.time - WIB) : null;
+  if (!info || !p.point) { tip.hidden = true; return; }
+  const { d, w } = info;
+  const lines = [
+    `Low ${fmtPrice(d.low)}`,
+    d.gap_days != null ? `${d.gap_days} hari dari DCL sebelumnya` : "DCL pertama di data",
+    d.confirm_ts ? `terkonfirmasi ${fmtDate(d.confirm_ts)} (close > SMA10)` : "belum terkonfirmasi",
+  ];
+  if (d.translation) lines.push(`translation ${d.translation}`);
+  if (d.failed) lines.push("gagal: low dijebol sebelum DCL berikutnya");
+  if (w) lines.push(w.gap_weeks != null ? `WCL · ${fmtNum(w.gap_weeks, 1)} minggu dari WCL sebelumnya` : "WCL pertama di data");
+  if (w && !w.confirmed) lines.push("WCL masih kandidat");
+  tip.replaceChildren(
+    el("div", { class: "tip-head" }, el("span", { class: "tip-who", text: w ? "WCL" : "DCL" }),
+      el("span", { class: "tip-time num", text: fmtDate(d.low_ts) })),
+    el("div", { class: "tip-body", text: lines.join(" · ") }));
+  tip.hidden = false;
+  const host = $("chart");
+  const left = Math.min(p.point.x + 12, host.clientWidth - tip.offsetWidth - 8);
+  tip.style.left = `${Math.max(8, left)}px`;
+  tip.style.top = `${Math.max(8, p.point.y - tip.offsetHeight - 12)}px`;
+});
+
+// ---- data -----------------------------------------------------------------------------
+async function loadBars() {
+  const token = ++view.token;
+  $("chart-loader").hidden = false;
+  $("loader-text").textContent = "Memuat chart…";
+  view.bars = [];
+  view.exhausted = false;
+  try {
+    const bars = await api(`/api/cycle/candles?tf=${view.tf}&limit=${PAGE}`);
+    if (token !== view.token) return;
+    view.bars = bars;
+    view.exhausted = bars.length < PAGE;
+    chart.priceScale("right").applyOptions({ mode: view.tf === "1w" ? LWC.PriceScaleMode.Logarithmic : LWC.PriceScaleMode.Normal });
+    render(null);
+    if (view.tf === "1w") chart.timeScale().fitContent();
+    else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 500), to: bars.length + 60 });
+    if (!bars.length) $("loader-text").textContent = "Data sedang dimuat dari Binance…";
+    else $("chart-loader").hidden = true;
+  } catch (e) {
+    if (token === view.token) $("loader-text").textContent = `Gagal memuat chart: ${e.message || e}`;
+  }
+}
+
+async function loadOlder() {
+  if (view.loading || view.exhausted || !view.bars.length) return;
+  view.loading = true;
+  const token = view.token;
+  try {
+    const older = await api(`/api/cycle/candles?tf=${view.tf}&before=${view.bars[0].time}&limit=${PAGE}`);
+    if (token !== view.token) return;
+    if (older.length < PAGE) view.exhausted = true;
+    if (older.length) {
+      view.bars = older.concat(view.bars);
+      render({ added: older.length });
+    }
+  } catch {
+    // keep what is shown; the next scroll retries
+  } finally {
+    view.loading = false;
+  }
+}
+
+function setTf(tf) {
+  view.tf = tf;
+  localStorage.setItem(TF_KEY, tf);
+  for (const b of $("tf").querySelectorAll("button")) b.classList.toggle("on", b.dataset.tf === tf);
+  loadBars();
+}
+
+// ---- card -------------------------------------------------------------------------------
+function winText(win, unit) {
+  if (!win) return "—";
+  const late = win.late_days > 0 ? el("span", { class: "late", text: ` · terlambat ${win.late_days} hari` }) : null;
+  return [`jendela ${unit}: ${fmtDate(win.start)} – ${fmtDate(win.end)}`, late];
+}
+
+function row(label, ...parts) {
+  return el("div", { class: "row" }, el("span", { class: "lbl", text: label }), el("span", {}, ...parts));
+}
+
+function renderCard() {
+  const st = view.st;
+  const card = $("card");
+  const data = st.data || {};
+  const lastDay = data.last && data.last["1d"];
+  $("data-note").textContent = "BTCUSDT spot Binance" + (lastDay ? ` · candle harian terakhir ${fmtDate(lastDay)}` : "");
+  if (!st.ready) {
+    const msg = data.error
+      ? `Gagal mengambil data dari Binance (${data.error}). Dicoba lagi otomatis.`
+      : data.filling ? "Data sedang dimuat dari Binance (sekali saja, beberapa menit)…" : "Data belum cukup untuk menghitung siklus.";
+    card.replaceChildren(el("div", { class: `empty${data.error ? " down" : ""}`, text: msg }));
+    return;
+  }
+  const n = st.now;
+  const lastDcl = st.dcl[st.dcl.length - 1];
+  const done = st.wcl.filter((w) => w.confirmed);
+  const lastWcl = done[done.length - 1];
+  const cand = st.wcl.length && !st.wcl[st.wcl.length - 1].confirmed ? st.wcl[st.wcl.length - 1] : null;
+  const f = st.four_year[st.four_year.length - 1];
+  const dclBits = [`hari ke-${n.dcl_day} sejak DCL ${fmtDate(lastDcl.low_ts)} (${fmtPrice(lastDcl.low)}) · `, ...winText(st.windows.dcl, "55–75 hari")];
+  if (n.translation_so_far) dclBits.push(` · translation ${n.translation_so_far}`);
+  if (n.failed) dclBits.push(el("span", { class: "down", text: " · gagal (low DCL dijebol)" }));
+  const wclBits = lastWcl
+    ? [`minggu ke-${n.wcl_week} sejak WCL ${fmtDate(lastWcl.low_ts)} (${fmtPrice(lastWcl.low)}) · `, ...winText(st.windows.wcl, "28–32 minggu")]
+    : ["belum ada WCL terkonfirmasi"];
+  if (cand) wclBits.push(` · kandidat WCL ${fmtDate(cand.low_ts)} (${fmtPrice(cand.low)}), belum terkonfirmasi`);
+  const rows = [
+    row("DCL", ...dclBits),
+    row("WCL", ...wclBits),
+    row("4-year", `bulan ke-${n.four_year_month} sejak low ${fmtDate(f.ts)} (${fmtPrice(f.low)}) · `, ...winText(st.windows.four_year, "4 tahun ± 3 bulan")),
+    el("div", { class: "note", text: "Jadwal siklus tidak presisi: uji data 2020–2025 hanya 7 dari 26 jarak DCL jatuh di 55–75 hari. Halaman ini info saja, bukan sinyal trading." }),
+  ];
+  if (data.error) rows.push(el("div", { class: "note down", text: `Gagal mengambil data terbaru dari Binance (${data.error}); yang tampil data tersimpan terakhir.` }));
+  card.replaceChildren(...rows);
+}
+
+async function loadState() {
+  try {
+    view.st = await api("/api/cycle/state");
+    renderCard();
+    render({ added: 0 });
+    if ((!view.st.ready || view.st.data.filling || view.st.data.error) && !view.polling) {
+      view.polling = true;
+      setTimeout(async () => { view.polling = false; await loadState(); if (!view.bars.length) loadBars(); }, 10000);
+    }
+  } catch (e) {
+    $("card").replaceChildren(el("div", { class: "empty", text: `Gagal memuat data siklus: ${e.message || e}` }));
+  }
+}
+
+// ---- boot -------------------------------------------------------------------------------
+$("tf").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-tf]");
+  if (b && b.dataset.tf !== view.tf) setTf(b.dataset.tf);
+});
+initShell();
+setTf(view.tf);
+loadState();
+setInterval(loadState, 5 * 60 * 1000);
