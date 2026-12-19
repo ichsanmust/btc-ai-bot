@@ -1,6 +1,6 @@
 # Strategi tanpa AI (R1, R1-NY) dan backtest 2020–2025 — desain
 
-Status: Draft
+Status: Disetujui (2026-12-19)
 
 ## 1. Maksud
 
@@ -84,7 +84,7 @@ Dicek setiap candle 1h tutup, hanya bila tidak ada posisi, Daily Brake tidak akt
 ### 5.2 Pengelolaan posisi R1 (pengganti Position Manager)
 
 Diperiksa setiap candle 1h tutup (R1-NY: setiap candle 15m tutup). Ambang +1.0R dan +1.5R diukur dari **close** candle pemeriksaan itu, bukan high/low di dalam candle, sama seperti Position Manager yang melihat harga saat HOUR_CLOSE. SL dan TP sendiri tetap bisa kena di setiap tick 5m di antara pemeriksaan. Aturannya memakai guardrail yang sudah ada di kode:
-1. **Kunci untung:** bila posisi sudah ≥ +1.0R, SL dipindah agar mengunci `lock_r` (default +0.5R). Hanya sekali dan tidak pernah melebar. Ini sama dengan `routine_tighten_sl_range` entry-tighten.
+1. **Kunci untung:** bila posisi sudah ≥ +1.0R, SL dipindah ke fill ± 0.51R dan minimal 0.31×ATR dari harga, yaitu batas bawah `routine_tighten_sl_range` entry-tighten. Risk Guard menolak kunci ≤ 0.5R. Hanya sekali dan tidak pernah melebar.
 2. **Lepas TP:** bila posisi sudah ≥ +1.5R, TP dilepas, SL dikunci minimal +1R, lalu Trailing Stop 1.5×ATR 1h jalan di setiap candle 1h tutup (`bot/trailing.py`). Parameter on/off `release_tp`, default on.
 3. **Batas waktu:** ditutup di harga pasar setelah `max_hold_hours` dihitung dari waktu fill (R1: 24), diperiksa setiap tick seperti Paper Broker.
 
@@ -123,10 +123,9 @@ Cek kebenaran simulator lewat T1, dalam dua lapis:
 - `sl_buffer_atr` {0.1, 0.2, 0.3}
 - `tp_r` {1.5, 2, 2.5, 3}
 - `release_tp` {on, off}
-- `lock_r` {0.3, 0.5}
 - R1-NY saja: jendela sesi {08–11, 08–12, 09–13 NY}
 
-R1: 3×3×4×2×2 = 144 kombinasi. R1-NY memakai `release_tp` dan `lock_r` hasil pilihan R1, sehingga 3×3×4×3 = 108 kombinasi.
+R1: 3×3×4×2 = 72 kombinasi. R1-NY memakai `release_tp` hasil pilihan R1, sehingga 3×3×4×3 = 108 kombinasi. (Koreksi saat menulis plan: `lock_r` dihapus dari grid karena nilai 0.3 melanggar Risk Guard.)
 
 Pilihan parameter **bukan yang PF tertinggi**, tetapi yang tetangganya di grid juga bagus. Tetangga adalah kombinasi yang berbeda satu langkah di satu parameter (nilai sebelah di daftar; untuk on/off, nilai lainnya). Skor = median PF kombinasi itu dan semua tetangganya. Kombinasi dengan kurang dari 200 trade di IS tidak dipilih. Tujuannya menghindari puncak sempit.
 
@@ -145,7 +144,7 @@ Bila tidak ada yang lolos, itu hasil yang sah: laporan tetap dibuat, bot tidak d
 - 1R = `risk_usdt` dari `size_order` (1% ekuitas saat entry). Karena qty = risk / jarak SL, risiko nyata sama dengan 1R. Fee dan funding mengurangi R.
 - Sinyal yang ditolak Risk Guard atau Position Sizer (misalnya leverage tidak cukup untuk menjaga likuidasi di luar SL) tidak menjadi trade. Jumlahnya per alasan dicatat di laporan.
 
-**Cek paritas (pendekatan C):** setiap strategi yang lolos dijalankan juga lewat replay driver di 4 jendela `windows.json`, dengan aturan dipasang sebagai pengganti LLM. Replay driver berjalan per candle 5m, jadi pengecekan 1h (R1) maupun 15m (R1-NY) bisa dipasang.
+**Cek paritas (pendekatan C):** R1 (dan T1, yang sudah ikut di replay) dijalankan juga lewat replay driver di 4 jendela `windows.json`, dengan aturan dipasang sebagai pengganti LLM. R1-NY tidak bisa dicek dengan cara ini, karena AIRunner memanggil Entry Agent hanya di candle 1h tutup, dan mengubah mesin replay dilarang (§10). R1-NY memakai aturan yang sama dengan R1, kecuali jadwal, jadi paritas R1 ikut memvalidasi aturannya. (Koreksi saat menulis plan.)
 
 Batas dihitung dari gabungan 4 jendela, karena jumlah trade per jendela kecil:
 - selisih jumlah trade ≤ 20% atau ≤ 2 trade (yang lebih longgar);
@@ -183,7 +182,7 @@ Bila gagal, selisihnya dicari dan dijelaskan. Strategi tidak boleh dipasang ke b
 - Re-entry stop hunt tidak dipakai di versi pertama.
 - R1-NY: jendela default 08:00–12:00 NY, sinyal per 15m, maksimal 1 entry per sesi.
 - Kriteria tambahan: ≥ 100 trade OOS, DD ≤ 15R, positif di ≥ 4 dari 6 tahun.
-- Pemilihan parameter berdasarkan tetangga di grid, bukan PF tertinggi. R1-NY memakai `release_tp` dan `lock_r` dari R1.
+- Pemilihan parameter berdasarkan tetangga di grid, bukan PF tertinggi. R1-NY memakai `release_tp` dari R1.
 - Cek T1: sinyal harus sama persis dengan referensi lama; hasil cukup mendekati `T1_EXPECTED` (±10% trade per bulan, ±0.15 PF).
 - Cek paritas replay dihitung gabungan 4 jendela (±20% atau ±2 trade, ±1.0R). Bila gagal, tidak menghentikan laporan, tetapi menghalangi pemasangan ke bot sampai terjelaskan.
 - Ambang +R pengelolaan posisi diukur dari close candle pemeriksaan; R1-NY diperiksa per 15m.
