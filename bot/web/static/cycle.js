@@ -336,6 +336,7 @@ function drawSignals(host, st, w) {
       style: `left:${left}px;width:${right - left}px;top:${Math.min(a, b)}px;height:${Math.max(1, Math.abs(a - b))}px` });
     host.append(box("risk", ye, ys), box("reward", ye, yb),
       el("div", { class: "cycle-sig-entry", style: `left:${left}px;width:${right - left}px;top:${ye}px` }));
+    if (s.open && s.side === "long") drawPlan(host, s, right, w, ye, ys, yb);
     if (right - left < 26 && !s.open) continue;   // too narrow (weekly view): box only, no chip
     const side = s.side.toUpperCase();
     const r = `${s.r >= 0 ? "+" : "−"}${fmtNum(Math.abs(s.r), 1)}R`;
@@ -352,6 +353,24 @@ function drawSignals(host, st, w) {
     chip.addEventListener("blur", hideTip);
     host.append(chip);
   }
+}
+
+// Running long: dashed box from today to the planned exit (close of day 40 after the DCL low).
+function drawPlan(host, s, from, w, ye, ys, yb) {
+  const exitTs = s.dcl_ts + 40 * DAY;
+  const x2 = xOf(exitTs + DAY);
+  if (x2 == null || x2 <= from) return;
+  const right = Math.min(w, x2);
+  const top = Math.min(ye, ys, yb), bottom = Math.max(ye, ys, yb);
+  host.append(
+    el("div", { class: "cycle-sig-plan", style: `left:${from}px;width:${right - from}px;top:${top}px;height:${Math.max(1, bottom - top)}px` }),
+    el("div", { class: "cycle-sig-entry plan", style: `left:${from}px;width:${right - from}px;top:${ye}px` }));
+  const text = `keluar hari ke-40 · ${fmtDate(exitTs)}`;
+  const off = x2 > w;   // exit beyond the visible range: tag at the right edge, pointing on
+  const fits = right + 4 + text.length * 6.5 + 12 <= w;
+  if (!off && !fits) return;   // crowded (daily/weekly view): the card and tooltip carry the date
+  host.append(el("span", { class: `cycle-sig-plan-tag${off ? " edge" : ""}`, style: `left:${off ? w : right + 4}px;top:${ye - 8}px`,
+    text: `${text}${off ? " →" : ""}` }));
 }
 
 function drawZones(host, st, w) {

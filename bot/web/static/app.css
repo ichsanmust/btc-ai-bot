@@ -1183,3 +1183,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.74); }
 .cyc-sw.short { background: rgba(0, 186, 124, 0.45); border-top: 3px solid rgba(244, 33, 46, 0.6); height: 7px; }
 .cyc-sw.zone { background: rgba(245, 158, 11, 0.25); border-left: 1px dashed var(--manage); }
 .cycle-card .warn { color: var(--manage); }
+.cycle-sig-plan { position: absolute; outline: 1px dashed var(--text-soft); outline-offset: -1px; opacity: 0.55; }
+.cycle-sig-entry.plan { border-top-style: dashed; opacity: 0.45; }
+.cycle-sig-plan-tag { position: absolute; padding: 0 4px; border-radius: 4px; background: rgba(0, 0, 0, 0.6); font-size: var(--fs-xs); color: var(--text-soft); white-space: nowrap; }
+.cycle-sig-plan-tag.edge { transform: translateX(-100%); }
