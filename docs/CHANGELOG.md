@@ -28,6 +28,7 @@ git log --oneline -- bot/risk_guard.py
 ## 2026-12-19
 
 ### Fitur
+- `6b1a2db` Halaman **Cycle**: fase siklus 4-year (± 3 tahun bull dari 4-year low ke top, ± 1 tahun bear ke low berikutnya) sebagai pita hijau/merah di atas chart, garis top tiap siklus (2017 19,799 · 2021 69,000 · 2025 126,200 sejauh ini), jendela top 3 tahun ± 3 bulan dengan ikon `≈ TOP`, dan fase sekarang di kartu. Bisa on/off lewat tombol Bull/bear 3+1. Info saja. Deploy: belum
 - `d7a7305` Halaman **Cycle**: status gagal sekarang dinilai dari harga penutupan, bukan wick. DCL gagal kalau close harian di bawah low DCL, WCL gagal (status baru) kalau close mingguan di bawah low WCL. Retest yang hanya wick tidak dihitung gagal. Di data 2017–sekarang: DCL gagal 37 → 33 dari 76, WCL gagal 9 dari 18. Info saja, tidak memengaruhi trading. Deploy: belum
 - `f246d04` Halaman **Cycle** jadi realtime: candle yang sedang berjalan diambil langsung dari Binance dan diperbarui tiap 10 detik (deteksi DCL/WCL tetap dari candle yang sudah tutup). Ditambah ikon perkiraan `≈ 4Y` di tengah jendela 4-year, dan tombol on/off untuk tanda DCL, tanda WCL, jendela DCL, jendela WCL, dan lapisan 4-year (pilihan tersimpan di browser). Info saja. Deploy: belum
 - `d90a34c` Halaman **Cycle**: tooltip ikon DCL/WCL muncul saat kursor dekat ikon (dalam 14px), ditambah ikon perkiraan `≈ DCL` dan `≈ WCL` di tengah jendela berikutnya (arahkan kursor untuk melihat rentangnya). Tampilan awal D/4H/1H sekarang ikut menampilkan area masa depan. Info saja. Deploy: belum
