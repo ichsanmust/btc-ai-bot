@@ -584,7 +584,7 @@ function setTf(tf) {
 
 
 function sizingInputs() {
-  const num = (key, step, label) => {
+  const num = (key, step, label, unit) => {
     const input = el("input", { type: "number", class: "cyc-num", min: "0", step, value: String(sizing[key]), "aria-label": label });
     input.addEventListener("change", () => {
       const v = Number(input.value);
@@ -594,27 +594,38 @@ function sizingInputs() {
       renderCard();
       scheduleOverlay();
     });
-    return input;
+    return el("label", { class: "cyc-field" }, el("span", { text: label }),
+      el("span", { class: "cyc-field-in" }, input, el("span", { class: "cyc-unit", text: unit })));
   };
   return el("div", { class: "cyc-calc" },
-    el("label", {}, "Saldo ", num("balance", "10", "Saldo USDT"), " USDT"),
-    el("label", {}, "Risiko long ", num("long", "0.5", "Risiko long persen"), " %"),
-    el("label", {}, "short ", num("short", "0.5", "Risiko short persen"), " %"));
+    num("balance", "10", "Saldo", "USDT"),
+    num("long", "0.5", "Risiko long", "%"),
+    num("short", "0.5", "Risiko short", "%"));
 }
 
 function openSignalBlock(st) {
   const open = (st.signals || []).filter((s) => s.open);
-  const lines = open.map((s) => {
-    const dist = fmtNum(Math.abs(s.entry - s.sl) / s.entry * 100, 1);
+  const cell = (label, value, sub, cls = "") => el("div", { class: "cyc-calc-cell" },
+    el("span", { class: "cyc-calc-lbl", text: label }), el("b", { class: cls, text: value }), sub ? el("span", { class: "cyc-calc-sub", text: sub }) : null);
+  const blocks = open.map((s) => {
+    const dist = Math.abs(s.entry - s.sl) / s.entry * 100;
     const z = sizeOf(s);
+    const risk = s.side === "long" ? sizing.long : sizing.short;
+    const long = s.side === "long";
     return el("div", { class: "cyc-pos" },
-      el("div", {}, el("span", { class: s.side === "long" ? "up" : "down", text: `${s.side.toUpperCase()} ` }),
-        `entry ${fmtPrice(s.entry)} · stop ${fmtPrice(s.sl)} (${dist}%) · leverage maks ${z.lev}x`),
-      el("div", { class: "cyc-pos-size" },
-        `posisi ${fmtNum(z.pos, 0)} USDT · margin ${fmtNum(z.margin, 0)} USDT · rugi di stop ${fmtNum(z.loss, 0)} USDT`,
-        z.capped ? " (dibatasi leverage maks)" : ""));
+      el("div", { class: "cyc-pos-head" },
+        el("span", { class: `cyc-badge ${long ? "up" : "down"}`, text: `${s.side.toUpperCase()} berjalan` }),
+        el("span", {}, `entry ${fmtPrice(s.entry)} · stop ${fmtPrice(s.sl)} `, el("span", { class: "muted", text: `(${fmtNum(dist, 1)}% dari entry)` }))),
+      el("div", { class: "cyc-calc-cells" },
+        cell("Ukuran posisi", `${fmtNum(z.pos, 0)} USDT`, z.capped ? "dibatasi leverage maks" : `${fmtNum(z.pos / sizing.balance * 100, 0)}% saldo`),
+        cell("Leverage maks", `${z.lev}x`, "likuidasi di luar stop"),
+        cell("Margin isolated", `${fmtNum(z.margin, 0)} USDT`, `${fmtNum(z.margin / sizing.balance * 100, 1)}% saldo`),
+        cell("Rugi kalau kena stop", `−${fmtNum(z.loss, 0)} USDT`, `${fmtNum(risk, 1)}% saldo`, "down")));
   });
-  return el("div", { class: "cyc-signal" }, ...lines, sizingInputs());
+  if (!blocks.length) blocks.push(el("div", { class: "cyc-pos-empty muted", text: "Tidak ada sinyal berjalan. Ukuran dihitung saat sinyal berikutnya muncul." }));
+  return el("div", { class: "cyc-signal" },
+    el("div", { class: "cyc-signal-title" }, el("span", { text: "Kalkulator posisi" }), el("span", { class: "muted", text: "isi saldo terbaru tiap ada sinyal baru · contoh, bukan saran" })),
+    ...blocks, sizingInputs());
 }
 
 function tile(label, main, sub, cls = "") {
