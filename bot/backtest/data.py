@@ -61,6 +61,13 @@ class Data:
     funding: list[tuple[int, float]]
     ind: Indicators
 
+    @classmethod
+    def from_bars(cls, c5m: Bars, c15m: Bars, c1h: Bars, c4h: Bars, c1d: Bars,
+                  funding: list[tuple[int, float]]) -> "Data":
+        ind = Indicators(ema(c1h.close, 20), ema(c1h.close, 50), atr_simple(_candles(c1h), 14),
+                         ema(c4h.close, 20), ema(c4h.close, 50))
+        return cls(c5m, c15m, c1h, c4h, c1d, funding, ind)
+
 
 def _candles(b: Bars) -> list[Candle]:
     return [b.candle(i) for i in range(len(b.time))]
@@ -69,7 +76,4 @@ def _candles(b: Bars) -> list[Candle]:
 def load_data(data_dir: Path = DATA_DIR) -> Data:
     bars = {k: Bars.from_rows(_read_json(data_dir / f), p) for k, (f, p) in _FILES.items()}
     funding = sorted((int(t), float(r)) for t, r in _read_json(data_dir / _FUNDING_FILE))
-    c1h, c4h = bars["c1h"], bars["c4h"]
-    ind = Indicators(ema(c1h.close, 20), ema(c1h.close, 50), atr_simple(_candles(c1h), 14),
-                     ema(c4h.close, 20), ema(c4h.close, 50))
-    return Data(bars["c5m"], bars["c15m"], c1h, c4h, bars["c1d"], funding, ind)
+    return Data.from_bars(bars["c5m"], bars["c15m"], bars["c1h"], bars["c4h"], bars["c1d"], funding)
