@@ -83,8 +83,8 @@ class CycleService:
         last = await asyncio.to_thread(self._last_daily)
         if last is None or last == self._alert_day:
             return
-        self._alert_day = last
         await self.check_alerts(now)
+        self._alert_day = last   # only after success: a failed check retries on the next loop
 
     def _last_daily(self) -> int | None:
         with self.sf() as s:

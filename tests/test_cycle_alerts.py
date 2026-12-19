@@ -106,3 +106,20 @@ async def test_many_events_never_resent(sf):
     with sf() as s:
         save_settings(s, {"cycle_alert_telegram": True})
     assert await svc.check_alerts(T) == 0
+
+
+async def test_failed_check_retries_same_day(sf):
+    svc = _service(sf, _state([_long()]))
+    svc._last_daily = lambda: T
+    calls = []
+
+    async def boom(now):
+        calls.append(now)
+        if len(calls) == 1:
+            raise RuntimeError("db locked")
+        return 0
+    svc.check_alerts = boom
+    with pytest.raises(RuntimeError):
+        await svc._maybe_alert(T)
+    await svc._maybe_alert(T)                       # same daily candle: must try again
+    assert len(calls) == 2
