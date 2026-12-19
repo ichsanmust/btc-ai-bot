@@ -9,9 +9,11 @@ import logging
 import time
 from dataclasses import asdict
 
+from bot.cycle.alerts import alert_events
 from bot.cycle.detect import cycle_state
 from bot.cycle.source import STEP
 from bot.cycle.store import last_time, load, sync_interval
+from bot.settings_store import get_state, load_settings, set_state
 
 log = logging.getLogger(__name__)
 
@@ -19,12 +21,15 @@ ORDER = ("1d", "1w", "4h", "1h")  # daily first: it drives the detection
 DAILY_ALL = 100_000
 LIVE_TTL = 5      # seconds: the page polls about every 10 s, many tabs share one Binance call
 LIVE_LIMIT = 3   # running candle + the closed ones the 5-minute sync may not have stored yet
+SENT_KEY = "cycle_alerts_sent"
 
 
 class CycleService:
-    def __init__(self, sf, client, every: int = 300):
+    def __init__(self, sf, client, every: int = 300, notifier=None):
         self.sf = sf
         self.client = client
+        self.notifier = notifier
+        self._alert_day: int | None = None   # last daily candle the alerts were checked for
         self.every = every
         self.filling = True
         self.error: str | None = None
@@ -54,6 +59,10 @@ class CycleService:
                 await self.sync_once(int(time.time()))
             except Exception:
                 log.exception("cycle sync failed")
+            try:
+                await self._maybe_alert(int(time.time()))
+            except Exception:
+                log.exception("cycle alerts failed")
             self.filling = False
             await asyncio.sleep(self.every)
 
@@ -68,6 +77,51 @@ class CycleService:
                 errors.append(f"{iv}: {type(e).__name__}")
                 log.warning("cycle sync %s failed: %s", iv, e)
         self.error = "; ".join(errors) or None
+
+    async def _maybe_alert(self, now: int) -> None:
+        """Alerts only when a new closed daily candle arrived (signals change once a day)."""
+        last = await asyncio.to_thread(self._last_daily)
+        if last is None or last == self._alert_day:
+            return
+        await self.check_alerts(now)
+        self._alert_day = last   # only after success: a failed check retries on the next loop
+
+    def _last_daily(self) -> int | None:
+        with self.sf() as s:
+            return last_time(s, "1d")
+
+    async def check_alerts(self, now: int) -> int:
+        """Send the events not sent yet; returns how many were sent.
+
+        First run (no stored keys) and switch off: mark the events as sent without sending, so a
+        restart or switching the alerts on never replays old signals."""
+        if self.notifier is None:
+            return 0
+        state = await asyncio.to_thread(self.state, now)
+        if not state.get("ready"):
+            return 0
+        events = alert_events(state)
+
+        def load_sent():
+            with self.sf() as s:
+                return get_state(s, SENT_KEY), load_settings(s).cycle_alert_telegram
+        sent, on = await asyncio.to_thread(load_sent)
+        first = sent is None
+        known = set(sent or [])
+        new = [(k, t) for k, t in events if k not in known]
+        count = 0
+        if not first and on:
+            for k, text in new:
+                await self.notifier.send(text)
+                count += 1
+        if new or first:
+            keys = [k for k, _ in events]   # every event key derives from history: bounded, never trimmed
+
+            def save():
+                with self.sf() as s:
+                    set_state(s, SENT_KEY, keys)
+            await asyncio.to_thread(save)
+        return count
 
     def candles(self, interval: str, before: int | None, limit: int):
         with self.sf() as s:

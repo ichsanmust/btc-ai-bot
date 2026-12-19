@@ -15,7 +15,7 @@ const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 const $ = (id) => document.getElementById(id);
 const LAYERS_KEY = "btcbot.cycle.layers";
 const LIVE_MS = 10000;
-const LAYER_DEFAULT = { dcl: true, wcl: true, wdcl: true, wwcl: true, y4: true, phase: true };
+const LAYER_DEFAULT = { dcl: true, wcl: true, wdcl: true, wwcl: true, y4: true, phase: true, sig: true, zone: true };
 function loadLayers() {
   try { return { ...LAYER_DEFAULT, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || "{}") }; }
   catch { return { ...LAYER_DEFAULT }; }
@@ -173,6 +173,8 @@ function drawOverlay() {
   const w = host.clientWidth;
   const first = view.bars[0].time;
   const on = { dcl: view.layers.wdcl, wcl: view.layers.wwcl, four_year: view.layers.y4, top: view.layers.phase };
+  if (view.layers.zone) drawZones(host, st, w);
+  if (view.layers.sig) drawSignals(host, st, w);
   if (on.top) drawPhases(host, st, w);
   const bands = [["dcl", "DCL berikutnya"], ["wcl", "WCL berikutnya"], ["four_year", "4-year low berikutnya"],
     ["top", "jendela top siklus (3 tahun ± 3 bulan)"]];
@@ -288,6 +290,104 @@ chart.subscribeCrosshairMove((p) => {
   if (w && w.failed) lines.push("WCL gagal: close mingguan di bawah low WCL sebelum WCL berikutnya");
   showTip(w ? "DCL + WCL" : "DCL", fmtDate(d.low_ts), lines, p.point.x, p.point.y);
 });
+
+// ---- swing signals (spec 2026-12-19-cycle-sinyal): boxes, warning zones -------------------
+const LEVERAGES = [2, 3, 5];
+function yOf(price, h) {
+  const y = series.priceToCoordinate(price);
+  return y == null ? null : Math.max(-4, Math.min(h + 4, y));
+}
+
+function signalTip(s) {
+  const long = s.side === "long";
+  const dist = Math.abs(s.entry - s.sl) / s.entry * 100;
+  const lines = [`entry ${fmtPrice(s.entry)}`, `stop ${fmtPrice(s.sl)} (${fmtNum(dist, 1)}% dari entry)`];
+  if (s.open) lines.push(`masih berjalan · sekarang ${s.r >= 0 ? "+" : ""}${fmtNum(s.r, 2)}R`);
+  else {
+    const pct = (s.exit / s.entry - 1) * 100 * (long ? 1 : -1);
+    lines.push(`keluar ${fmtDate(s.exit_ts)} (${s.reason}) di ${fmtPrice(s.exit)}`,
+      `hasil ${s.r >= 0 ? "+" : ""}${fmtNum(s.r, 2)}R (${pct >= 0 ? "+" : ""}${fmtNum(pct, 1)}%)`);
+  }
+  lines.push(long ? "keluar: close hari ke-40 siklus atau stop" : "keluar: saat DCL berikutnya terkonfirmasi atau stop");
+  const liq = LEVERAGES.map((L) => {
+    const px = long ? s.entry * (1 - 1 / L) : s.entry * (1 + 1 / L);
+    const before = long ? px >= s.sl : px <= s.sl;
+    return `${L}x ${fmtPrice(px)}${before ? " ⚠ sebelum stop" : ""}`;
+  });
+  lines.push(`perkiraan likuidasi isolated: ${liq.join(", ")} (maintenance margin diabaikan)`);
+  lines.push("info, bukan saran investasi");
+  return lines;
+}
+
+function drawSignals(host, st, w) {
+  const h = host.clientHeight;
+  const last = view.bars[view.bars.length - 1].time;
+  for (const s of st.signals || []) {
+    const end = s.exit_ts ?? last;
+    if (end < view.bars[0].time) continue;
+    const x1 = xOf(s.entry_ts), x2 = xOf(end + STEP[view.tf]);
+    if (x1 == null || x2 == null || x2 < 0 || x1 > w) continue;
+    const left = Math.max(0, x1), right = Math.min(w, x2);
+    if (right - left < 1) continue;
+    const ye = yOf(s.entry, h), ys = yOf(s.sl, h), yb = yOf(s.best, h);
+    if (ye == null || ys == null || yb == null) continue;
+    const box = (cls, a, b) => el("div", { class: `cycle-sig ${cls}`,
+      style: `left:${left}px;width:${right - left}px;top:${Math.min(a, b)}px;height:${Math.max(1, Math.abs(a - b))}px` });
+    host.append(box("risk", ye, ys), box("reward", ye, yb),
+      el("div", { class: "cycle-sig-entry", style: `left:${left}px;width:${right - left}px;top:${ye}px` }));
+    if (right - left < 26 && !s.open) continue;   // too narrow (weekly view): box only, no chip
+    const side = s.side.toUpperCase();
+    const r = `${s.r >= 0 ? "+" : "−"}${fmtNum(Math.abs(s.r), 1)}R`;
+    const label = s.open ? `${side} berjalan ${r}` : `${side} ${r}`;
+    const chipTop = s.side === "long" ? Math.max(20, Math.min(ye, yb) - 18) : Math.min(h - 20, Math.max(ye, yb) + 2);
+    const chipLeft = Math.max(0, Math.min(left, w - (label.length * 6.5 + 16)));   // keep it inside the plot
+    const chip = el("button", { type: "button", class: `cycle-sig-chip ${s.side}${s.r > 0 ? " win" : ""}${s.open ? " open" : ""}`,
+      style: `left:${chipLeft}px;top:${chipTop}px`, "aria-label": `${label}. ${signalTip(s).join(". ")}` },
+      label);
+    const show = () => showTip(`${side} swing${s.open ? " (berjalan)" : ""}`, fmtDate(s.entry_ts), signalTip(s), chipLeft, chipTop);
+    chip.addEventListener("mouseenter", show);
+    chip.addEventListener("focus", show);
+    chip.addEventListener("mouseleave", hideTip);
+    chip.addEventListener("blur", hideTip);
+    host.append(chip);
+  }
+}
+
+function drawZones(host, st, w) {
+  const last = view.bars[view.bars.length - 1].time;
+  for (const z of st.zones || []) {
+    const end = z.end ?? last + STEP[view.tf];
+    if (end < view.bars[0].time) continue;
+    const x1 = xOf(z.start), x2 = xOf(end);
+    if (x1 == null || x2 == null || x2 < 0 || x1 > w) continue;
+    const left = Math.max(0, x1), right = Math.min(w, x2);
+    if (right - left < 1) continue;
+    host.append(el("div", { class: `cycle-zone${z.kind === "jendela WCL" ? " wcl" : ""}${right - left < 8 ? " thin" : ""}`, style: `left:${left}px;width:${right - left}px` },
+      right - left > 90 ? el("span", { class: "tag", text: `zona waspada · ${z.kind}` }) : null));
+  }
+}
+
+function signalRows(st) {
+  const sig = st.signals || [];
+  const open = sig.filter((s) => s.open);
+  const bits = open.length
+    ? open.map((s) => {
+        const dist = fmtNum(Math.abs(s.entry - s.sl) / s.entry * 100, 1);
+        const exit = s.side === "long" ? `keluar hari ke-40 (${fmtDate(s.dcl_ts + 40 * DAY)}) atau stop` : "keluar saat DCL berikutnya atau stop";
+        return el("span", {}, el("span", { class: s.side === "long" ? "up" : "down", text: `${s.side.toUpperCase()} berjalan` }),
+          ` sejak ${fmtDate(s.entry_ts)} · entry ${fmtPrice(s.entry)} · stop ${fmtPrice(s.sl)} (${dist}%) · sekarang ${s.r >= 0 ? "+" : ""}${fmtNum(s.r, 2)}R · ${exit}`);
+      })
+    : ["tidak ada sinyal berjalan"];
+  const zone = (st.zones || []).find((z) => z.end == null || z.end >= view.bars[view.bars.length - 1]?.time);
+  if (zone) bits.push(el("span", { class: "warn", text: ` · zona waspada (${zone.kind})` }));
+  const ss = st.signal_stats;
+  const one = (k) => {
+    const x = ss && ss[k];
+    return x && x.n ? `${k} ${x.n} sinyal, win ${x.win_pct}%, rata ${x.avg_r >= 0 ? "+" : ""}${fmtNum(x.avg_r, 2)}R, PF ${x.pf == null ? "-" : fmtNum(x.pf, 2)}` : `${k} belum ada`;
+  };
+  return [row("Sinyal", ...bits),
+    el("div", { class: "note", text: `Riwayat sinyal (fee 0.1%): ${one("long")} · ${one("short")}. Untung datang dari sedikit tren besar; sebagian besar sinyal kena stop. Info saja, bukan saran investasi.` })];
+}
 
 // ---- 4-year phases: ~3 years bull (low → top), ~1 year bear (top → next low) ----------------
 const MONTH = 30.44 * 86400;
@@ -491,6 +591,7 @@ function renderCard() {
   const rows = [
     row("DCL", ...dclBits),
     row("WCL", ...wclBits),
+    ...signalRows(st),
     row("4-year", `bulan ke-${n.four_year_month} sejak low ${fmtDate(f.ts)} (${fmtPrice(f.low)}) · `, ...winText(st.windows.four_year, "4 tahun ± 3 bulan"), ...phaseText(st)),
     el("div", { class: "note", text: "Jadwal siklus tidak presisi: di data 2020–2025 hanya 9 dari 36 jarak DCL jatuh di 55–75 hari (median semua data 54 hari). Halaman ini info saja, bukan sinyal trading." }),
   ];

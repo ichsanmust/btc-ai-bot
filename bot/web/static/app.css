@@ -1167,3 +1167,18 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.74); }
 .cycle-topline .tag { position: absolute; top: 26px; left: 4px; font-size: var(--fs-xs); color: var(--up); white-space: nowrap; }
 .cyc-sw.phase { background: rgba(0, 186, 124, 0.6); border-right: 4px solid rgba(244, 33, 46, 0.7); }
 .cycle-topline.flip .tag { left: auto; right: 4px; }
+.cycle-sig { position: absolute; }
+.cycle-sig.risk { background: rgba(244, 33, 46, 0.16); }
+.cycle-sig.reward { background: rgba(0, 186, 124, 0.16); }
+.cycle-sig-entry { position: absolute; height: 0; border-top: 1px solid var(--text-soft); opacity: 0.7; }
+.cycle-sig-chip { position: absolute; pointer-events: auto; min-height: 18px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line-strong); background: rgba(0, 0, 0, 0.75); color: var(--down); font: inherit; font-size: var(--fs-xs); font-weight: 700; white-space: nowrap; cursor: pointer; }
+.cycle-sig-chip.win { color: var(--up); }
+.cycle-sig-chip.open { border-color: var(--accent); color: var(--text); }
+.cycle-sig-chip:hover, .cycle-sig-chip:focus-visible { border-color: var(--text-soft); }
+.cycle-zone { position: absolute; top: 18px; bottom: 0; background: rgba(245, 158, 11, 0.07); border-left: 1px dashed rgba(245, 158, 11, 0.55); }
+.cycle-zone.wcl { background: rgba(245, 158, 11, 0.04); }
+.cycle-zone.thin { border-left: 0; }
+.cycle-zone .tag { position: absolute; top: 76px; left: 4px; font-size: var(--fs-xs); color: var(--manage); white-space: nowrap; }
+.cyc-sw.sig { background: rgba(0, 186, 124, 0.45); border-bottom: 4px solid rgba(244, 33, 46, 0.6); height: 6px; }
+.cyc-sw.zone { background: rgba(245, 158, 11, 0.25); border-left: 1px dashed var(--manage); }
+.cycle-card .warn { color: var(--manage); }
