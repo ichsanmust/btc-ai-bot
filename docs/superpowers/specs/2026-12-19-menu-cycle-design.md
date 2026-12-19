@@ -1,6 +1,6 @@
 # Menu Cycle (DCL, WCL, 4-year cycle) — desain
 
-Status: Draft
+Status: Disetujui (2026-12-19)
 
 ## 1. Maksud
 
