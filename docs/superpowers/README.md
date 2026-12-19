@@ -56,6 +56,7 @@ Bug fix:
 | 2026-12-17 | Replay historis untuk mengukur keputusan AI (CLI + laporan HTML) | [design](specs/2026-12-17-replay-historis-design.md) | [plan](plans/2026-12-17-replay-historis.md) | Selesai (2026-12-17, `1be23d7..7a878a3`; uji NanoGPT asli 30 panggilan di turun-1 berhasil) | — |
 | 2026-12-17 | Varian gabungan Entry selektif (prompt) + TIGHTEN_SL lebih jarang (kode), diuji lewat replay | [design](specs/2026-12-17-varian-entry-tighten-design.md) | [plan](plans/2026-12-17-varian-entry-tighten.md) | Selesai (2026-12-17, replay lolos kriteria; aktif di lokal sejak 17 Des 17:07) | `689734b..1e9f66e` |
 | 2026-12-19 | Strategi tanpa AI (R1, R1-NY sesi NY) dan backtest 2020–2025 | [design](specs/2026-12-19-strategi-tanpa-ai-design.md) | [plan](plans/2026-12-19-strategi-tanpa-ai.md) | Selesai (2026-12-19; R1 dan R1-NY tidak lolos, paritas replay lolos) | `57513c2..` (lihat changelog) |
+| 2026-12-19 | Menu Cycle: chart BTC 2017–sekarang (W/D/4H/1H), tanda DCL/WCL/4-year low dan jendela perkiraan | [design](specs/2026-12-19-menu-cycle-design.md) | — | Draft | — |
 
 ## Daftar bug fix
 
