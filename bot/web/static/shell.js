@@ -8,7 +8,7 @@ export const PALETTE = {
 };
 const WIB_OFFSET = 7 * 3600;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-const TABS = [["/", "Dashboard"], ["/audit", "Audit"], ["/performance", "Performa"], ["/cycle", "Cycle"], ["/settings", "Setting"]];
+const TABS = [["/", "Dashboard"], ["/audit", "Audit"], ["/performance", "Performa"], ["/settings", "Setting"]];
 
 // ---- DOM helper ---------------------------------------------------------------
 export function el(tag, attrs = {}, ...children) {

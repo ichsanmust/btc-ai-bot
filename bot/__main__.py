@@ -5,8 +5,6 @@ import uvicorn
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-from bot.cycle.service import CycleService
-from bot.cycle.source import BinanceKlines
 from bot.ai.agents import EntryAgent, PositionManager
 from bot.ai.llm import LLMClient
 from bot.broker import FeeConfig, PaperBroker
@@ -53,8 +51,9 @@ def build_app(env: Env) -> FastAPI:
     ai = AIRunner(sf, ai_broker, EntryAgent(llm, sf), PositionManager(llm, sf), notifier, hub, market, env)
     t1 = T1Baseline(sf, t1_broker, notifier, hub, lambda: market.mmr, env)
     runner = BotRunner(env, sf, feed, market, ai, t1, ai_broker, t1_broker, notifier, hub)
-    cycle = CycleService(sf, BinanceKlines(), notifier=notifier)  # Cycle page data; separate from trading
-    return create_app(sf, runner, hub, feed, env, cycle=cycle)
+    # Cycle pindah ke aplikasi BTC Crypto Trade and Investment: layanan Cycle tidak dibuat di sini, tidak ada sync
+    # Binance dan tidak ada alert Telegram Cycle. Kode bot/cycle/ masih ada untuk dibuang nanti.
+    return create_app(sf, runner, hub, feed, env)
 
 
 def main() -> None:
