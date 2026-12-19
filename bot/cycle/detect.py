@@ -88,36 +88,9 @@ def _cross_up(closes, sma, i) -> bool:
 
 
 def _dcl_points(daily: list[Candle]) -> list[tuple[int, int | None]]:
-    """(low index, confirm index) per DCL; the first DCL's confirm is the first cross after it."""
-    n = len(daily)
-    if n < FIRST_DCL_DAYS:
-        return []
-    lows = [c.low for c in daily]
-    closes = [c.close for c in daily]
-    sma = _sma(closes)
-    first = _argmin(lows, 0, FIRST_DCL_DAYS - 1)
-    first_conf = next((i for i in range(first + 1, n) if _cross_up(closes, sma, i)), None)
-    if first_conf is None:
-        return [(first, None)]
-    pts: list[tuple[int, int | None]] = [(first, first_conf)]
-    starts = [0]                     # candidate-window start each DCL was found from
-    ws = first + DCL_MIN_DAYS        # candidate window for the next DCL starts here
-    i = first + 1                    # scan only moves forward; the window may start before i
-    while i < n:
-        m0, c0 = pts[-1] if pts else (None, None)
-        if m0 is not None and c0 < i < m0 + DCL_MIN_DAYS and closes[i] < lows[m0]:
-            # a daily close under the last DCL low within 40 days of it: that low was not the cycle
-            # low. The DCL moves: drop it and search again from where it was found.
-            pts.pop()
-            ws = starts.pop()
-        if i >= ws:
-            m = _argmin(lows, ws, i)     # lowest low since ws, known at day i
-            if m < i and _cross_up(closes, sma, i):
-                pts.append((m, i))
-                starts.append(ws)
-                ws = m + DCL_MIN_DAYS
-        i += 1
-    return pts
+    """(low index, confirm index) per DCL. The day-by-day replay lives in signals.replay_dcl."""
+    from bot.cycle.signals import replay_dcl
+    return replay_dcl(daily).pts
 
 
 def detect_dcl(daily: list[Candle]) -> list[DCL]:
@@ -260,6 +233,7 @@ def cycle_state(daily: list[Candle], now: int) -> dict:
                     _add_months(f_ts, BULL_MONTHS + FOUR_YEAR_SPREAD), now)
     month = _months_between(f_ts, now)
     state = {"ready": len(daily) >= MIN_DAILY, "dcl": [], "wcl": [], "four_year": four,
+             "signals": [], "zones": [], "signal_stats": None,
              "cycles": four_year_cycles(daily, [(f["ts"], f["low"]) for f in four], now),
              "windows": {"dcl": None, "wcl": None, "four_year": f_win, "top": t_win},
              "now": {"dcl_day": None, "wcl_week": None, "four_year_month": month,
@@ -271,6 +245,10 @@ def cycle_state(daily: list[Candle], now: int) -> dict:
     wcls = detect_wcl(dcls, daily[-1].time, daily)
     state["dcl"] = [asdict(x) for x in dcls]
     state["wcl"] = [asdict(x) for x in wcls]
+    from bot.cycle.signals import replay_dcl, signal_stats, swing_signals, warning_zones
+    rep = replay_dcl(daily)
+    state["signals"] = swing_signals(daily, rep)
+    state["signal_stats"] = signal_stats(state["signals"])
     if dcls:
         last = dcls[-1]
         state["windows"]["dcl"] = _window(last.low_ts + DCL_WINDOW[0] * DAY, last.low_ts + DCL_WINDOW[1] * DAY, now)
@@ -285,4 +263,5 @@ def cycle_state(daily: list[Candle], now: int) -> dict:
         w = done[-1]
         state["windows"]["wcl"] = _window(w.low_ts + WCL_WINDOW[0] * WEEK, w.low_ts + WCL_WINDOW[1] * WEEK, now)
         state["now"]["wcl_week"] = (now - w.low_ts) // WEEK
+    state["zones"] = warning_zones(daily, rep, state["windows"]["wcl"])
     return state
