@@ -1213,3 +1213,13 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.74); }
 .cycle-layers .cyc-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .cycle-layers .legend-wib { flex: 1 1 100%; margin-left: 0; color: var(--muted); font-size: var(--fs-xs); }
 @media (max-width: 767px) { .cyc-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.cycle-rules { display: grid; gap: 6px; padding: 0 18px 16px; font-size: var(--fs-sm); }
+.cycle-rules details { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0 12px; }
+.cycle-rules summary { cursor: pointer; font-weight: 600; color: var(--text); min-height: 40px; display: flex; align-items: center; gap: 6px; list-style: none; }
+.cycle-rules summary::-webkit-details-marker { display: none; }
+.cycle-rules summary::before { content: "▸"; color: var(--muted); }
+.cycle-rules details[open] > summary::before { content: "▾"; }
+.cycle-rules summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.cycle-rules ul { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 6px; color: var(--text-soft); line-height: 1.5; }
+.cycle-rules b { color: var(--text); }
+.cycle-rules .note { margin: 4px 0 0; }
