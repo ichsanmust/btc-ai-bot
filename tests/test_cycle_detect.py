@@ -130,3 +130,45 @@ def test_confirmed_wcl_never_moves():
             part = detect_wcl(detect_dcl(daily[:k]), daily[k - 1].time)
             done = [w for w in part if w.confirmed]
             assert done == full[:len(done)], f"seed {seed} k {k}"
+
+
+def _poke(daily, i, low, close):
+    c = daily[i]
+    daily[i] = Candle(c.time, c.open, max(c.high, close), low, close, c.volume)
+    return daily
+
+
+def test_dcl_wick_below_but_close_above_is_not_failed():
+    daily = _poke(series(EVEN, TROUGHS), 80, low=94.0, close=100.0)   # DCL day 60 low 94.8
+    by_day = {day(x.low_ts): x.failed for x in detect_dcl(daily)}
+    assert by_day[60] is False
+
+
+def test_dcl_close_below_is_failed():
+    daily = _poke(series(EVEN, TROUGHS), 80, low=94.0, close=94.5)
+    by_day = {day(x.low_ts): x.failed for x in detect_dcl(daily)}
+    assert by_day[60] is True
+
+
+def test_wcl_failed_on_close_below_only():
+    daily = series(EVEN, TROUGHS)
+    wcls = detect_wcl(detect_dcl(daily), daily[-1].time, daily)
+    by_day = {day(w.low_ts): w.failed for w in wcls}
+    assert by_day[0] is True     # trough 88 at day 240 closes below WCL low 89.8
+    assert by_day[240] is False
+    poked = _poke(series(EVEN, TROUGHS), 300, low=87.0, close=95.0)   # wick under WCL 240 (87.8)
+    by_day = {day(w.low_ts): w.failed for w in detect_wcl(detect_dcl(poked), poked[-1].time, poked)}
+    assert by_day[240] is False
+
+
+def test_wcl_daily_close_below_but_weekly_close_above_is_not_failed():
+    # day 300 (Tue 2020-10-27) closes under WCL 240 (low 87.8), but its week (Sunday = day 305) closes above
+    poked = _poke(series(EVEN, TROUGHS), 300, low=87.0, close=87.5)
+    by_day = {day(w.low_ts): w.failed for w in detect_wcl(detect_dcl(poked), poked[-1].time, poked)}
+    assert by_day[240] is False
+
+
+def test_wcl_weekly_close_below_is_failed():
+    poked = _poke(series(EVEN, TROUGHS), 305, low=87.0, close=87.5)   # Sunday: the weekly close
+    by_day = {day(w.low_ts): w.failed for w in detect_wcl(detect_dcl(poked), poked[-1].time, poked)}
+    assert by_day[240] is True

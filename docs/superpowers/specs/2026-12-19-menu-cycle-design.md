@@ -55,7 +55,10 @@ Deteksi dihitung dari candle **harian** yang sudah tutup, memakai aturan yang sa
 - DCL **terkonfirmasi** saat close harian naik melewati SMA 10 hari (close kemarin ≤ SMA, close hari ini > SMA), dan kandidatnya bukan hari ini.
 - DCL pertama di data = low terendah di 75 hari pertama.
 - Tanda di chart hanya muncul setelah terkonfirmasi. Tanda yang sudah muncul tidak berpindah.
-- **Failed cycle:** sejak DCL terkonfirmasi, ada low harian yang turun di bawah low DCL itu. Status ini ditandai di DCL yang bersangkutan.
+- **Failed cycle (diubah 19 Des 2026 atas permintaan pemilik repo):** dinilai dari harga penutupan, bukan wick.
+  - DCL gagal: sejak DCL terkonfirmasi sampai DCL berikutnya terkonfirmasi, ada **close harian** di bawah low DCL itu.
+  - WCL gagal: sejak DCL-nya terkonfirmasi sampai low WCL berikutnya (plus satu minggu), ada **close mingguan** (minggu Senin–Minggu UTC yang sudah tutup, seperti candle 1w Binance) di bawah low WCL itu.
+  - Wick yang menembus low lalu close kembali di atasnya (retest) tidak dihitung gagal.
 - **Translation per siklus DCL yang sudah selesai:** hari puncak (high tertinggi antara dua DCL) dihitung dari DCL awal. Puncak sebelum hari ke-30 disebut *kiri*, sesudahnya *kanan*.
 
 **WCL**

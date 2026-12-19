@@ -140,8 +140,8 @@ function renderMarkers() {
     if (t < first || t > last) continue;
     const w = view.layers.wcl ? wclTs.get(d.low_ts) : null;
     if (!w && !view.layers.dcl) continue;
-    const color = w ? C.manage : d.failed ? C.down : C.accent;
-    const text = w ? (w.confirmed ? "WCL" : "WCL?") : "";
+    const color = w ? (w.failed ? C.down : C.manage) : d.failed ? C.down : C.accent;
+    const text = w ? (w.confirmed ? "WCL" : "WCL?") + (w.failed ? " ✕" : "") : "";
     out.push({ time: t + WIB, position: "belowBar", shape: "arrowUp", color, text, size: w ? 2 : 1 });
     const bar = view.bars.find((c) => c.time === t);
     view.markerInfo.set(t, { d, w, barLow: bar ? bar.low : d.low });
@@ -270,9 +270,10 @@ chart.subscribeCrosshairMove((p) => {
     d.confirm_ts ? `terkonfirmasi ${fmtDate(d.confirm_ts)} (close > SMA10)` : "belum terkonfirmasi",
   ];
   if (d.translation) lines.push(`translation ${d.translation}`);
-  if (d.failed) lines.push("gagal: low dijebol sebelum DCL berikutnya");
+  if (d.failed) lines.push("DCL gagal: close harian di bawah low DCL sebelum DCL berikutnya");
   if (w) lines.push(w.gap_weeks != null ? `WCL · ${fmtNum(w.gap_weeks, 1)} minggu dari WCL sebelumnya` : "WCL pertama di data");
   if (w && !w.confirmed) lines.push("WCL masih kandidat");
+  if (w && w.failed) lines.push("WCL gagal: close mingguan di bawah low WCL sebelum WCL berikutnya");
   showTip(w ? "WCL" : "DCL", fmtDate(d.low_ts), lines, p.point.x, p.point.y);
 });
 
@@ -388,10 +389,11 @@ function renderCard() {
   const f = st.four_year[st.four_year.length - 1];
   const dclBits = [`hari ke-${n.dcl_day} sejak DCL ${fmtDate(lastDcl.low_ts)} (${fmtPrice(lastDcl.low)}) · `, ...winText(st.windows.dcl, "55–75 hari")];
   if (n.translation_so_far) dclBits.push(` · translation ${n.translation_so_far}`);
-  if (n.failed) dclBits.push(el("span", { class: "down", text: " · gagal (low DCL dijebol)" }));
+  if (n.failed) dclBits.push(el("span", { class: "down", text: " · gagal (close harian di bawah low DCL)" }));
   const wclBits = lastWcl
     ? [`minggu ke-${n.wcl_week} sejak WCL ${fmtDate(lastWcl.low_ts)} (${fmtPrice(lastWcl.low)}) · `, ...winText(st.windows.wcl, "28–32 minggu")]
     : ["belum ada WCL terkonfirmasi"];
+  if (lastWcl && lastWcl.failed) wclBits.push(el("span", { class: "down", text: " · gagal (close mingguan di bawah low WCL)" }));
   if (cand) wclBits.push(` · kandidat WCL ${fmtDate(cand.low_ts)} (${fmtPrice(cand.low)}), belum terkonfirmasi`);
   const rows = [
     row("DCL", ...dclBits),

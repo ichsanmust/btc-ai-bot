@@ -49,6 +49,7 @@ class WCL:
     low: float
     gap_weeks: float | None
     confirmed: bool
+    failed: bool = False        # a daily close below the WCL low before the next WCL
 
 
 def _sma(closes: list[float]) -> list[float | None]:
@@ -112,14 +113,16 @@ def detect_dcl(daily: list[Candle]) -> list[DCL]:
     pts = _dcl_points(daily)
     lows = [c.low for c in daily]
     highs = [c.high for c in daily]
+    closes = [c.close for c in daily]
     n = len(daily)
     out = []
     for k, (m, c) in enumerate(pts):
         nxt = pts[k + 1] if k + 1 < len(pts) else None
-        # failed: a later low breaks this DCL's low, from its confirmation up to the next confirmation
+        # failed: a later daily CLOSE below this DCL's low, from its confirmation up to the next
+        # confirmation. A wick under the low that closes back above (a retest) does not count.
         start = (c if c is not None else m) + 1
         stop = nxt[1] if nxt is not None and nxt[1] is not None else n - 1
-        failed = any(lows[j] < lows[m] for j in range(start, stop + 1))
+        failed = any(closes[j] < lows[m] for j in range(start, stop + 1))
         top_ts = translation = None
         if nxt is not None:
             top = _argmax(highs, m, nxt[0])
@@ -131,10 +134,38 @@ def detect_dcl(daily: list[Candle]) -> list[DCL]:
     return out
 
 
-def detect_wcl(dcls: list[DCL], last_ts: int) -> list[WCL]:
+def detect_wcl(dcls: list[DCL], last_ts: int, daily: list[Candle] | None = None) -> list[WCL]:
     """WCL = lowest DCL in 22-40 weeks after the previous WCL, fixed at the first later DCL that is
     higher (or once a DCL lies beyond the window), so a confirmed WCL never moves. The first window
     runs 40 weeks from the first DCL. `last_ts` is kept for API symmetry."""
+    out = _wcl_points(dcls, last_ts)
+    if daily:
+        weeks = weekly_closes(daily)
+        out = [_with_failed(w, out[k + 1].low_ts if k + 1 < len(out) else None, dcls, weeks)
+               for k, w in enumerate(out)]
+    return out
+
+
+def weekly_closes(daily: list[Candle]) -> list[tuple[int, float]]:
+    """(time of the week's last day, close) for each complete Monday-Sunday UTC week, as Binance 1w."""
+    out = []
+    for c in daily:
+        if (c.time // DAY + 3) % 7 == 6:   # 1970-01-01 was a Thursday: index 6 = Sunday
+            out.append((c.time, c.close))
+    return out
+
+
+def _with_failed(w: WCL, next_low_ts: int | None, dcls: list[DCL], weeks: list[tuple[int, float]]) -> WCL:
+    """Failed when a WEEKLY close falls below the WCL low after its DCL confirmed, up to the next WCL
+    low. A daily close or a wick below the low that the week closes back above does not count."""
+    dcl = next((x for x in dcls if x.low_ts == w.low_ts), None)
+    start = dcl.confirm_ts if dcl is not None and dcl.confirm_ts is not None else w.low_ts
+    stop = next_low_ts if next_low_ts is not None else weeks[-1][0] if weeks else start
+    failed = any(close < w.low for t, close in weeks if start < t <= stop + 6 * DAY)
+    return WCL(w.low_ts, w.low, w.gap_weeks, w.confirmed, failed)
+
+
+def _wcl_points(dcls: list[DCL], last_ts: int) -> list[WCL]:
     out: list[WCL] = []
     if not dcls:
         return out
@@ -199,7 +230,7 @@ def cycle_state(daily: list[Candle], now: int) -> dict:
     if not state["ready"]:
         return state
     dcls = detect_dcl(daily)
-    wcls = detect_wcl(dcls, daily[-1].time)
+    wcls = detect_wcl(dcls, daily[-1].time, daily)
     state["dcl"] = [asdict(x) for x in dcls]
     state["wcl"] = [asdict(x) for x in wcls]
     if dcls:
