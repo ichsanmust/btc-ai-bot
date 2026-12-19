@@ -462,3 +462,8 @@ async def get_cycle_candles(request: Request, tf: Literal["1w", "1d", "4h", "1h"
 async def get_cycle_state(request: Request):
     svc = _cycle(request)
     return await asyncio.to_thread(svc.state, _now())
+
+
+@router.get("/cycle/live", dependencies=authed)
+async def get_cycle_live(request: Request, tf: Literal["1w", "1d", "4h", "1h"] = "1d"):
+    return await _cycle(request).live(tf, _now())

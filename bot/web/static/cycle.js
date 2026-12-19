@@ -13,9 +13,17 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 const $ = (id) => document.getElementById(id);
+const LAYERS_KEY = "btcbot.cycle.layers";
+const LIVE_MS = 10000;
+const LAYER_DEFAULT = { dcl: true, wcl: true, wdcl: true, wwcl: true, y4: true };
+function loadLayers() {
+  try { return { ...LAYER_DEFAULT, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || "{}") }; }
+  catch { return { ...LAYER_DEFAULT }; }
+}
 const view = {
   tf: STEP[localStorage.getItem(TF_KEY)] ? localStorage.getItem(TF_KEY) : "1d",
-  bars: [], loading: false, exhausted: false, token: 0, st: null, markerInfo: new Map(),
+  bars: [], live: [], loading: false, exhausted: false, token: 0, st: null, markerInfo: new Map(),
+  layers: loadLayers(),
 };
 
 // ---- helpers ------------------------------------------------------------------------
@@ -64,10 +72,11 @@ function futureEnd() {
 function render(keepRange) {
   const range = keepRange ? chart.timeScale().getVisibleLogicalRange() : null;
   const s = STEP[view.tf];
-  const data = view.bars.map((c) => ({ time: c.time + WIB, open: c.open, high: c.high, low: c.low, close: c.close }));
+  const all = shownBars();
+  const data = all.map((c) => ({ time: c.time + WIB, open: c.open, high: c.high, low: c.low, close: c.close }));
   const end = futureEnd();
-  if (view.bars.length && end) {
-    let t = view.bars[view.bars.length - 1].time + s;
+  if (all.length && end) {
+    let t = all[all.length - 1].time + s;
     const stop = barTime(end, view.tf) + 3 * s;
     while (t <= stop) { data.push({ time: t + WIB }); t += s; }
   }
@@ -81,13 +90,28 @@ function render(keepRange) {
   scheduleOverlay();
 }
 
+function shownBars() {
+  // Stored closed bars, then the live ones from Binance that are newer (the running candle included).
+  if (!view.bars.length) return view.bars;
+  const last = view.bars[view.bars.length - 1].time;
+  const extra = view.live.filter((c) => c.time > last);
+  return extra.length ? view.bars.concat(extra) : view.bars;
+}
+
 function initialRange() {
   // Needs the future whitespace (from the cycle state) to show the windows; until it is there the
   // range would be clipped at the last bar, so stay "fresh" and apply it once the state arrives.
   if (!view.bars.length) return;
-  if (view.tf === "1w") chart.timeScale().fitContent();
-  else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, view.bars.length - 400), to: view.bars.length + 70 });
   if (futureEnd()) view.fresh = false;
+  const n = view.bars.length;
+  const tf = view.tf;
+  // Lightweight Charts applies its own default view on the frame after the first setData, which
+  // would override a range set right now: set it two frames later.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (tf !== view.tf) return;
+    if (tf === "1w") chart.timeScale().fitContent();
+    else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 400), to: n + 70 });
+  }));
 }
 
 // ---- markers ------------------------------------------------------------------------
@@ -114,7 +138,8 @@ function renderMarkers() {
   for (const d of st.dcl) {
     const t = intraday ? lowestBarOfDay(d.low_ts) : barTime(d.low_ts, view.tf);
     if (t < first || t > last) continue;
-    const w = wclTs.get(d.low_ts);
+    const w = view.layers.wcl ? wclTs.get(d.low_ts) : null;
+    if (!w && !view.layers.dcl) continue;
     const color = w ? C.manage : d.failed ? C.down : C.accent;
     const text = w ? (w.confirmed ? "WCL" : "WCL?") : "";
     out.push({ time: t + WIB, position: "belowBar", shape: "arrowUp", color, text, size: w ? 2 : 1 });
@@ -145,9 +170,11 @@ function drawOverlay() {
   if (!st || !view.bars.length) return;
   const w = host.clientWidth;
   const first = view.bars[0].time;
+  const on = { dcl: view.layers.wdcl, wcl: view.layers.wwcl, four_year: view.layers.y4 };
   const bands = [["dcl", "DCL berikutnya"], ["wcl", "WCL berikutnya"], ["four_year", "4-year low berikutnya"]];
   for (const [k, label] of bands) {
     const win = st.windows[k];
+    if (!on[k]) continue;
     if (!win || win.end < first) continue;
     const x1 = xOf(win.start), x2 = xOf(win.end + STEP[view.tf]);
     if (x1 == null || x2 == null || x2 < 0 || x1 > w) continue;
@@ -160,27 +187,28 @@ function drawOverlay() {
       nearEdge ? null : el("span", { class: "tag", text: label + late })));
     if (nearEdge) host.append(el("span", { class: `cycle-edge-tag ${cls}`, text: label + late }));
   }
-  const guesses = [["dcl", "DCL", "55–75 hari dari DCL terakhir"], ["wcl", "WCL", "28–32 minggu dari WCL terakhir"]];
+  const guesses = [["dcl", "DCL", "55–75 hari dari DCL terakhir"], ["wcl", "WCL", "28–32 minggu dari WCL terakhir"],
+    ["four_year", "4Y", "4 tahun ± 3 bulan dari 4-year low terakhir"]];
   guesses.forEach(([k, who, rule], n) => {
     const win = st.windows[k];
-    if (!win) return;
+    if (!win || !on[k]) return;
     const mid = Math.round((win.start + win.end) / 2);
     const x = xOf(mid);
     if (x == null || x < 0 || x > w) return;
     const lines = [`tengah jendela ${rule}`, `rentang ${fmtDate(win.start)} – ${fmtDate(win.end)}`,
       "perkiraan teori, bukan prediksi"];
     if (win.late_days > 0) lines.push(`jendela sudah lewat ${win.late_days} hari tanpa ${who} baru`);
-    const node = el("div", { class: `cycle-guess ${k}`, style: `left:${x}px;bottom:${10 + n * 34}px`, tabindex: "0",
+    const node = el("div", { class: `cycle-guess ${k === "four_year" ? "y4" : k}`, style: `left:${x}px;bottom:${10 + n * 34}px`, tabindex: "0",
       "aria-label": `Perkiraan ${who} berikutnya sekitar ${fmtDate(mid)}` },
       el("span", { class: "tri" }), el("span", { class: "lbl", text: `≈ ${who}` }));
-    const show = () => showTip(`Perkiraan ${who} berikutnya`, `± ${fmtDate(mid)}`, lines, x, host.clientHeight - 10 - n * 34);
+    const show = () => showTip(`Perkiraan ${k === "four_year" ? "4-year low" : who} berikutnya`, `± ${fmtDate(mid)}`, lines, x, host.clientHeight - 10 - n * 34);
     node.addEventListener("mouseenter", show);
     node.addEventListener("focus", show);
     node.addEventListener("mouseleave", hideTip);
     node.addEventListener("blur", hideTip);
     host.append(node);
   });
-  for (const f of st.four_year) {
+  for (const f of on.four_year ? st.four_year : []) {
     if (!f.in_data || f.ts < first) continue;
     const x = xOf(f.ts);
     if (x == null || x < 0 || x > w) continue;
@@ -254,9 +282,12 @@ async function loadBars() {
   $("chart-loader").hidden = false;
   $("loader-text").textContent = "Memuat chart…";
   view.bars = [];
+  view.live = [];
   view.exhausted = false;
   try {
     const bars = await api(`/api/cycle/candles?tf=${view.tf}&limit=${PAGE}`);
+    // first draw waits for the cycle state: the future whitespace must exist when the range is set
+    await view.stateLoaded;
     if (token !== view.token) return;
     view.bars = bars;
     view.exhausted = bars.length < PAGE;
@@ -265,7 +296,7 @@ async function loadBars() {
     render(null);
     initialRange();
     if (!bars.length) $("loader-text").textContent = "Data sedang dimuat dari Binance…";
-    else $("chart-loader").hidden = true;
+    else { $("chart-loader").hidden = true; pollLive(); }
   } catch (e) {
     if (token === view.token) $("loader-text").textContent = `Gagal memuat chart: ${e.message || e}`;
   }
@@ -287,6 +318,34 @@ async function loadOlder() {
     // keep what is shown; the next scroll retries
   } finally {
     view.loading = false;
+  }
+}
+
+async function pollLive() {
+  // Running candle (and any closed ones the 5-minute sync has not stored yet) straight from Binance.
+  const token = view.token;
+  if (!view.bars.length || document.hidden) return;
+  try {
+    const r = await api(`/api/cycle/live?tf=${view.tf}`);
+    if (token !== view.token) return;
+    if (!r.candles.length) {
+      $("live-note").textContent = r.error ? "live terputus, menampilkan data tersimpan" : "";
+      return;
+    }
+    const step = STEP[view.tf];
+    const last = view.bars[view.bars.length - 1].time;
+    if (r.candles[0].time > last + step) {
+      // page open for a while: fetch the closed bars stored since, so there is no hole before the live ones
+      const fresh = await api(`/api/cycle/candles?tf=${view.tf}&limit=200`);
+      if (token !== view.token) return;
+      view.bars = view.bars.concat(fresh.filter((c) => c.time > last));
+    }
+    view.live = r.candles;
+    render({ added: 0 });
+    const run = r.candles[r.candles.length - 1];
+    $("live-note").textContent = `live · ${fmtPrice(run.close)} · diperbarui tiap 10 detik`;
+  } catch {
+    // keep what is shown; the next poll retries
   }
 }
 
@@ -358,12 +417,33 @@ async function loadState() {
   }
 }
 
+// ---- layer toggles ------------------------------------------------------------------------
+function renderToggles() {
+  for (const b of document.querySelectorAll("[data-layer]")) {
+    const on = !!view.layers[b.dataset.layer];
+    b.classList.toggle("off", !on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+}
+
+$("layers").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-layer]");
+  if (!b) return;
+  view.layers[b.dataset.layer] = !view.layers[b.dataset.layer];
+  localStorage.setItem(LAYERS_KEY, JSON.stringify(view.layers));
+  renderToggles();
+  renderMarkers();
+  scheduleOverlay();
+});
+
 // ---- boot -------------------------------------------------------------------------------
 $("tf").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tf]");
   if (b && b.dataset.tf !== view.tf) setTf(b.dataset.tf);
 });
 initShell();
+view.stateLoaded = loadState();
 setTf(view.tf);
-loadState();
 setInterval(loadState, 5 * 60 * 1000);
+setInterval(pollLive, LIVE_MS);
+renderToggles();

@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from dataclasses import asdict
 
 from bot.cycle.detect import cycle_state
 from bot.cycle.source import STEP
@@ -16,6 +17,8 @@ log = logging.getLogger(__name__)
 
 ORDER = ("1d", "1w", "4h", "1h")  # daily first: it drives the detection
 DAILY_ALL = 100_000
+LIVE_TTL = 5      # seconds: the page polls about every 10 s, many tabs share one Binance call
+LIVE_LIMIT = 3   # running candle + the closed ones the 5-minute sync may not have stored yet
 
 
 class CycleService:
@@ -28,6 +31,7 @@ class CycleService:
         self._task: asyncio.Task | None = None
         self._state: dict | None = None
         self._state_key: tuple | None = None
+        self._live: dict[str, tuple[int, dict]] = {}
 
     async def start(self) -> None:
         self._task = asyncio.create_task(self._loop(), name="cycle-sync")
@@ -77,3 +81,17 @@ class CycleService:
                 daily = load(s, "1d", None, DAILY_ALL)
                 self._state, self._state_key = cycle_state(daily, now), key
         return {**self._state, "data": {"filling": self.filling, "last": last, "error": self.error}}
+
+    async def live(self, interval: str, now: int) -> dict:
+        """Latest candles from Binance for the chart only (never stored, never used for detection)."""
+        hit = self._live.get(interval)
+        if hit is not None and now - hit[0] < LIVE_TTL:
+            return hit[1]
+        step = STEP[interval]
+        try:
+            got = await self.client.fetch(interval, None, LIVE_LIMIT)
+            out = {"candles": [{**asdict(c), "running": c.time + step > now} for c in got], "error": None}
+        except Exception as e:
+            out = {"candles": [], "error": type(e).__name__}
+        self._live[interval] = (now, out)
+        return out

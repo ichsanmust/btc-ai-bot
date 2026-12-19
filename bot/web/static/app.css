@@ -1147,3 +1147,9 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.74); }
 .cycle-guess.dcl { color: var(--accent); }
 .cycle-guess.wcl { color: var(--manage); }
 .cyc-dot.ghost { border-bottom-color: var(--muted); opacity: 0.7; }
+.cycle-layers { align-items: center; }
+.cycle-layers .aside-lbl { color: var(--muted); }
+.cyc-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--text-soft); font: inherit; font-size: var(--fs-xs); cursor: pointer; transition: opacity 150ms var(--ease), border-color 150ms var(--ease); }
+.cyc-toggle:hover { border-color: var(--line-strong); color: var(--text); }
+.cyc-toggle.off { opacity: 0.45; text-decoration: line-through; }
+.cycle-guess.y4 { color: var(--action); }
