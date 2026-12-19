@@ -6,13 +6,16 @@ signal that was shown, and here it ends at its stop.
 
 Long:  entry = close of the DCL confirmation day; stop = DCL low (hit when a daily low <= stop);
        exit = close of day 40 after the DCL low, or the stop.
-Short: entry = first daily close under the active DCL low from day 40 (failed DCL);
-       stop = DCL low x 1.05 (hit when a daily high >= stop); exit = close of the next DCL
-       confirmation, or the stop.
+Short: only in the bear phase of the 4-year cycle (phase_at). Entry = first daily close under the
+       low of the DCL in force the day before, on any day (before day 40 the DCL then moves, from
+       day 40 it failed); once per DCL. Stop = DCL low x 1.05 (hit when a daily high >= stop);
+       exit = close of the next DCL confirmation, or the stop. Backtest 2017-2026: in bear 33
+       shorts PF 3.52, in bull 31 shorts PF 0.29, hence the phase filter.
 A stop and an exit on the same candle count as the stop.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from bot.cycle.detect import DCL_MIN_DAYS, FIRST_DCL_DAYS, _argmin, _cross_up, _sma
@@ -90,7 +93,8 @@ def _out(daily, side, m, i, sl, best, j, exit_px, reason, r) -> dict:
             "best": best, "r": r, "reason": reason, "open": j is None}
 
 
-def swing_signals(daily: list[Candle], rep: Replay) -> list[dict]:
+def swing_signals(daily: list[Candle], rep: Replay, phase_of: Callable[[int], str | None]) -> list[dict]:
+    """phase_of(ts) -> "bull" | "bear" | None; shorts only where it says "bear". Longs ignore it."""
     out = []
     conf_days = sorted(c for _, c in rep.confirms)
     for m, c in rep.confirms:
@@ -100,12 +104,15 @@ def swing_signals(daily: list[Candle], rep: Replay) -> list[dict]:
         out.append(_signal(daily, "long", m, c, sl, lambda k, sl=sl: k.low <= sl,
                            lambda j, m=m: j - m >= DCL_MIN_DAYS, "hari ke-40"))
     seen = set()
-    for i, a in enumerate(rep.active):
+    for i in range(1, len(daily)):
+        a = rep.active[i - 1]            # the DCL in force yesterday: today's close may also move it
         if a is None or a[0] in seen:
             continue
         m = a[0]
-        if i - m >= DCL_MIN_DAYS and daily[i].close < daily[m].low:
-            seen.add(m)
+        if daily[i].close < daily[m].low:
+            seen.add(m)                  # only the first breakdown of a DCL counts, in any phase
+            if phase_of(daily[i].time) != "bear":
+                continue
             sl = daily[m].low * SHORT_STOP
             nxt = next((x for x in conf_days if x > i), None)
             out.append(_signal(daily, "short", m, i, sl, lambda k, sl=sl: k.high >= sl,

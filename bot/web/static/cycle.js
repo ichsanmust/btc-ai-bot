@@ -406,7 +406,7 @@ function signalRows(st) {
     return x && x.n ? `${k} ${x.n} sinyal, win ${x.win_pct}%, rata ${x.avg_r >= 0 ? "+" : ""}${fmtNum(x.avg_r, 2)}R, PF ${x.pf == null ? "-" : fmtNum(x.pf, 2)}` : `${k} belum ada`;
   };
   return [row("Sinyal", ...bits),
-    el("div", { class: "note", text: `Riwayat sinyal (fee 0.1%): ${one("long")} · ${one("short")}. Untung datang dari sedikit tren besar; sebagian besar sinyal kena stop. Info saja, bukan saran investasi.` })];
+    el("div", { class: "note", text: `Riwayat sinyal (fee 0.1%): ${one("long")} · ${one("short")}. Short hanya di fase bear (di bull, short dari aturan yang sama PF 0.29). Untung long datang dari sedikit tren besar; sebagian besar long kena stop. Info saja, bukan saran investasi.` })];
 }
 
 // ---- 4-year phases: ~3 years bull (low → top), ~1 year bear (top → next low) ----------------
@@ -566,6 +566,9 @@ function setTf(tf) {
 function phaseText(st) {
   const c = st.cycles && st.cycles[st.cycles.length - 1];
   if (!c || !c.top_ts) return [];
+  if (!st.now.phase) {
+    return [" · ", el("span", { class: "warn", text: "fase belum diketahui: jendela 4-year low sudah lewat, 4-year low baru belum dimasukkan · sinyal short mati sampai diperbarui" })];
+  }
   const bear = st.now.phase === "bear";
   return [" · fase ", el("span", { class: bear ? "down" : "up", text: bear ? "bear" : "bull" }),
     ` (teori 3 tahun naik + 1 tahun turun) · top sejauh ini ${fmtDate(c.top_ts)} (${fmtPrice(c.top)})`];

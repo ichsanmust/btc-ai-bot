@@ -223,3 +223,12 @@ def test_dcl_close_break_from_day_40_is_failed():
     daily = _poke(series(EVEN, TROUGHS), 105, low=93.0, close=93.5)   # 45 days after DCL 60
     by_day = {day(x.low_ts): x.failed for x in detect_dcl(daily)}
     assert by_day[60] is True
+
+
+def test_now_phase_unknown_past_four_year_window():
+    """Past month 51 without a new 4-year low entered, the page must not claim bear (shorts are off)."""
+    daily = series(EVEN, TROUGHS)
+    late = int(datetime(2027, 3, 1, tzinfo=timezone.utc).timestamp())
+    assert cycle_state(daily, late)["now"]["phase"] is None
+    mid = int(datetime(2026, 12, 19, tzinfo=timezone.utc).timestamp())
+    assert cycle_state(daily, mid)["now"]["phase"] == "bear"
