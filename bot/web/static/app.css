@@ -1223,3 +1223,28 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.74); }
 .cycle-rules ul { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 6px; color: var(--text-soft); line-height: 1.5; }
 .cycle-rules b { color: var(--text); }
 .cycle-rules .note { margin: 4px 0 0; }
+.cyc-dtitle { margin: 4px 0 0; font-size: var(--fs-xs); font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.cyc-dtitle .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.cyc-dgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cyc-dcard { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.cyc-dcard-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; color: var(--text); }
+.cyc-dcard dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; font-size: var(--fs-xs); }
+.cyc-dcard dt { color: var(--muted); }
+.cyc-dcard dd { margin: 0; color: var(--text); }
+.cyc-details .muted { color: var(--muted); }
+.cyc-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; margin-left: 4px; }
+.cyc-badge.up { color: var(--up); background: var(--up-soft); }
+.cyc-badge.down { color: var(--down-text); background: var(--down-soft); }
+.cyc-badge.late { color: var(--manage); border: 1px solid var(--manage); }
+.cyc-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cyc-stat { display: flex; align-items: center; gap: 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; }
+.cyc-stat-side { font-weight: 700; font-size: var(--fs-sm); min-width: 48px; }
+.cyc-stat-side.up { color: var(--up); }
+.cyc-stat-side.down { color: var(--down-text); }
+.cyc-stat-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; flex: 1; }
+.cyc-stat-cells div { display: grid; gap: 1px; }
+.cyc-stat-cells b { font-size: var(--fs-title); color: var(--text); }
+.cyc-stat-cells span { font-size: var(--fs-xs); color: var(--muted); }
+.cyc-tips { margin: 0; padding-left: 18px; display: grid; gap: 6px; color: var(--text-soft); font-size: var(--fs-xs); line-height: 1.5; }
+.cyc-tips b { color: var(--text); }
+@media (max-width: 767px) { .cyc-dgrid, .cyc-stats { grid-template-columns: 1fr; } .cyc-stat { flex-direction: column; align-items: stretch; gap: 6px; } }
