@@ -12,7 +12,7 @@ from bot.auth import require_user
 from bot.web import api, ws
 
 STATIC = Path(__file__).resolve().parent / "static"
-PAGES = {"/": "index", "/audit": "audit", "/performance": "performance", "/settings": "settings"}
+PAGES = {"/": "index", "/audit": "audit", "/performance": "performance", "/settings": "settings", "/cycle": "cycle"}
 
 
 def _page(name: str):
@@ -28,14 +28,18 @@ def _page_route(name: str):
     return page
 
 
-def create_app(session_factory, runner, hub, feed, env) -> FastAPI:
+def create_app(session_factory, runner, hub, feed, env, cycle=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if runner is not None:
             await runner.start()
+        if cycle is not None:
+            await cycle.start()  # background task only: never blocks or touches trading
         try:
             yield
         finally:
+            if cycle is not None:
+                await cycle.stop()
             if runner is not None:
                 await runner.stop()
 
@@ -44,6 +48,7 @@ def create_app(session_factory, runner, hub, feed, env) -> FastAPI:
     app.state.runner = runner
     app.state.hub = hub
     app.state.feed = feed
+    app.state.cycle = cycle
     app.state.env = env
     app.state.candle_cache = {}
     app.state.diag_last = {}  # connection-test cooldowns (Setting page)
