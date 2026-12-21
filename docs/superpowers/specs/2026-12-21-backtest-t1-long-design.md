@@ -1,6 +1,6 @@
 # T1-LONG (T1 tanpa short) di bot.backtest — desain dan hasil
 
-Status: Selesai (2026-12-21; lolos 5 dari 6 kriteria, gagal hanya jumlah trade OOS 59 < 100)
+Status: Selesai (2026-12-21, `38734f2`; lolos 5 dari 6 kriteria, gagal hanya jumlah trade OOS 59 < 100)
 
 ## 1. Maksud
 
