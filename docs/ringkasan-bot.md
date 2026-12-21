@@ -75,7 +75,7 @@ Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/e
 
 ## 5. Fitur
 
-- **Web app berlogin** (`http://127.0.0.1:8000`):
+- **Web app berlogin** (`http://127.0.0.1:8001`):
   - Dashboard: chart, status sistem, posisi, aktivitas AI.
   - Audit: setiap keputusan AI dengan prompt, jawaban, dan alasan penolakan Risk Guard.
   - Performa: AI vs T1, Position Manager vs hold (counterfactual).

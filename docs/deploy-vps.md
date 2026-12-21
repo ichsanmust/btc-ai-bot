@@ -30,7 +30,7 @@ VPS yang sudah menjalankan app lain (mis. MEXC AI Setup Scanner)? Pakai [`deploy
 ## Aturan Arsitektur (wajib)
 
 1. **Satu worker.** Bot menjalankan loop in-memory (`BotRunner`); `python -m bot` sudah memakai `workers=1`. Jangan menjalankan lebih dari satu proses.
-2. **Bind lokal saja.** App listen di `127.0.0.1:8000` di belakang Caddy. Jangan buka port 8000 atau 3306 ke publik. Uvicorn memakai `proxy_headers` dengan `forwarded_allow_ips=127.0.0.1`.
+2. **Bind lokal saja.** App listen di `127.0.0.1:8001` di belakang Caddy. Jangan buka port 8001 atau 3306 ke publik. Uvicorn memakai `proxy_headers` dengan `forwarded_allow_ips=127.0.0.1`.
 3. **Rahasia hanya di `.env`** (chmod 600): `DATABASE_URL`, `NANOGPT_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`. Tidak ditulis ke DB, log, atau respons API.
 4. **`COOKIE_SECURE=true`** karena diakses lewat HTTPS.
 5. **Region VPS:** Singapura / Tokyo / Hong Kong (dekat MEXC). Di sana `contract.mexc.com` bawaan seharusnya langsung bekerja, tidak perlu mirror `.fm`.
@@ -43,7 +43,7 @@ VPS yang sudah menjalankan app lain (mis. MEXC AI Setup Scanner)? Pakai [`deploy
 ```bash
 lsb_release -ds; python3 --version
 free -h; df -h /
-sudo ss -ltnp | grep -E ':(22|80|443|3306|8000)\b' || true
+sudo ss -ltnp | grep -E ':(22|80|443|3306|8001)\b' || true
 sudo ss -ltnp | grep sshd
 systemctl is-active mysql caddy nginx apache2 2>/dev/null || true
 sudo ufw status || true
@@ -72,7 +72,7 @@ sudo apt install -y git curl ufw ca-certificates python3 python3-venv python3-pi
 sudo adduser --disabled-password --gecos "" btcbot
 ```
 
-Firewall: hanya SSH, 80, 443 (JANGAN buka 3306 dan 8000). Bila SSH bukan port 22, ganti `OpenSSH` dengan `<PORT_SSH>/tcp`:
+Firewall: hanya SSH, 80, 443 (JANGAN buka 3306 dan 8001). Bila SSH bukan port 22, ganti `OpenSSH` dengan `<PORT_SSH>/tcp`:
 
 ```bash
 sudo ufw allow OpenSSH
@@ -122,7 +122,7 @@ sudo -u btcbot sed -i \
   -e "s#^MEXC_BASE_URL=.*#MEXC_BASE_URL=https://contract.mexc.com#" \
   -e "s#^MEXC_WS_URL=.*#MEXC_WS_URL=wss://contract.mexc.com/edge#" \
   -e "s#^APP_HOST=.*#APP_HOST=127.0.0.1#" \
-  -e "s#^APP_PORT=.*#APP_PORT=8000#" \
+  -e "s#^APP_PORT=.*#APP_PORT=8001#" \
   -e "s#^COOKIE_SECURE=.*#COOKIE_SECURE=true#" \
   .env
 sudo chmod 600 .env
@@ -178,7 +178,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now btc-ai-bot
 sleep 8
 sudo systemctl status btc-ai-bot --no-pager | head -n 12
-curl -s http://127.0.0.1:8000/api/health; echo
+curl -s http://127.0.0.1:8001/api/health; echo
 ```
 
 Respons berisi `status` (`ok` bila DB, feed, dan loop sehat), `db`, `feed_connected`, `last_tick_age_s`, `loops_ok`. `degraded` pada detik-detik awal wajar; ulangi `curl` setelah beberapa detik. HTTP 503 berarti database gagal dicek.
@@ -212,7 +212,7 @@ Hasilnya `/etc/caddy/Caddyfile`:
 ```caddy
 203.0.113.10.sslip.io {
     encode gzip
-    reverse_proxy 127.0.0.1:8000
+    reverse_proxy 127.0.0.1:8001
 }
 ```
 
@@ -228,7 +228,7 @@ Caddy meneruskan header `Host` dan WebSocket (`/ws`) secara otomatis. Sertifikat
 
 ```bash
 IP_VPS=203.0.113.10   # IP yang sama dengan Tahap 5
-curl -s http://127.0.0.1:8000/api/health; echo
+curl -s http://127.0.0.1:8001/api/health; echo
 curl -s -o /dev/null -w "publik /login: %{http_code}\n" "https://${IP_VPS}.sslip.io/login"
 curl -sI https://contract.mexc.com/api/v1/contract/ping | head -n 1
 sudo journalctl -u btc-ai-bot -n 50 --no-pager
@@ -266,7 +266,7 @@ cd /opt/btc-ai-bot
 sudo -u btcbot git pull
 sudo -u btcbot .venv/bin/pip install -r requirements.txt
 sudo systemctl restart btc-ai-bot
-sleep 8; curl -s http://127.0.0.1:8000/api/health; echo
+sleep 8; curl -s http://127.0.0.1:8001/api/health; echo
 ```
 
 Migrasi database jalan otomatis saat bot start. Posisi terbuka dipulihkan dari candle 1m saat start.
@@ -292,7 +292,7 @@ Lewati bila `swapon --show` sudah menampilkan swap.
 | Gejala | Penyebab umum | Solusi |
 | :--- | :--- | :--- |
 | Browser: sertifikat tidak valid / situs tidak bisa dibuka | Caddy belum dapat sertifikat (port 80/443 tertutup, IP salah di Caddyfile) | `sudo ufw status` (80 dan 443 harus ALLOW); cek IP di `/etc/caddy/Caddyfile`; `sudo journalctl -u caddy -n 50 --no-pager`. |
-| `502 Bad Gateway` | Bot tidak jalan di `127.0.0.1:8000` | `sudo systemctl status btc-ai-bot --no-pager`; `curl -s http://127.0.0.1:8000/api/health`. |
+| `502 Bad Gateway` | Bot tidak jalan di `127.0.0.1:8001` | `sudo systemctl status btc-ai-bot --no-pager`; `curl -s http://127.0.0.1:8001/api/health`. |
 | Login / simpan Setting dibalas 403 | Membuka lewat alamat lain (mis. IP langsung) sehingga `Origin` tidak cocok | Selalu buka lewat `https://<IP_VPS>.sslip.io`. |
 | Login berhasil tapi langsung keluar lagi | `COOKIE_SECURE=true` tetapi akses lewat HTTP | Akses lewat HTTPS. |
 | Feed tidak tersambung / TLS handshake gagal | Region memblokir `contract.mexc.com` | Pakai mirror `MEXC_BASE_URL=https://contract.mexc.fm` dan `MEXC_WS_URL=wss://contract.mexc.fm/edge`, lalu restart. |

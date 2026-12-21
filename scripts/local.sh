@@ -94,7 +94,7 @@ PLIST
   launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
   launchctl bootstrap "$DOMAIN" "$PLIST"
   echo "Layanan terpasang dan jalan: $PLIST"
-  echo "Dashboard: http://127.0.0.1:$(env_get APP_PORT | grep . || echo 8000)"
+  echo "Dashboard: http://127.0.0.1:$(env_get APP_PORT | grep . || echo 8001)"
 }
 
 cmd_uninstall() {
@@ -113,7 +113,7 @@ cmd_status() {
   else
     echo "layanan tidak terpasang / tidak jalan"
   fi
-  curl -s --max-time 3 "http://127.0.0.1:$(env_get APP_PORT | grep . || echo 8000)/api/health" && echo || echo "health: tidak menjawab"
+  curl -s --max-time 3 "http://127.0.0.1:$(env_get APP_PORT | grep . || echo 8001)/api/health" && echo || echo "health: tidak menjawab"
 }
 
 cmd_logs() { tail -n 100 -f "$LOG"; }

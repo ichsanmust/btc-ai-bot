@@ -20,7 +20,7 @@ class Env(BaseSettings):
     liq_buffer_pct: float = 0.2
     mmr_fallback: float = 0.004
     app_host: str = "127.0.0.1"
-    app_port: int = 8000
+    app_port: int = 8001
     cookie_secure: bool = False
 
 
