@@ -1,6 +1,6 @@
 # Akun paper ketiga: T1-LONG — desain
 
-Status: Selesai (2026-12-21, `HASH`; review Opus: 0 Critical/Important, 3 Minor diperbaiki; belum aktif di bot lokal)
+Status: Selesai (2026-12-21, `e817515`; review Opus: 0 Critical/Important, 3 Minor diperbaiki; belum aktif di bot lokal)
 
 ## 1. Maksud
 
