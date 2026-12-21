@@ -48,7 +48,7 @@ def test_state(session):
 
 
 def test_seed_accounts_and_period(session):
-    assert {a.name: a.balance for a in session.query(Account)} == {"AI": 1000.0, "T1": 1000.0}
+    assert {a.name: a.balance for a in session.query(Account)} == {"AI": 1000.0, "T1": 1000.0, "T1L": 1000.0}
     assert current_period(session).id is not None
 
 
@@ -69,7 +69,7 @@ def test_new_period_resets_balances(session):
     p = start_new_period(session, 2_000_000_000)
     assert p.id > old.id and p.started_ts == 2_000_000_000
     assert current_period(session).id == p.id
-    assert {a.name: a.balance for a in session.query(Account)} == {"AI": 500.0, "T1": 500.0}
+    assert {a.name: a.balance for a in session.query(Account)} == {"AI": 500.0, "T1": 500.0, "T1L": 500.0}
 
 
 def test_cycle_alert_setting_bool(session):

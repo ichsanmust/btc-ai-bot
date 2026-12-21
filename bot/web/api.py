@@ -174,6 +174,8 @@ async def get_health(request: Request):
 
 
 # ---- dashboard -----------------------------------------------------------------
+ACCOUNTS = ("AI", "T1", "T1L")  # T1L = T1-LONG (T1 tanpa short)
+
 def _position(s, runner, account: str, price: float | None) -> dict | None:
     t = (s.query(Trade).filter(Trade.account == account, Trade.status.in_(ACTIVE))
          .order_by(Trade.id.desc()).first())
@@ -182,8 +184,10 @@ def _position(s, runner, account: str, price: float | None) -> dict | None:
     d = trade_dict(t)
     d["unrealized_r"] = None
     if runner is not None and price is not None and t.status == "OPEN":
-        broker = runner.ai_broker if account == "AI" else runner.t1_broker
-        d["unrealized_r"] = broker.unrealized_r(t, price)
+        broker = {"AI": runner.ai_broker, "T1": runner.t1_broker,
+                  "T1L": getattr(runner, "t1l_broker", None)}.get(account)
+        if broker is not None:
+            d["unrealized_r"] = broker.unrealized_r(t, price)
     return d
 
 
@@ -211,10 +215,11 @@ async def get_state_(request: Request):
             "bot_enabled": settings.bot_enabled,
             "price": price,
             "feed_connected": bool(runner is not None and runner.stream.connected),
-            "accounts": {name: account_flows(s, name, period.id) for name in ("AI", "T1")},
+            "accounts": {name: account_flows(s, name, period.id) for name in ACCOUNTS},
             "period": {"id": period.id, "started_ts": period.started_ts},
-            "positions": {name: _position(s, runner, name, price) for name in ("AI", "T1")},
+            "positions": {name: _position(s, runner, name, price) for name in ACCOUNTS},
             "t1_arm": get_state(s, "t1_arm"),
+            "t1l_arm": get_state(s, "t1l_arm"),
             "brakes": _brakes(settings, day, now),
         }
 
@@ -261,7 +266,7 @@ def _marker_kind(kind: str) -> str:
 
 
 @router.get("/markers", dependencies=authed)
-async def get_markers(request: Request, start: int, end: int, account: Literal["AI", "T1"] = "AI"):
+async def get_markers(request: Request, start: int, end: int, account: Literal["AI", "T1", "T1L"] = "AI"):
     with request.app.state.session_factory() as s:
         rows = (s.query(TradeEvent, Trade).join(Trade, Trade.id == TradeEvent.trade_id)
                 .filter(Trade.account == account, TradeEvent.ts >= start, TradeEvent.ts <= end)
@@ -288,7 +293,7 @@ async def get_activity(request: Request, limit: int = Query(50, ge=1, le=200)):
 
 # ---- audit -------------------------------------------------------------------
 @router.get("/trades", dependencies=authed)
-async def get_trades(request: Request, account: Literal["AI", "T1"] | None = None, category: str | None = None,
+async def get_trades(request: Request, account: Literal["AI", "T1", "T1L"] | None = None, category: str | None = None,
                      outcome: Literal["win", "loss"] | None = None, start: int | None = None,
                      end: int | None = None, period: int | None = None, limit: int = Query(100, ge=1, le=500)):
     with request.app.state.session_factory() as s:

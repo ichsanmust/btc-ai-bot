@@ -17,14 +17,14 @@ def make_session_factory(engine) -> sessionmaker[Session]:
 
 
 def seed_defaults(session: Session, now: int) -> None:
-    """Idempotent: first PaperPeriod and the AI/T1 accounts."""
+    """Idempotent: first PaperPeriod and the AI/T1/T1L (T1-LONG) accounts."""
     from bot.models import Account, PaperPeriod
     from bot.settings_store import load_settings
 
     equity = load_settings(session).paper_start_equity
     if session.query(PaperPeriod).first() is None:
         session.add(PaperPeriod(started_ts=now))
-    for name in ("AI", "T1"):
+    for name in ("AI", "T1", "T1L"):
         if session.get(Account, name) is None:
             session.add(Account(name=name, balance=equity))
     session.commit()

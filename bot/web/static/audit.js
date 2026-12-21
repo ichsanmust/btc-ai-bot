@@ -310,7 +310,7 @@ function renderTrace(detail) {
   ];
   if (!detail.decisions.length) {
     const text = `order ${t.order_type} ${t.side} ${fmtPrice(t.entry_price)} · SL ${fmtPrice(t.sl_initial)} · TP ${fmtPrice(t.tp_initial)}`;
-    rows.push({ ts: t.created_ts, order: -1, node: traceRow(t.created_ts, t.account === "T1" ? "T1 Baseline" : t.account, text) });
+    rows.push({ ts: t.created_ts, order: -1, node: traceRow(t.created_ts, t.account === "T1" ? "T1 Baseline" : t.account === "T1L" ? "T1-LONG" : t.account, text) });
   }
   rows.sort((a, b) => a.ts - b.ts || a.order - b.order);
   $("trace").replaceChildren(...rows.map((r) => r.node));

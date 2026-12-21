@@ -97,16 +97,16 @@ def test_state_shape(rig, sf):
     rig.runner.price = 100_500.0
     st = rig.client.get("/api/state").json()
     assert set(st) == {"bot_enabled", "price", "feed_connected", "accounts", "period", "positions", "t1_arm",
-                       "brakes"}
+                       "t1l_arm", "brakes"}
     assert st["bot_enabled"] is True and st["price"] == 100_500.0 and st["feed_connected"] is False
     zero = {"balance": 1000.0, "start": 1000.0, "inflow": 0.0, "outflow": 0.0, "fees": 0.0, "funding": 0.0,
             "closed": 0}
-    assert st["accounts"] == {"AI": zero, "T1": zero}
+    assert st["accounts"] == {"AI": zero, "T1": zero, "T1L": zero}
     assert st["period"]["id"] == 1 and st["period"]["started_ts"] == NOW
     ai = st["positions"]["AI"]
     assert ai["status"] == "OPEN" and ai["side"] == "LONG" and ai["unrealized_r"] > 0
     assert ai["realized_pnl_usdt"] is None  # not net until CLOSED
-    assert st["positions"]["T1"] is None
+    assert st["positions"]["T1"] is None and st["positions"]["T1L"] is None
     assert st["t1_arm"] == {"hi": 101_000.0, "lo": 99_000.0, "risk": 800.0, "sig_ts": NOW}
     b = st["brakes"]
     assert (b["max_entries"], b["max_losing_streak"], b["max_daily_loss_pct"]) == (5, 3, 5.0)

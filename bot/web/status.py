@@ -85,6 +85,10 @@ def build_status(s: Session, runner, now: int) -> dict:
     t1_trade = runner.t1_broker.active_trade()
     t1 = {"next_ts": next_boundary(now, 4 * H, STEP_DELAY),
           "note": f"posisi {t1_trade.side} {t1_trade.status.lower()}" if t1_trade is not None else "tanpa posisi"}
+    t1l_broker = getattr(runner, "t1l_broker", None)
+    t1l_trade = t1l_broker.active_trade() if t1l_broker is not None else None
+    t1l = {"next_ts": t1["next_ts"],
+           "note": f"posisi {t1l_trade.side} {t1l_trade.status.lower()}" if t1l_trade is not None else "tanpa posisi"}
 
     return {
         "now": now,
@@ -94,6 +98,7 @@ def build_status(s: Session, runner, now: int) -> dict:
         "next_ai": next_ai,
         "watch": watch,
         "t1": t1,
+        "t1l": t1l,
         "last": {agent: _last_decision(s, agent) for agent in AGENTS},
         "llm_today": _llm_today(s, now),
     }

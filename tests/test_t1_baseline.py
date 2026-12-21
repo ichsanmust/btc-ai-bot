@@ -172,3 +172,38 @@ async def test_t1_tick_without_event_does_not_publish(rig):
     n = len(hub.msgs)
     await t1.on_tick(arm.hi + 6, NOW + 3)  # open, nothing happens
     assert len(hub.msgs) == n
+
+
+@pytest.fixture
+def rig_long(session_factory):
+    broker = PaperBroker("T1L", session_factory, FeeConfig(0.02, 0.0, 0.02))
+    notifier, hub = RecNotifier(), RecHub()
+    env = Env(_env_file=None, liq_buffer_pct=0.2)
+    t1l = T1Baseline(session_factory, broker, notifier, hub, lambda: 0.004, env, long_only=True)
+    return t1l, broker, notifier, hub
+
+
+async def test_t1_long_ignores_lower_break_and_keeps_arm(rig_long, session_factory):
+    t1l, broker, _, hub = rig_long
+    t1l.on_4h_close(c4h(), NOW)
+    arm = t1l.armed()
+    assert get_state(session_factory(), "t1l_arm") is not None
+    assert get_state(session_factory(), "t1_arm") is None  # T1 biasa tidak tersentuh
+    await t1l.on_tick(arm.lo - 5, NOW + 1)
+    assert broker.active_trade() is None and t1l.armed() == arm
+    await t1l.on_tick(arm.hi + 5, NOW + 2)
+    t = broker.active_trade()
+    assert t.account == "T1L" and t.side == "LONG" and t.risk_usdt == pytest.approx(10.0)
+    assert hub.last_position()["account"] == "T1L"
+    assert any(ty == "activity" and d["actor"] == "T1-LONG" for ty, d in hub.msgs)
+
+
+def test_t1_long_replay_candle_fills_long_even_if_low_also_breaks(rig_long):
+    t1l, broker, _, _ = rig_long
+    t1l.on_4h_close(c4h(), NOW)
+    arm = t1l.armed()
+    t1l.replay_candle(Candle(NOW + 60, arm.lo - 10, arm.lo - 10, arm.lo - 50, arm.lo - 20, 1))
+    assert broker.active_trade() is None
+    t1l.replay_candle(Candle(NOW + 120, arm.hi - 10, arm.hi + 30, arm.lo - 50, arm.hi, 1))
+    t = broker.active_trade()
+    assert t is not None and t.side == "LONG"

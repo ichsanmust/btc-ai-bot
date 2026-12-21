@@ -12,7 +12,7 @@ from bot.config import Env, get_env
 from bot.db import make_engine, make_session_factory, run_migrations
 from bot.engine.ai_runner import AIRunner
 from bot.engine.runner import BotRunner, LiveMarketView
-from bot.engine.t1_baseline import T1Baseline
+from bot.engine.t1_baseline import T1L_ACCOUNT, T1Baseline
 from bot.events import EventHub
 from bot.market.feed import MarketFeed
 from bot.models import User
@@ -45,12 +45,14 @@ def build_app(env: Env) -> FastAPI:
     feed = MarketFeed(env.mexc_base_url)
     fees = FeeConfig(env.taker_fee_pct, env.maker_fee_pct, env.slippage_pct)
     ai_broker, t1_broker = PaperBroker("AI", sf, fees), PaperBroker("T1", sf, fees)
+    t1l_broker = PaperBroker(T1L_ACCOUNT, sf, fees)
     notifier = Notifier(env.telegram_bot_token, env.telegram_chat_id)
     market = LiveMarketView(feed, sf)
     llm = LLMClient(env.llm_base_url, env.nanogpt_api_key)
     ai = AIRunner(sf, ai_broker, EntryAgent(llm, sf), PositionManager(llm, sf), notifier, hub, market, env)
     t1 = T1Baseline(sf, t1_broker, notifier, hub, lambda: market.mmr, env)
-    runner = BotRunner(env, sf, feed, market, ai, t1, ai_broker, t1_broker, notifier, hub)
+    t1l = T1Baseline(sf, t1l_broker, notifier, hub, lambda: market.mmr, env, long_only=True)
+    runner = BotRunner(env, sf, feed, market, ai, t1, ai_broker, t1_broker, notifier, hub, t1l, t1l_broker)
     # Cycle pindah ke aplikasi BTC Crypto Trade and Investment: layanan Cycle tidak dibuat di sini, tidak ada sync
     # Binance dan tidak ada alert Telegram Cycle. Kode bot/cycle/ masih ada untuk dibuang nanti.
     return create_app(sf, runner, hub, feed, env)

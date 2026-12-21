@@ -806,7 +806,7 @@ body:has(.price-chg.down) .nav-pricewrap::before,
   .dash .area-brake { order: 3; grid-column: 2; }
   .dash .chart-sec { order: 4; }
   .dash .area-activity { order: 5; }
-  .dash .area-t1 { order: 6; }
+  .dash .area-t1 { order: 6; }  /* T1-LONG (area-t1l) ikut urutan DOM tepat di bawah T1 */
   .dash .area-status { order: 7; }
   .dash .area-summary { order: 8; }
   .dash .chart { height: 360px; }
