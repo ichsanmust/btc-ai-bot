@@ -63,9 +63,9 @@ function statRow(label, s, muted = false) {
     el("td", { class: "r", "data-label": "Max DD R" }, has ? fmtR(s.max_dd_r, "") : "—"));
 }
 
-function expectedRow(e) {
+function expectedRow(e, label) {
   return el("tr", {},
-    el("td", { class: "muted sub", text: "T1 ekspektasi backtest" }),
+    el("td", { class: "muted sub", text: label }),
     el("td", { class: "r num muted", text: `${fmtNum(e.trades_per_month, 1)}/bln`, "data-label": "Trade" }),
     el("td", { class: "r num muted", text: pct(e.win_rate), "data-label": "Win" }),
     el("td", { class: "r muted", text: "—", "data-label": "Total R" }),
@@ -87,8 +87,9 @@ function renderStats(perf) {
       statRow("FLIP · Position Manager balik arah", st.AI_FLIP, true),
       groupRow("Tanpa AI · aturan tetap (pembanding)", 7),
       statRow("T1 Baseline", st.T1),
+      expectedRow(perf.t1_expected, "T1 ekspektasi backtest"),
       st.T1L ? statRow("T1-LONG", st.T1L) : null,
-      expectedRow(perf.t1_expected))));
+      perf.t1l_expected ? expectedRow(perf.t1l_expected, "T1-LONG ekspektasi backtest") : null)));
 }
 
 function mvhRow(label, d, muted = false) {

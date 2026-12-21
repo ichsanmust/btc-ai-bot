@@ -193,7 +193,7 @@ async def test_t1_long_ignores_lower_break_and_keeps_arm(rig_long, session_facto
     assert broker.active_trade() is None and t1l.armed() == arm
     await t1l.on_tick(arm.hi + 5, NOW + 2)
     t = broker.active_trade()
-    assert t.account == "T1L" and t.side == "LONG" and t.risk_usdt == pytest.approx(10.0)
+    assert t.account == "T1L" and t.category == "T1L" and t.side == "LONG" and t.risk_usdt == pytest.approx(10.0)
     assert hub.last_position()["account"] == "T1L"
     assert any(ty == "activity" and d["actor"] == "T1-LONG" for ty, d in hub.msgs)
 
