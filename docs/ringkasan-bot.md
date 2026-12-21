@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-21 (Entry Agent versi hemat aktif, replay bisa pause/lanjut)
+Terakhir diperbarui: 2026-12-21 (Entry Agent versi hemat aktif, replay bisa pause/lanjut, rencana bot alt coin dicatat)
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -105,3 +105,25 @@ Kesimpulan saat ini: AI masih di sekitar impas dan belum mengalahkan T1. Fokus: 
 | 2026-12-17 | entry-tighten (selektif tren 4h+1d, TIGHTEN_SL ≥ +1R) | −0,035 / +0,027R, DD 8,4 / 6,9R | Diganti |
 | 2026-12-17 | filter tren di kode, AI disuruh tidak menilai ulang | −0,254 / −0,232R, DD 24R | Tidak lolos |
 | 2026-12-21 | versi hemat (filter kode hanya melewati jam, prompt entry-tighten utuh) | +0,103 / −0,070R, DD 3,0 / 3,8R | **Aktif** |
+
+## 8. Rencana berikutnya
+
+### Bot alt coin (ditunda, dicatat 2026-12-21)
+
+Ide: agent ketiga yang mencari peluang di alt coin, lalu kandidatnya dinilai Entry Agent dan dikelola Position Manager.
+
+```
+Scanner (kode) → 1–3 kandidat alt terbaik → Entry Agent → Position Manager
+```
+
+**Syarat mulai:** AI di BTC sudah stabil dan lancar, yaitu terbukti profit di paper test dan replay (minimal mendekati atau melewati T1), tanpa bug yang mengganggu.
+
+**Arah desain yang sudah disepakati:**
+- Scanner berupa **kode**, bukan AI (memindai banyak koin dengan AI terlalu mahal). Contoh saringan: tren 4h+1d searah, volume naik, lebih kuat dari BTC. AI hanya menilai 1–3 kandidat teratas.
+- **Tren BTC sebagai filter** untuk alt (misalnya long alt hanya bila tren BTC tidak turun).
+
+**Yang perlu dirancang nanti:**
+- Kode sekarang khusus satu simbol (BTC_USDT) dan satu posisi per akun: perlu banyak simbol, batas posisi bersamaan, dan risiko gabungan (beberapa posisi alt pada dasarnya satu taruhan arah pasar).
+- Biaya alt lebih besar: spread lebar, wick panjang, funding bisa ekstrem.
+
+**Urutan uji:** (1) ide alt diuji tanpa AI dulu dengan `bot.backtest` (filter tren BTC + kekuatan relatif alt), (2) bila ada edge, brainstorm dan spec, (3) baru tambah scanner dan AI, diuji lewat replay.

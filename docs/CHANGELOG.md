@@ -34,6 +34,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Dokumen
 
+- Rencana bot alt coin (scanner kode → Entry Agent → Position Manager) dicatat di [`ringkasan-bot.md` §8](ringkasan-bot.md#8-rencana-berikutnya); dimulai setelah AI di BTC stabil dan profit.
 - Dokumen hidup [`ringkasan-bot.md`](ringkasan-bot.md): strategi, aturan risiko (nilai live dan default), fitur, status paper test, dan riwayat versi strategi Entry; aturan di CLAUDE.md agar ikut diperbarui setiap perubahan.
 
 ## 2026-12-19
