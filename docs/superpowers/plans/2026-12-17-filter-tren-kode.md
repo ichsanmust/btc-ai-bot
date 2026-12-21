@@ -128,3 +128,24 @@ Penyebab yang terlihat: SHORT melonjak di turun-1 (12–13 → 42–44 trade) da
 - `trend_filter` tetap dihitung di konteks dan dipakai kode untuk melewati jam yang tidak searah (0 token), tetapi tidak ditunjukkan ke AI (`_HIDDEN_KEYS` di `bot/ai/prompts.py`). Penolakan `trend_mismatch` tetap ada sebagai pengaman.
 - Uji: replay 2 seed vs entry-tighten, kriteria sama dengan spec.
 
+
+### Hasil versi hemat (replay 21 Des 2026)
+
+Replay 2 seed di commit `8bbc107` (= `740922a` + fitur resume replay), run `data/replay/20261221-090933-trend-skip-s1` dan `20261221-090936-trend-skip-s2`, 0 FAILED (1 timeout per seed pulih lewat retry). Run 17 Des yang terputus tidak dipakai; angka sementara naik-1 waktu itu (+0,37/+0,28R) tidak terulang. Pembanding: entry-tighten s1/s2.
+
+| | Entry-tighten s1 / s2 | Versi hemat s1 / s2 |
+|---|---|---|
+| Panggilan LLM | 1.461 / 1.468 | 596 / 602 |
+| Token prompt | ±10,1 / ±10,1 juta | ±4,0 / ±4,1 juta (−60%) |
+| Durasi replay | 139 / 143 menit | 89 / 88 menit |
+| Trade AI (56 hari) | 57 / 52 | 20 / 21 |
+| Rata-rata R/trade | −0,035 / +0,027 | +0,103 / −0,070 |
+| Total R | −2,0 / +1,4 | +2,1 / −1,5 |
+| Win rate | 35% / 42% | 45% / 38% |
+| Max drawdown (R) | 8,4 / 6,9 | 3,0 / 3,8 |
+
+Per jendela (trade, rata-rata R s1 / s2): naik 12/12, −0,00/−0,11 · turun 3/4, +0,53/−0,15 · sideways 5/5, +0,10/+0,10 · volatil 0/0.
+
+Kriteria spec: token turun ≥ 30% — lolos (−60%). Rata-rata R tidak turun lebih dari 0,09R — lolos (gabungan +0,015 vs −0,004R; selisih masih di dalam noise antar-seed, jadi tidak terbukti lebih baik). Max drawdown tidak naik — lolos (3–4R vs 7–8R).
+
+Catatan: trade turun sekitar 60% (±0,4 trade/hari vs ±1/hari), volatil-1 tanpa trade sama sekali. Sideways membaik (+0,5R vs −4,5/−2,4R) karena jam yang trennya tidak searah dilewati. Total R kedua varian praktis sama (+0,6 vs −0,6R untuk 2 seed).
