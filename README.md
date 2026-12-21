@@ -80,6 +80,7 @@ Menjalankan Entry Agent + Position Manager dengan mesin bot asli di data candle 
 - Hasil di `data/replay/<run_id>/`: satu SQLite per jendela, `meta.json`, `report.html`.
 - Tanggal dan harga disamarkan (tahun 2031–2033, harga ×0.85–1.15) supaya AI tidak mengenali kejadian; laporan menampilkan nilai asli. `--no-mask` mematikannya, `--seed` membuat penyamaran bisa diulang.
 - Keputusan LLM tidak selalu sama untuk prompt yang sama (16–21% berbeda), jadi bandingkan beberapa run sebelum menyimpulkan.
+- Pause/lanjut: setiap jawaban LLM disimpan di `llm_cache.jsonl`. Run yang terputus (Ctrl-C, proses dimatikan, LLM gagal setelah ±14 menit retry) dilanjutkan dengan `run --resume data/replay/<run_id> --yes` di commit yang sama: jendela yang selesai dilewati, jendela yang terputus diulang memakai jawaban tersimpan lalu lanjut ke LLM. Laptop tidur tidak perlu resume: panggilan yang putus diulang otomatis.
 
 Desain: [spec](docs/superpowers/specs/2026-12-17-replay-historis-design.md).
 

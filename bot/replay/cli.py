@@ -15,7 +15,7 @@ from pathlib import Path
 from bot.config import get_env
 from bot.replay.data import DataMissing, Mask, load_series
 from bot.replay.driver import run_window
-from bot.replay.llm import CountingLLM, estimate
+from bot.replay.llm import CachingLLM, CountingLLM, RetryingLLM, estimate
 from bot.replay.metrics import combine, window_metrics
 from bot.replay.report import render_compare, render_run
 from bot.replay.windows import WINDOW_SECONDS, WINDOWS_JSON, load_windows
@@ -74,41 +74,86 @@ def _write_report(meta: dict, run_dir: Path, data_dir: Path, loaded: dict | None
     return path
 
 
+RESUME_CONFLICTS = ("label", "model", "settings", "seed", "windows")
+CACHE_FILE = "llm_cache.jsonl"
+
+
+def _resume_state(args):
+    """Baca meta.json run lama untuk --resume. Kembalikan dict atau kode keluar (int) bila tidak bisa."""
+    bad = [f"--{k}" for k in RESUME_CONFLICTS if getattr(args, k) is not None] + (["--no-mask"] if args.no_mask else [])
+    if bad:
+        print(f"--resume memakai setelan run lama; jangan pakai {', '.join(bad)}.")
+        return 2
+    run_dir = Path(args.resume)
+    meta = _load_meta(run_dir)
+    if meta is None:
+        return 2
+    if "requested_windows" not in meta:
+        print("Run ini dibuat sebelum fitur --resume ada, jadi tidak bisa dilanjutkan.")
+        return 2
+    head = _git("rev-parse", "HEAD") or "?"
+    if meta["commit"] != head:
+        print(f"Run dibuat di commit {meta['commit'][:7]}, sekarang {head[:7]}. "
+              f"Checkout commit yang sama dulu agar prompt identik.")
+        return 2
+    return {"run_dir": run_dir, "meta": meta}
+
+
 def _cmd_run(args, env, factory) -> int:
     all_windows = {w.name: w for w in load_windows()}
-    names = [n for n in args.windows.split(",") if n] if args.windows else list(all_windows)
+    resume = None
+    if args.resume:
+        resume = _resume_state(args)
+        if isinstance(resume, int):
+            return resume
+        old = resume["meta"]
+        names, model, settings, seed = old["requested_windows"], old["model"], old["settings"], old["seed"]
+        masked, label = old["masked"], old["label"]
+    else:
+        if not args.label:
+            print("--label wajib diisi (kecuali dengan --resume).")
+            return 2
+        label, masked = args.label, not args.no_mask
+        names = [n for n in args.windows.split(",") if n] if args.windows else list(all_windows)
     unknown = [n for n in names if n not in all_windows]
     if unknown:
         print(f"Jendela tidak dikenal: {', '.join(unknown)}. Lihat `python -m bot.replay windows`.")
         return 2
-    model = args.model or env.llm_model
-    if not model:
-        print("Model LLM kosong: isi llm_model di .env atau pakai --model.")
-        return 2
-    settings = asdict(BotSettings())
-    if args.settings:
-        try:
-            override = json.loads(Path(args.settings).read_text())
-        except (OSError, ValueError) as e:
-            print(f"Gagal membaca --settings {args.settings}: {e}")
+    if resume is None:
+        model = args.model or env.llm_model
+        if not model:
+            print("Model LLM kosong: isi llm_model di .env atau pakai --model.")
             return 2
-        if not isinstance(override, dict):
-            print(f"--settings {args.settings} harus berisi objek JSON.")
-            return 2
-        bad = sorted(set(override) - set(settings))
-        if bad:
-            print(f"Kunci --settings tidak dikenal: {', '.join(bad)}. Kunci yang sah ada di BotSettings.")
-            return 2
-        settings.update(override)
-    settings["llm_model"] = model
-    seed = args.seed if args.seed is not None else random.randrange(2**31)
+        settings = asdict(BotSettings())
+        if args.settings:
+            try:
+                override = json.loads(Path(args.settings).read_text())
+            except (OSError, ValueError) as e:
+                print(f"Gagal membaca --settings {args.settings}: {e}")
+                return 2
+            if not isinstance(override, dict):
+                print(f"--settings {args.settings} harus berisi objek JSON.")
+                return 2
+            bad = sorted(set(override) - set(settings))
+            if bad:
+                print(f"Kunci --settings tidak dikenal: {', '.join(bad)}. Kunci yang sah ada di BotSettings.")
+                return 2
+            settings.update(override)
+        settings["llm_model"] = model
+        seed = args.seed if args.seed is not None else random.randrange(2**31)
     data_dir = Path(args.data_dir)
+
+    # Jendela yang sudah selesai di run lama dipertahankan; sisanya diulang (cache membuatnya cepat).
+    done = [w for w in resume["meta"]["windows"] if w["stopped"] is None] if resume else []
+    done_names = {w["name"] for w in done}
 
     # Validasi data semua jendela dulu, sebelum LLM dibuat atau dipanggil.
     plan = []
     for name in names:
+        if name in done_names:
+            continue
         w = all_windows[name]
-        mask = Mask.none() if args.no_mask else Mask.random(seed, w.start)
+        mask = Mask.random(seed, w.start) if masked else Mask.none()
         try:
             series = load_series(data_dir, w.start, w.end, mask)
         except DataMissing as e:
@@ -117,28 +162,39 @@ def _cmd_run(args, env, factory) -> int:
         plan.append((w, mask, series))
 
     est = estimate(WINDOW_HOURS * len(plan))
-    print(f"Perkiraan: {est['calls']} panggilan LLM, ±{est['tokens']} token untuk {len(plan)} jendela.")
+    print(f"Perkiraan: {est['calls']} panggilan LLM, ±{est['tokens']} token untuk {len(plan)} jendela"
+          + (" (jawaban yang tersimpan tidak dihitung ulang)." if resume else "."))
     if not args.yes:
         if input("Lanjut? [y/N] ").strip().lower() not in ("y", "ya", "yes"):
             print("Dibatalkan.")
             return 1
 
-    run_id = f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{re.sub(r'[^A-Za-z0-9_-]+', '-', args.label)}"
-    run_dir = Path(args.out_dir) / run_id
+    if resume:
+        run_dir, run_id = resume["run_dir"], resume["meta"]["run_id"]
+        prior_s, resumed = resume["meta"].get("duration_s", 0), resume["meta"].get("resumed", 0) + 1
+        for w, _m, _s in plan:  # database jendela yang belum selesai dibuat ulang dari awal
+            for suffix in ("", "-wal", "-shm"):
+                (run_dir / f"{w.name}.db{suffix}").unlink(missing_ok=True)
+    else:
+        run_id = f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{re.sub(r'[^A-Za-z0-9_-]+', '-', label)}"
+        run_dir = Path(args.out_dir) / run_id
+        prior_s, resumed = 0, 0
     run_dir.mkdir(parents=True, exist_ok=True)
-    llm = CountingLLM(factory(env), args.max_calls)
+    cache = CachingLLM(RetryingLLM(factory(env)), run_dir / CACHE_FILE)
+    llm = CountingLLM(cache, args.max_calls)
     t0 = time.time()
-    wins_meta, loaded = [], {}
+    wins_meta, loaded = list(done), {}
     trading_env = {k: getattr(env, k, None) for k in ENV_KEYS}
 
     def write_meta() -> dict:
-        meta = {"label": args.label, "run_id": run_id, "commit": _git("rev-parse", "HEAD") or "?",
+        meta = {"label": label, "run_id": run_id, "commit": _git("rev-parse", "HEAD") or "?",
                 "dirty": bool(_git("status", "--porcelain")), "model": model, "settings": settings,
-                "env": trading_env, "windows": wins_meta, "duration_s": round(time.time() - t0, 1),
-                "seed": seed, "masked": not args.no_mask}
+                "env": trading_env, "windows": wins_meta, "duration_s": round(prior_s + time.time() - t0, 1),
+                "seed": seed, "masked": masked, "requested_windows": names, "resumed": resumed}
         (run_dir / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
         return meta
 
+    write_meta()  # sejak awal, agar run yang dimatikan paksa tetap bisa dilanjutkan
     completed = False
     try:
         for w, mask, series in plan:
@@ -158,14 +214,22 @@ def _cmd_run(args, env, factory) -> int:
             if res.stopped == "max_calls":
                 print(f"Berhenti di jendela {w.name}: batas panggilan tercapai; jendela berikutnya tidak dijalankan.")
                 break
+            if res.stopped == "llm_unavailable":
+                print(f"Berhenti di jendela {w.name}: LLM tidak bisa dihubungi. Lanjutkan nanti dengan:\n"
+                      f"  python -m bot.replay run --resume {run_dir} --yes")
+                break
         completed = True
     finally:
         meta = write_meta()
-        if not completed and wins_meta:  # error atau Ctrl-C: laporan sebagian, upaya terbaik
-            try:
-                _write_report(meta, run_dir, data_dir, loaded)
-            except Exception as e:  # noqa: BLE001
-                print(f"Laporan sebagian gagal dibuat: {e}")
+        if cache.hits:
+            print(f"Jawaban dari cache: {cache.hits}")
+        if not completed:
+            print(f"Replay terputus. Lanjutkan dengan: python -m bot.replay run --resume {run_dir} --yes")
+            if wins_meta:  # laporan sebagian, upaya terbaik
+                try:
+                    _write_report(meta, run_dir, data_dir, loaded)
+                except Exception as e:  # noqa: BLE001
+                    print(f"Laporan sebagian gagal dibuat: {e}")
     print(f"Laporan: {_write_report(meta, run_dir, data_dir, loaded)}")
     return 0
 
@@ -216,7 +280,8 @@ def _parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("run", help="jalankan percobaan")
     r.add_argument("--windows", help="nama jendela dipisah koma (default: semua)")
-    r.add_argument("--label", required=True)
+    r.add_argument("--label")
+    r.add_argument("--resume", metavar="RUN_DIR", help="lanjutkan run yang terputus (pakai setelan run lama)")
     r.add_argument("--model")
     r.add_argument("--settings", help="file JSON penimpa setting")
     r.add_argument("--no-mask", action="store_true")
