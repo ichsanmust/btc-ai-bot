@@ -2,6 +2,7 @@
 Shared objects live on app.state: session_factory, runner, hub, feed, env. No Env secret is ever returned."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -439,3 +440,30 @@ async def post_test_llm(request: Request):
     with request.app.state.session_factory() as s:
         model = load_settings(s).llm_model or env.llm_model
     return await diagnostics.check_llm(env.llm_base_url, env.nanogpt_api_key, model)
+
+
+# ---- Cycle page (info only) ---------------------------------------------------------
+def _cycle(request: Request):
+    svc = getattr(request.app.state, "cycle", None)
+    if svc is None:
+        raise HTTPException(503, "Data Cycle tidak tersedia")
+    return svc
+
+
+@router.get("/cycle/candles", dependencies=authed)
+async def get_cycle_candles(request: Request, tf: Literal["1w", "1d", "4h", "1h"] = "1d",
+                            before: int | None = None, limit: int = Query(1000, ge=1, le=1500)):
+    svc = _cycle(request)
+    candles = await asyncio.to_thread(svc.candles, tf, before, limit)
+    return [asdict(c) for c in candles]
+
+
+@router.get("/cycle/state", dependencies=authed)
+async def get_cycle_state(request: Request):
+    svc = _cycle(request)
+    return await asyncio.to_thread(svc.state, _now())
+
+
+@router.get("/cycle/live", dependencies=authed)
+async def get_cycle_live(request: Request, tf: Literal["1w", "1d", "4h", "1h"] = "1d"):
+    return await _cycle(request).live(tf, _now())

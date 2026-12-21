@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cycle - BTC AI Bot</title>
+<link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header id="nav"></header>
+<main class="page cycle">
+  <section class="section">
+    <div class="section-head"><h3>Posisi siklus</h3><span class="aside" id="data-note">BTCUSDT spot Binance</span></div>
+    <div id="card" class="sec-body cycle-card"><div class="empty">Memuat&hellip;</div></div>
+  </section>
+  <section class="section chart-sec">
+    <div class="pills" id="tf">
+      <button type="button" class="pill" data-tf="1w">W</button>
+      <button type="button" class="pill" data-tf="1d">D</button>
+      <button type="button" class="pill" data-tf="4h">4H</button>
+      <button type="button" class="pill" data-tf="1h">1H</button>
+    </div>
+    <div class="chart-wrap">
+      <div class="chart cycle-chart" id="chart"></div>
+      <div class="cycle-overlay" id="overlay"></div>
+      <div class="chart-tip" id="tip" hidden></div>
+      <div class="chart-loader" id="chart-loader" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span><span id="loader-text">Memuat chart&hellip;</span>
+      </div>
+    </div>
+    <div class="legend cycle-layers" id="layers">
+      <span class="cyc-group"><span class="aside-lbl">Siklus</span>
+      <button type="button" class="cyc-toggle" data-layer="dcl" title="Tanda DCL yang sudah terjadi (merah = gagal: close harian di bawah low DCL)"><span class="cyc-dot dcl"></span> DCL <span class="cyc-dot failed"></span></button>
+      <button type="button" class="cyc-toggle" data-layer="wcl" title="Tanda WCL yang sudah terjadi (WCL? = kandidat, ✕ merah = gagal: close mingguan di bawah low WCL)"><span class="cyc-dot wcl"></span> WCL</button>
+      <button type="button" class="cyc-toggle" data-layer="wdcl" title="Jendela DCL berikutnya dan ikon ≈ DCL"><span class="cyc-sw dcl"></span> Jendela DCL</button>
+      <button type="button" class="cyc-toggle" data-layer="wwcl" title="Jendela WCL berikutnya dan ikon ≈ WCL"><span class="cyc-sw wcl"></span> Jendela WCL</button>
+      <button type="button" class="cyc-toggle" data-layer="y4" title="Garis 4-year low, jendela 4-year berikutnya, dan ikon ≈ 4Y"><span class="cyc-sw y4"></span> 4-year cycle</button>
+      <button type="button" class="cyc-toggle" data-layer="phase" title="Fase 4-year: ± 3 tahun bull (low → top), ± 1 tahun bear (top → low), jendela top dan ikon ≈ TOP"><span class="cyc-sw phase"></span> Bull/bear 3+1</button></span>
+      <span class="cyc-group"><span class="aside-lbl">Sinyal</span>
+      <button type="button" class="cyc-toggle" data-layer="long" title="Kotak sinyal long: saat DCL terkonfirmasi, stop low DCL, keluar close hari ke-40"><span class="cyc-sw long"></span> Sinyal long</button>
+      <button type="button" class="cyc-toggle" data-layer="short" title="Kotak sinyal short, hanya di fase bear (bulan 36–51 sejak 4-year low): close harian di bawah low DCL, hari ke berapa pun; stop low DCL + 5%, keluar saat DCL berikutnya terkonfirmasi"><span class="cyc-sw short"></span> Sinyal short</button>
+      <button type="button" class="cyc-toggle" data-layer="zone" title="Zona waspada: hari ke-40 siklus DCL sampai DCL berikutnya, dan jendela WCL yang sudah dimulai"><span class="cyc-sw zone"></span> Zona waspada</button></span>
+      <span class="legend-wib"><span class="cyc-dot ghost"></span> ≈ = perkiraan (tengah jendela) · waktu WIB · <span id="live-note"></span></span>
+    </div>
+  </section>
+  <section class="section" id="aturan">
+    <div class="section-head"><h3>Aturan</h3><span class="aside">dipakai halaman ini · info saja, bot tidak trading dari sini</span></div>
+    <div class="sec-body cycle-rules">
+      <details>
+        <summary>4-year cycle dan fase bull/bear</summary>
+        <ul>
+          <li>4-year low yang dipakai: 14 Jan 2015, 15 Des 2018, 21 Nov 2022. Dimasukkan manual di kode setelah terjadi.</li>
+          <li>Jarak antar 4-year low sekitar 48 bulan. Jendela 4-year low berikutnya: bulan 45–51 (48 ± 3 bulan).</li>
+          <li>Teori 3 + 1: sekitar 3 tahun naik (low ke top), lalu sekitar 1 tahun turun (top ke low berikutnya).</li>
+          <li>Fase <b>bull</b>: bulan 0–35 sejak 4-year low terakhir. Fase <b>bear</b>: bulan 36–50. Mulai bulan 51 fase "belum diketahui" sampai 4-year low baru dimasukkan.</li>
+          <li>Mindset: di bull utamakan long, di bear utamakan short; long di bear hanya pantulan.</li>
+        </ul>
+      </details>
+      <details>
+        <summary>DCL (daily cycle low)</summary>
+        <ul>
+          <li>DCL = low harian terendah sejak DCL sebelumnya, dicari mulai hari ke-40 setelah DCL sebelumnya.</li>
+          <li><b>Terkonfirmasi</b> saat close harian naik di atas SMA 10 harian.</li>
+          <li>Sebelum hari ke-40, close di bawah low DCL memindahkan DCL ke low baru itu. Mulai hari ke-40, close harian (bukan wick) di bawah low DCL berarti DCL <b>gagal</b> (tanda merah): bearish, harga cenderung mencari WCL.</li>
+          <li>Jendela DCL berikutnya: 55–75 hari setelah DCL terakhir. Tidak presisi: di data 2020–2025 hanya 9 dari 36 jarak DCL jatuh di jendela ini (median 54 hari).</li>
+          <li>Translation: top sebelum hari ke-30 = kiri (lemah), sesudahnya = kanan (kuat).</li>
+        </ul>
+      </details>
+      <details>
+        <summary>WCL (weekly cycle low)</summary>
+        <ul>
+          <li>WCL = DCL terendah di minggu ke-22 sampai ke-40 setelah WCL sebelumnya, setelah DCL itu terkunci (lewat hari ke-40).</li>
+          <li>Jendela WCL berikutnya: minggu 28–32. WCL bisa datang lebih cepat atau lebih lambat.</li>
+          <li><b>Gagal</b>: close mingguan (bukan wick) di bawah low WCL sebelum WCL berikutnya.</li>
+          <li>Pola di data: di bull, WCL berikutnya cenderung lebih tinggi; di bear, WCL berikutnya cenderung menembus (menginvalidasi) WCL sebelumnya.</li>
+        </ul>
+      </details>
+      <details>
+        <summary>Sinyal long dan short</summary>
+        <ul>
+          <li><b>Long</b> (semua fase): entry di close hari DCL terkonfirmasi. Stop = low DCL. Keluar di close hari ke-40 sejak low DCL, atau kena stop.</li>
+          <li><b>Short</b> (hanya fase bear): entry di close harian pertama di bawah low DCL yang berlaku, hari ke berapa pun; hanya jebol pertama tiap DCL. Stop = low DCL + 5%. Keluar saat DCL berikutnya terkonfirmasi, atau kena stop.</li>
+          <li><b>Zona waspada</b>: hari ke-40 siklus DCL sampai DCL berikutnya terkonfirmasi, dan jendela WCL yang sudah dimulai. Praktik pemilik: long berjalan di-TP penuh begitu masuk zona waspada; short dibiarkan sesuai sinyal.</li>
+          <li>Riwayat 2017 sampai Des 2026 (fee 0.1%): long 102 sinyal, win 34%, PF 2.12; short 33 sinyal, win 57%, PF 3.52. Untung long datang dari sedikit tren besar; sebagian besar long kena stop.</li>
+          <li>Alert Telegram (opsional, di Setting): sinyal baru, sinyal selesai, dan masuk zona waspada.</li>
+        </ul>
+      </details>
+      <details>
+        <summary>Ukuran posisi dan leverage</summary>
+        <ul>
+          <li>Ukuran posisi = saldo × risiko per sinyal ÷ jarak stop. Rugi saat kena stop = risiko × saldo.</li>
+          <li>Leverage maks = leverage tertinggi yang likuidasi isolated-nya masih di luar stop (maintenance margin 0.5%), maksimal 10x. Margin = posisi ÷ leverage.</li>
+          <li>Isi saldo terbaru setiap ada sinyal baru supaya ukuran ikut compounding.</li>
+          <li>Simulasi $1000, 2017 sampai Des 2026, compounding, fee dan funding dihitung: risiko long 2% / short 1% jadi sekitar $3,371 (drawdown 21%); 3% / 1.5% sekitar $5,480 (30%); 5% / 2% sekitar $10,808 (46%). Tanpa likuidasi. Backtest, bukan janji hasil.</li>
+          <li>Margin tetap besar dengan leverage tetap 10x (misalnya $1000 × 10x) menghabiskan akun di 69% titik mulai simulasi.</li>
+        </ul>
+      </details>
+      <p class="note">Hitungan contoh dan info saja, bukan saran investasi.</p>
+    </div>
+  </section>
+</main>
+<script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
+<script type="module" src="/static/cycle.js"></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # Filter Tren di Kode Implementation Plan
 
-Status: Sedang dikerjakan (revisi versi hemat, mulai 2026-12-17; versi pertama tidak lolos)
+Status: Selesai (2026-12-21, commit `45ed6ee..3c1530a`; versi hemat lolos replay, versi pertama tidak lolos)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

@@ -20,9 +20,13 @@
 - Gampang → `haiku`: dokumen, rename, tambah field setting, test sederhana, perubahan tampilan kecil.
 - Sedang → `sonnet`: fitur dengan langkah jelas di plan (endpoint API, halaman web, notifikasi).
 - Sulit → `opus`: logika trading dan uang (Risk Guard, Position Sizer, Trailing Stop, Paper Broker, Daily Brake), timing atau konkurensi, prompt AI, debugging yang penyebabnya belum jelas. Bagian uang dan risiko selalu `opus`.
-- Review hasil task: `sonnet`; untuk task sulit, `opus`.
+- Review hasil task: `sonnet`; untuk task sulit, `opus`. Task gampang tidak perlu subagent reviewer: sesi utama cukup memeriksa diff dan menjalankan pytest.
 - Subagent dijalankan dengan model sesuai label. Task yang tidak saling bergantung dan tidak menyentuh file yang sama boleh jalan bersamaan; yang saling bergantung berurutan.
 - Task yang sangat kecil (beberapa baris) dikerjakan langsung tanpa subagent, karena subagent membaca ulang konteks dari nol.
+- Task yang labelnya sama dengan model sesi utama (misalnya task `opus` saat sesi utama memakai Opus) dikerjakan langsung di sesi utama, bukan dikirim ke subagent model yang sama: modelnya sama, tetapi subagent membaca ulang konteks tanpa cache. Review terpisah untuk task sulit tetap dijalankan.
+- Beberapa task gampang berurutan yang kecil (misalnya changelog, status plan, README) digabung ke satu subagent `haiku`, supaya biaya membaca ulang konteks dibayar sekali.
+- Brief subagent harus padat dan lengkap supaya subagent tidak menjelajah repo sendiri: teks task dari plan (bukan seluruh plan), file dan baris yang relevan, keputusan yang sudah diambil, perintah test, dan apa yang harus dilaporkan balik.
+- Task berikutnya dengan model yang sama dan file yang berkaitan dikirim ke subagent yang sudah ada lewat SendMessage, bukan subagent baru, supaya konteksnya terpakai ulang. Subagent baru hanya untuk model yang berbeda, area kode yang lain, atau saat konteks subagent lama sudah terlalu panjang.
 
 ## Test
 - Jalankan `.venv/bin/pytest` sebelum minta persetujuan merge.

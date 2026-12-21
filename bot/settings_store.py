@@ -20,6 +20,7 @@ class BotSettings:
     max_leverage: int = 20
     llm_model: str = ""
     paper_start_equity: float = 1000.0
+    cycle_alert_telegram: bool = False   # Telegram alerts of the Cycle page signals (info only)
 
 
 _RANGES = {
@@ -34,13 +35,14 @@ _RANGES = {
     "max_leverage": (1, 100),
     "paper_start_equity": (100, 1_000_000),
 }
+_BOOL_FIELDS = {"bot_enabled", "cycle_alert_telegram"}
 _INT_FIELDS = {f.name for f in fields(BotSettings) if f.type in (int, "int")}
 
 
 def _validate(key: str, value):
-    if key == "bot_enabled":
+    if key in _BOOL_FIELDS:
         if not isinstance(value, bool):
-            raise ValueError("bot_enabled: harus boolean")
+            raise ValueError(f"{key}: harus boolean")
         return value
     if key == "llm_model":
         if not isinstance(value, str) or len(value) > 100:

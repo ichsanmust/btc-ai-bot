@@ -70,3 +70,10 @@ def test_new_period_resets_balances(session):
     assert p.id > old.id and p.started_ts == 2_000_000_000
     assert current_period(session).id == p.id
     assert {a.name: a.balance for a in session.query(Account)} == {"AI": 500.0, "T1": 500.0}
+
+
+def test_cycle_alert_setting_bool(session):
+    assert load_settings(session).cycle_alert_telegram is False
+    assert save_settings(session, {"cycle_alert_telegram": True}).cycle_alert_telegram is True
+    with pytest.raises(ValueError, match="cycle_alert_telegram"):
+        save_settings(session, {"cycle_alert_telegram": "yes"})
