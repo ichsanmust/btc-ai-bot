@@ -1,6 +1,6 @@
 # Volatility Breakout (VBO) di bot.backtest — desain dan hasil
 
-Status: Selesai (2026-12-21; VBO tidak lolos: 90 trade OOS < 100 dan R/trade OOS +0,080 < T1 +0,142)
+Status: Selesai (2026-12-21, `4e4bc6b`; VBO tidak lolos: 90 trade OOS < 100 dan R/trade OOS +0,080 < T1 +0,142)
 
 ## 1. Maksud
 
