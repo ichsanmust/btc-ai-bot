@@ -5,7 +5,7 @@ Untuk VPS yang **sudah** menjalankan MEXC AI Setup Scanner di `https://139.190.1
 | | Scanner (sudah ada, jangan disentuh) | BTC AI Bot (baru) |
 |---|---|---|
 | Alamat | `https://139.190.110.105.sslip.io` | `https://btc.139.190.110.105.sslip.io` |
-| Port lokal | `127.0.0.1:8001` | `127.0.0.1:8000` |
+| Port lokal | `127.0.0.1:8001` | `127.0.0.1:8002` (default bot 8001 dipakai scanner) |
 | Folder | `/opt/mexc-ai-setup-scanner` | `/opt/btc-ai-bot` |
 | User Linux | `scanner` | `btcbot` |
 | Service | `mexc-scanner` | `btc-ai-bot` |
@@ -49,7 +49,7 @@ Tidak mengubah apa pun. Catat hasilnya dan laporkan ke pemilik.
 lsb_release -ds; python3 --version
 free -h; df -h /
 systemctl is-active mexc-scanner caddy mysql
-sudo ss -ltnp | grep -E ':(8000|8001|3306|80|443)\b'
+sudo ss -ltnp | grep -E ':(8001|8002|3306|80|443)\b'
 curl -s -o /dev/null -w "scanner lokal: %{http_code}\n" http://127.0.0.1:8001/api/health
 curl -s -o /dev/null -w "scanner publik: %{http_code}\n" https://139.190.110.105.sslip.io/
 sudo cat /etc/caddy/Caddyfile
@@ -61,7 +61,7 @@ sudo mysql -e "SHOW DATABASES LIKE 'btc_ai_bot'; SELECT user,host FROM mysql.use
 **STOP dan tanyakan pemilik bila:**
 
 - `python3 --version` < 3.11 (mis. Ubuntu 22.04 bawaan 3.10): usulkan Python 3.12 dari PPA deadsnakes (`sudo add-apt-repository ppa:deadsnakes/ppa && sudo apt install -y python3.12 python3.12-venv`), tunggu persetujuan, lalu pakai `python3.12 -m venv .venv` di Tahap 2. Python sistem jangan diganti (scanner memakainya).
-- Port **8000** sudah dipakai proses lain → pilih port kosong lain (mis. 8002), lalu pakai port itu di `APP_PORT` (Tahap 3) dan di blok Caddy (Tahap 5).
+- Port **8002** sudah dipakai proses lain → pilih port kosong lain (mis. 8003), lalu pakai port itu di `APP_PORT` (Tahap 3) dan di blok Caddy (Tahap 5).
 - `mexc-scanner`, `caddy`, atau `mysql` tidak `active`, atau scanner tidak menjawab: jangan lanjut; masalah scanner bukan bagian tugas ini.
 - `/etc/caddy/Caddyfile` sudah punya blok `btc.139.190.110.105.sslip.io`, atau user `btcbot` / folder `/opt/btc-ai-bot` / database `btc_ai_bot` sudah ada (instalasi sebelumnya): tanyakan apakah dilanjutkan atau dibersihkan dulu.
 - `free -h` kolom *available* < 400 MB: usulkan swap (lihat Lampiran A) dan tunggu persetujuan.
@@ -108,7 +108,7 @@ sudo -u btcbot sed -i \
   -e "s#^MEXC_BASE_URL=.*#MEXC_BASE_URL=https://contract.mexc.com#" \
   -e "s#^MEXC_WS_URL=.*#MEXC_WS_URL=wss://contract.mexc.com/edge#" \
   -e "s#^APP_HOST=.*#APP_HOST=127.0.0.1#" \
-  -e "s#^APP_PORT=.*#APP_PORT=8000#" \
+  -e "s#^APP_PORT=.*#APP_PORT=8002#" \
   -e "s#^COOKIE_SECURE=.*#COOKIE_SECURE=true#" \
   .env
 sudo chmod 600 .env
@@ -116,7 +116,7 @@ unset DB_PW
 sudo -u btcbot .venv/bin/python -m alembic upgrade head
 ```
 
-Ganti `APP_PORT=8000` bila Tahap 0 memilih port lain. Cek tanpa membuka rahasia:
+Ganti `APP_PORT=8002` bila Tahap 0 memilih port lain. Cek tanpa membuka rahasia:
 
 ```bash
 sudo grep -oE '^[A-Z_]+=' /opt/btc-ai-bot/.env | tr '\n' ' '; echo
@@ -144,7 +144,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now btc-ai-bot
 sleep 8
 sudo systemctl status btc-ai-bot --no-pager | head -n 12
-curl -s http://127.0.0.1:8000/api/health; echo
+curl -s http://127.0.0.1:8002/api/health; echo
 ```
 
 Port diambil dari `APP_PORT` di `.env`, jadi file service tidak perlu diubah. `degraded` di detik-detik awal wajar; ulangi `curl` setelah beberapa detik. Peringatan `belum ada user login` di log normal sampai Tahap 4.
@@ -176,7 +176,7 @@ sudo tee -a /etc/caddy/Caddyfile >/dev/null <<'CADDY'
 # BTC AI Bot (paper trading) - ditambahkan berdampingan dengan scanner
 btc.139.190.110.105.sslip.io {
     encode gzip
-    reverse_proxy 127.0.0.1:8000
+    reverse_proxy 127.0.0.1:8002
 }
 CADDY
 sudo caddy validate --config /etc/caddy/Caddyfile
@@ -197,7 +197,7 @@ Caddy meneruskan header `Host` dan WebSocket (`/ws`) otomatis. Sertifikat subdom
 ## Tahap 6: Verifikasi (kedua app)
 
 ```bash
-curl -s http://127.0.0.1:8000/api/health; echo
+curl -s http://127.0.0.1:8002/api/health; echo
 curl -s -o /dev/null -w "bot publik: %{http_code}\n" https://btc.139.190.110.105.sslip.io/login
 curl -s -o /dev/null -w "scanner lokal: %{http_code}\n" http://127.0.0.1:8001/api/health
 curl -s -o /dev/null -w "scanner publik: %{http_code}\n" https://139.190.110.105.sslip.io/
@@ -217,7 +217,7 @@ cd /opt/btc-ai-bot
 sudo -u btcbot git pull
 sudo -u btcbot .venv/bin/pip install -r requirements.txt
 sudo systemctl restart btc-ai-bot
-curl -s http://127.0.0.1:8000/api/health; echo
+curl -s http://127.0.0.1:8002/api/health; echo
 ```
 
 Migrasi database jalan otomatis saat bot start. Hanya service `btc-ai-bot` yang direstart; scanner tidak terpengaruh.
@@ -280,7 +280,7 @@ Lewati bila `swapon --show` sudah menampilkan swap.
 | `caddy validate` gagal setelah menambah blok | salah ketik di blok baru | kembalikan backup Caddyfile, perbaiki, validate lagi; jangan reload sebelum valid |
 | Scanner ikut tidak bisa diakses | Caddyfile rusak / Caddy di-restart | kembalikan backup Caddyfile, `sudo systemctl reload caddy`; cek `journalctl -u caddy` |
 | `502 Bad Gateway` di alamat bot | bot tidak jalan / port beda dengan blok Caddy | `systemctl status btc-ai-bot`; samakan `APP_PORT` di `.env` dengan `reverse_proxy` |
-| `address already in use` di log bot | port 8000 dipakai proses lain | pilih port lain di `.env` dan blok Caddy, restart bot, reload Caddy |
+| `address already in use` di log bot | port 8002 dipakai proses lain | pilih port lain di `.env` dan blok Caddy, restart bot, reload Caddy |
 | Sertifikat subdomain tidak terbit | IP di nama sslip.io salah | pastikan `btc.<IP_VPS>.sslip.io` memakai IP publik VPS yang benar |
 | Login / Setting dibalas 403 | dashboard dibuka lewat alamat lain (IP langsung) | selalu buka lewat `https://btc.139.190.110.105.sslip.io` |
 | Login berhasil lalu keluar lagi | akses lewat HTTP dengan `COOKIE_SECURE=true` | akses lewat HTTPS |

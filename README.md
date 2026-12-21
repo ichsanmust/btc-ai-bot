@@ -48,7 +48,7 @@ cp .env.example .env     # lalu isi
 .venv/bin/python -m bot
 ```
 
-Buka `http://127.0.0.1:8000`, login. Migrasi database jalan otomatis. Cek kesehatan: `curl http://127.0.0.1:8000/api/health`. Satu proses, satu worker, bind `127.0.0.1` (host/port lewat `APP_HOST` / `APP_PORT`).
+Buka `http://127.0.0.1:8001`, login. Migrasi database jalan otomatis. Cek kesehatan: `curl http://127.0.0.1:8001/api/health`. Satu proses, satu worker, bind `127.0.0.1` (host/port lewat `APP_HOST` / `APP_PORT`).
 
 `COOKIE_SECURE=true` hanya untuk akses lewat HTTPS (VPS); di lokal HTTP biarkan `false`.
 

@@ -3,5 +3,5 @@
 # Caddy meneruskan header Host dan WebSocket (/ws) secara otomatis.
 203.0.113.10.sslip.io {
     encode gzip
-    reverse_proxy 127.0.0.1:8000
+    reverse_proxy 127.0.0.1:8001
 }

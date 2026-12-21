@@ -17,7 +17,7 @@ Padanan lokal dari [`deploy-vps.md`](deploy-vps.md): launchd menggantikan system
 2. **Langkah yang dijalankan pemilik** (butuh password yang diketik): Tahap 4 (`scripts/local.sh db`, password root MySQL) dan Tahap 5 (`set-password`). Agent menyiapkan perintahnya, misalnya di tab terminal, lalu menunggu pemilik selesai; setelah itu agent memverifikasi.
 3. **Jangan memakai perintah yang tidak pernah selesai** (`scripts/local.sh logs`, `tail -f`) untuk dirimu sendiri; pakai `tail -n 50 data/logs/bot.log`.
 4. Memasang layanan launchd (Tahap 6B) menulis file di `~/Library/LaunchAgents` dan menjalankan bot otomatis setiap login: **tanyakan pemilik dulu** apakah ingin cara A (manual) atau B (layanan).
-5. Hanya **satu** bot yang boleh jalan (port 8000). Jangan menjalankan `scripts/seed_demo.py` ke database asli.
+5. Hanya **satu** bot yang boleh jalan (port 8001). Jangan menjalankan `scripts/seed_demo.py` ke database asli.
 6. **Paper saja:** tidak ada API key MEXC di mana pun.
 
 **Tanyakan ke pemilik:** cara jalan A atau B (Tahap 6), username login (default `admin`), dan apakah `contract.mexc.com` bisa diakses dari jaringannya (Tahap 0 mengecek ini).
@@ -27,7 +27,7 @@ Padanan lokal dari [`deploy-vps.md`](deploy-vps.md): launchd menggantikan system
 ## Aturan (sama dengan VPS)
 
 - Rahasia (key NanoGPT, token Telegram, password DB) **hanya di `.env`** (chmod 600, tidak di-commit).
-- Satu proses, satu worker, bind `127.0.0.1:8000`. Jangan ubah `APP_HOST` ke `0.0.0.0` (dashboard jadi bisa diakses dari jaringan Wi-Fi).
+- Satu proses, satu worker, bind `127.0.0.1:8001`. Jangan ubah `APP_HOST` ke `0.0.0.0` (dashboard jadi bisa diakses dari jaringan Wi-Fi).
 - `COOKIE_SECURE=false` di lokal (HTTP). `true` hanya di VPS dengan HTTPS.
 
 ---
@@ -39,7 +39,7 @@ cd "<folder project>"
 for p in python3.13 python3.12 python3.11 python3; do command -v $p >/dev/null && echo "$p: $($p --version)"; done
 nc -z 127.0.0.1 3306 && echo "MySQL jalan" || echo "MySQL TIDAK jalan"
 ls /usr/local/mysql/bin/mysql 2>/dev/null || command -v mysql || echo "klien mysql tidak ditemukan"
-lsof -nP -iTCP:8000 -sTCP:LISTEN || echo "port 8000 kosong"
+lsof -nP -iTCP:8001 -sTCP:LISTEN || echo "port 8001 kosong"
 test -f .env && echo ".env sudah ada" || echo ".env belum ada"
 launchctl print gui/$(id -u)/com.btc-ai-bot >/dev/null 2>&1 && echo "layanan launchd terpasang" || echo "layanan launchd tidak terpasang"
 curl -s -o /dev/null -w "contract.mexc.com: %{http_code}\n" --max-time 8 https://contract.mexc.com/api/v1/contract/ping || echo "contract.mexc.com: GAGAL (pakai mirror .fm)"
@@ -49,7 +49,7 @@ curl -s -o /dev/null -w "contract.mexc.com: %{http_code}\n" --max-time 8 https:/
 
 - Tidak ada Python ≥ 3.11 (`python3` bawaan macOS adalah 3.9): pasang dari python.org atau `brew install python@3.12`.
 - MySQL tidak jalan atau tidak terpasang: pasang MySQL 8 (installer resmi dev.mysql.com atau `brew install mysql`). Installer resmi: **System Settings → MySQL** → *Start MySQL Server* dan centang *Start MySQL when your computer starts up*. Homebrew: `brew services start mysql`.
-- Port 8000 sudah dipakai (bot lain masih jalan).
+- Port 8001 sudah dipakai (bot lain atau app lain masih jalan).
 
 ---
 
@@ -154,7 +154,7 @@ Menulis `~/Library/LaunchAgents/com.btc-ai-bot.plist` dan langsung menjalankan b
 - dibungkus `caffeinate -i -s` sehingga Mac tidak tidur selama bot jalan (lihat Tahap 9);
 - log ke `data/logs/bot.log`.
 
-Pastikan port 8000 kosong dulu (tidak ada bot manual yang jalan). Melepas layanan: `scripts/local.sh uninstall`.
+Pastikan port 8001 kosong dulu (tidak ada bot manual yang jalan). Melepas layanan: `scripts/local.sh uninstall`.
 
 ---
 
@@ -162,12 +162,12 @@ Pastikan port 8000 kosong dulu (tidak ada bot manual yang jalan). Melepas layana
 
 ```bash
 sleep 8
-curl -s http://127.0.0.1:8000/api/health; echo
+curl -s http://127.0.0.1:8001/api/health; echo
 scripts/local.sh status          # khusus cara B
 tail -n 50 data/logs/bot.log     # khusus cara B; cara A: lihat terminal bot
 ```
 
-Sehat bila `"status":"ok"`, `"db":true`, `"feed_connected":true`, `"loops_ok":true` (`degraded` di detik-detik awal wajar). Pemilik membuka `http://127.0.0.1:8000`, login, dan memastikan header **Feed live**, kartu **Status sistem** terisi, dan **Setting → Tes koneksi** (Telegram dan model AI) berhasil.
+Sehat bila `"status":"ok"`, `"db":true`, `"feed_connected":true`, `"loops_ok":true` (`degraded` di detik-detik awal wajar). Pemilik membuka `http://127.0.0.1:8001`, login, dan memastikan header **Feed live**, kartu **Status sistem** terisi, dan **Setting → Tes koneksi** (Telegram dan model AI) berhasil.
 
 Peringatan yang normal di log bila belum diisi: `NANOGPT_API_KEY kosong`, `LLM_MODEL kosong`.
 
@@ -247,7 +247,7 @@ Restore: `gunzip -c file.sql.gz | mysql -u root -p btc_ai_bot`.
 | `status` menunjukkan `last exit code` ≠ 0 dan bot terus restart (cara B) | `tail -n 100 data/logs/bot.log`; biasanya MySQL mati atau `DATABASE_URL` salah |
 | `Can't connect to MySQL server on '127.0.0.1'` | start MySQL (Tahap 0), lalu restart bot |
 | `Access denied for user 'btc_user'` | jalankan lagi `scripts/local.sh db` |
-| `address already in use` port 8000 | ada bot lain jalan (manual atau layanan); hentikan salah satunya |
+| `address already in use` port 8001 | ada bot lain jalan (manual atau layanan); hentikan salah satunya |
 | Tidak bisa login, "belum ada user login" di log | Tahap 5 |
 | AI tidak pernah memutuskan | isi `NANOGPT_API_KEY` dan `LLM_MODEL`, restart; cek **Setting → Tes model AI** |
 | Bot berhenti saat lid ditutup | normal di macOS; lihat Tahap 9 |
