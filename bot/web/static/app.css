@@ -1262,3 +1262,15 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.74); }
 .cyc-field-in { display: inline-flex; align-items: center; gap: 6px; }
 .cyc-unit { color: var(--muted); }
 @media (max-width: 767px) { .cyc-calc-cells { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cyc-calc { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .cyc-calc .cyc-field:first-child { grid-column: 1 / -1; } .cyc-calc .cyc-num { width: 100%; min-width: 0; } }
+
+/* Pengelompokan baris akun: AI vs tanpa AI (Performa, Ringkas periode) */
+tr.group-row td { padding-top: 14px; padding-bottom: 6px; font-size: var(--fs-xs); font-weight: 700; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); }
+td.sub { padding-left: 28px; }
+td.sub::before { content: "\21B3\00A0"; color: var(--muted); }
+.group-title { display: flex; align-items: baseline; gap: 10px; margin: 24px 0 10px; font-size: var(--fs-title); font-weight: 700; }
+.group-title .aside { font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
+@media (max-width: 767px) {
+  .table-blocks tr.group-row { padding-top: 14px; padding-bottom: 6px; }
+  .table-blocks td.sub { padding-left: 0 !important; font-weight: 400; }
+}

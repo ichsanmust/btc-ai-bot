@@ -55,6 +55,7 @@ class T1Baseline:
         self.label = LABELS.get(self.account, self.account)
         self.state_key = STATE_KEY if self.account == ACCOUNT else f"{self.account.lower()}_arm"
         self.long_only = long_only
+        self.category = "T1" if self.account == ACCOUNT else self.account  # kategori trade: T1 / T1L
         self.session_factory = session_factory
         self.broker = broker
         self.notifier = notifier
@@ -121,7 +122,7 @@ class T1Baseline:
         if order is None:
             log.warning("%s %s @ %.2f skipped: leverage/liquidation guard", self.account, side, price)
             return [(f"{self.label}: {side} @ {price:.1f} dilewati (leverage/likuidasi)", now, None, False)]
-        t = self.broker.open(order, "T1", T1_PARAMS["max_hours"], now, price=price)
+        t = self.broker.open(order, self.category, T1_PARAMS["max_hours"], now, price=price)
         return [(fmt_filled(t), now, t.id, True)]
 
     def _event_msgs(self, events: list[BrokerEvent]) -> list[tuple]:

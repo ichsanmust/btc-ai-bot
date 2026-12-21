@@ -10,6 +10,8 @@ from bot.ai.agents import TREND_FILTER_MODEL
 from bot.models import Account, AIDecision, Counterfactual, PaperPeriod, Trade
 
 T1_EXPECTED = {"pf": 1.24, "win_rate": 32.2, "trades_per_month": 4.6, "avg_r": 0.165}
+# T1-LONG: backtest resmi 2020-01..2025-11, 174 trade (docs/superpowers/specs/2026-12-21-backtest-t1-long-design.md)
+T1L_EXPECTED = {"pf": 1.49, "win_rate": 35.1, "trades_per_month": 2.45, "avg_r": 0.335}
 TARGET_TRADES = 50
 TARGET_PF = 1.2
 ACTIONS = ("CLOSE_NOW", "PARTIAL_CLOSE", "TIGHTEN_SL", "RELEASE_TP")
@@ -173,4 +175,5 @@ def performance_summary(session: Session, period_id: int | None) -> dict:
                      "target_pf": TARGET_PF,
                      "beats_t1": None if ai_pf is None or t1_pf is None else ai_pf > t1_pf},
         "t1_expected": T1_EXPECTED,
+        "t1l_expected": T1L_EXPECTED,
     }

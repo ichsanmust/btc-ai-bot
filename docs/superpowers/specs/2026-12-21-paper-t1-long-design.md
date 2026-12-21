@@ -14,7 +14,7 @@ Keputusan ini mengubah keputusan 16 Des (fokus paper test, tanpa mode baru). Pem
 |---|---|
 | Kode akun | `T1L`, label "T1-LONG" |
 | Aturan | Sama persis dengan T1 (`t1_arm`: Donchian 55 4h, SL 2× ATR14 4h, TP 5R, maks 168 jam, risiko 1%, tanpa Daily Brake); stop bawah diabaikan, jadi hanya long |
-| Kode | Kelas `T1Baseline` yang sama, dengan `long_only=True`. Arm disimpan di `bot_state` kunci `t1l_arm`. Kategori trade tetap `T1` |
+| Kode | Kelas `T1Baseline` yang sama, dengan `long_only=True`. Arm disimpan di `bot_state` kunci `t1l_arm`. Kategori trade `T1L` (sejak 21 Des malam, sebelum ada trade T1-LONG; awalnya `T1`) |
 | Modal | `paper_start_equity` ($1.000), dibuat otomatis saat start (`seed_defaults`), di periode paper yang sedang jalan |
 | Periode baru | Ikut direset bersama AI dan T1 |
 | Telegram | Ya, sama seperti T1, berlabel "T1-LONG" |

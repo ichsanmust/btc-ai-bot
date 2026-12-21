@@ -47,10 +47,14 @@ function renderCurve(perf, key) {
 }
 
 // ---- tables ----------------------------------------------------------------------------
+function groupRow(label, cols) {
+  return el("tr", { class: "group-row" }, el("td", { colspan: String(cols), text: label }));
+}
+
 function statRow(label, s, muted = false) {
   const has = s.trades > 0;
   return el("tr", {},
-    el("td", { class: muted ? "muted" : "", text: label }),
+    el("td", { class: muted ? "muted sub" : "", text: label }),
     el("td", { class: "r num", text: String(s.trades), "data-label": "Trade" }),
     el("td", { class: "r num", text: has ? pct(s.win_rate) : "—", "data-label": "Win" }),
     el("td", { class: muted ? "r" : "r big-r", "data-label": "Total R" }, has ? fmtR(s.total_r, "") : "—"),
@@ -59,9 +63,9 @@ function statRow(label, s, muted = false) {
     el("td", { class: "r", "data-label": "Max DD R" }, has ? fmtR(s.max_dd_r, "") : "—"));
 }
 
-function expectedRow(e) {
+function expectedRow(e, label) {
   return el("tr", {},
-    el("td", { class: "muted", text: "T1 ekspektasi backtest" }),
+    el("td", { class: "muted sub", text: label }),
     el("td", { class: "r num muted", text: `${fmtNum(e.trades_per_month, 1)}/bln`, "data-label": "Trade" }),
     el("td", { class: "r num muted", text: pct(e.win_rate), "data-label": "Win" }),
     el("td", { class: "r muted", text: "—", "data-label": "Total R" }),
@@ -76,13 +80,16 @@ function renderStats(perf) {
     el("thead", {}, el("tr", {}, ["", "Trade", "Win", "Total R", "Avg R", "PF", "Max DD R"].map((h, i) =>
       el("th", { class: i ? "r" : "", text: h })))),
     el("tbody", {},
+      groupRow("Akun AI · Entry Agent + Position Manager", 7),
       statRow("AI", st.AI),
-      statRow("AI FIRST", st.AI_FIRST, true),
-      statRow("AI REENTRY", st.AI_REENTRY, true),
-      statRow("AI FLIP", st.AI_FLIP, true),
+      statRow("FIRST · entry biasa", st.AI_FIRST, true),
+      statRow("REENTRY · masuk lagi setelah stop hunt", st.AI_REENTRY, true),
+      statRow("FLIP · Position Manager balik arah", st.AI_FLIP, true),
+      groupRow("Tanpa AI · aturan tetap (pembanding)", 7),
       statRow("T1 Baseline", st.T1),
+      expectedRow(perf.t1_expected, "T1 ekspektasi backtest"),
       st.T1L ? statRow("T1-LONG", st.T1L) : null,
-      expectedRow(perf.t1_expected))));
+      perf.t1l_expected ? expectedRow(perf.t1l_expected, "T1-LONG ekspektasi backtest") : null)));
 }
 
 function mvhRow(label, d, muted = false) {
