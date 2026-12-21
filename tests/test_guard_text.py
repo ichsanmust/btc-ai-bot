@@ -49,6 +49,7 @@ DETAILS = {
     "too_close_to_price": dict(dist=50, atr1h=500, atr_mult=0.1, limit_mult=0.3, limit_dist=150),
     "bep_zone": dict(lock_r=0.1, min_r=0.5),
     "r_too_low": dict(r_now=0.6, min_r=1.0),
+    "trend_mismatch": dict(action="SHORT", allowed="LONG", trend_4h="UP", trend_1d="UP"),
     "not_enough_profit": dict(profit_r=1.1, need_r=1.5),
     "max_entries": dict(entries=5, max=5),
     "losing_streak": dict(streak=3, max=3),
@@ -124,3 +125,8 @@ def test_none_detail_values_fall_back():
     for code, d in DETAILS.items():
         k = next(iter(d))
         assert explain_guard_reason(code, dict(d, **{k: None})) == explain_guard_reason(code)
+
+
+def test_trend_mismatch_format():
+    t = explain_guard_reason("trend_mismatch", DETAILS["trend_mismatch"])
+    assert t.startswith("AI memilih SHORT, filter tren hanya mengizinkan LONG (tren 4h UP, 1d UP)")

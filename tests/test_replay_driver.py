@@ -26,6 +26,15 @@ WARMUP_H = 240  # > 55 candle 4h untuk T1, > 15 candle 1h untuk ATR
 BASE = 100_000.0
 
 
+LONG_OK = {"trend_4h": "UP", "trend_1d": "UP", "allowed": "LONG"}
+
+
+@pytest.fixture(autouse=True)
+def trend_allows_long(monkeypatch):
+    """Seri sintetis tidak dirancang untuk filter tren; uji mesin replay dengan arah LONG diizinkan."""
+    monkeypatch.setattr("bot.market.context.trend_filter", lambda *a: dict(LONG_OK))
+
+
 @dataclass(frozen=True)
 class W:
     """Pengganti Window dengan panjang bebas (Window asli selalu 14 hari)."""
@@ -348,3 +357,15 @@ async def test_series_ending_with_open_trade_stops_data_end(tmp_path):
     assert res.stopped == "data_end"
     assert res.open_at_stop["AI"] == 1
     assert_fake_clock(res)
+
+
+async def test_trend_filter_skip_logs_no_trade_without_llm(tmp_path, monkeypatch):
+    monkeypatch.setattr("bot.market.context.trend_filter",
+                        lambda *a: {"trend_4h": "FLAT", "trend_1d": "UP", "allowed": None})
+    llm = ScriptedLLM(entry=long_at(1.0, 2.0, once=True))
+    res, counting = await run(tmp_path, 12, lambda dt: BASE + wiggle(dt, 100), llm, 6)
+    assert [k for k, _ in llm.prompts if k == "ENTRY"] == []
+    with db(res) as s:
+        rows = s.query(AIDecision).filter_by(model="trend-filter").all()
+        assert rows and all(r.action == "NO_TRADE" and r.prompt_tokens == 0 for r in rows)
+        assert s.query(Trade).filter_by(account="AI").count() == 0

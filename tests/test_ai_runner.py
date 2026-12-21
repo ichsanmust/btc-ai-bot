@@ -73,9 +73,10 @@ class FakeMarket:
 
     def __init__(self):
         self.atr = ATR
+        self.trend = {"trend_4h": "UP", "trend_1d": "UP", "allowed": "LONG"}
 
     async def context(self, now):
-        return {"now": now}
+        return {"now": now, "trend_filter": dict(self.trend)}
 
     def atr1h(self):
         return self.atr
@@ -581,3 +582,76 @@ async def test_reverse_rejection_uses_colon_prefix_and_detail(rig, rec_fmt):
     assert rec_fmt["rejected"] == [("Position Manager", "reverse: rr_too_low", None, d)]
     acts = [m for t, m in hub.msgs if t == "activity" and m["guard_reason"] == "reverse: rr_too_low"]
     assert len(acts) == 1 and acts[0]["guard_detail"] == d
+
+
+FLAT = {"trend_4h": "FLAT", "trend_1d": "UP", "allowed": None}
+
+
+class SkipRec:
+    def __init__(self, ea):
+        self.rows = []
+        ea.record_skip = lambda mode, trigger, reason, ts: self.rows.append((mode, trigger, reason, ts)) or 900 + len(self.rows)
+
+
+def acts(hub):
+    return [d for t, d in hub.msgs if t == "activity"]
+
+
+async def test_entry_skipped_when_trend_not_aligned(rig):
+    runner, broker, ea, pm, notifier, hub, market = rig
+    rec = SkipRec(ea)
+    market.trend = dict(FLAT)
+    await runner.on_hour_close(T0, PRICE)
+    assert ea.calls == [] and broker.active_trade() is None
+    assert len(rec.rows) == 1
+    mode, trigger, reason, ts = rec.rows[0]
+    assert (mode, trigger, ts) == ("ENTRY", "HOUR_CLOSE", T0)
+    assert "4h FLAT" in reason and "1d UP" in reason
+
+
+async def test_skip_activity_only_on_change(rig):
+    runner, broker, ea, pm, notifier, hub, market = rig
+    rec = SkipRec(ea)
+    market.trend = dict(FLAT)
+    for i in range(3):
+        await runner.on_hour_close(T0 + i * 3600, PRICE)
+    assert len(rec.rows) == 3
+    assert len([a for a in acts(hub) if "Filter tren" in str(a)]) == 1
+    market.trend = {"trend_4h": "UP", "trend_1d": "UP", "allowed": "LONG"}
+    ea.answers.append(EntryDecision(action="NO_TRADE", reason="tunggu level"))
+    await runner.on_hour_close(T0 + 3 * 3600, PRICE)
+    assert len(ea.calls) == 1
+    market.trend = dict(FLAT)
+    await runner.on_hour_close(T0 + 4 * 3600, PRICE)
+    assert len([a for a in acts(hub) if "Filter tren" in str(a)]) == 2
+
+
+async def test_brake_checked_before_trend_filter(rig, session_factory):
+    runner, broker, ea, pm, notifier, hub, market = rig
+    rec = SkipRec(ea)
+    with session_factory() as s:
+        save_settings(s, {"max_entries_per_day": 1})
+    ea.answers.append(long_entry())
+    await runner.on_hour_close(T0, PRICE)
+    broker.close(broker.active_trade().id, PRICE, T0 + 60)
+    assert broker.active_trade() is None
+    market.trend = dict(FLAT)
+    await runner.on_hour_close(T0 + 3600, PRICE)
+    assert rec.rows == []
+
+
+async def test_opposite_direction_rejected(rig):
+    runner, broker, ea, pm, notifier, hub, market = rig
+    ea.answers.append(EntryDecision(action="SHORT", entry=PRICE, stop_loss=100_700.0, take_profit=98_600.0,
+                                    reason="balik"))
+    await runner.on_hour_close(T0, PRICE)
+    assert broker.active_trade() is None
+    assert ea.marks[1] == ("REJECTED", "trend_mismatch")
+    assert ea.details[1] == {"action": "SHORT", "allowed": "LONG", "trend_4h": "UP", "trend_1d": "UP"}
+
+
+async def test_allowed_direction_opens(rig):
+    runner, broker, ea, pm, notifier, hub, market = rig
+    ea.answers.append(long_entry())
+    await runner.on_hour_close(T0, PRICE)
+    assert broker.active_trade() is not None and ea.marks[1] == ("ACCEPTED", None)

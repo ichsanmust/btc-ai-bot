@@ -4,6 +4,7 @@ import math
 from datetime import datetime, timezone
 
 from bot.market.indicators import adx, atr_simple, ema, rsi
+from bot.market.trend import trend_filter
 from bot.market.types import Candle, Funding
 
 H = 3600
@@ -85,6 +86,7 @@ def build_market_context(c1h: list[Candle], c4h: list[Candle], c1d: list[Candle]
         "candles_4h": _rows(c4h, 30),
         "candles_1d": _rows(c1d, 14),
         "indicators": ind,
+        "trend_filter": trend_filter(price, ind["ema20_4h"], ind["ema50_4h"], c1d),
         "levels": levels,
         "funding": {"rate": funding.rate, "next_settle_utc": _iso(funding.next_settle_ts)},
         "open_interest": {"change_1h_pct": _oi_change_pct(oi, now, H),

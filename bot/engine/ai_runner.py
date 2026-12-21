@@ -79,6 +79,7 @@ class AIRunner:
         self._busy = asyncio.Lock()  # one agent decision at a time
         self.current: dict | None = None  # LLM call in flight, for the dashboard's Status card
         self._tasks: set[asyncio.Task] = set()
+        self._trend_skip_state: tuple[str, str] | None = None  # last (trend_4h, trend_1d) skipped, for activity
         with session_factory() as s:
             self._pending = get_state(s, "pending_reentry")
 
@@ -178,9 +179,15 @@ class AIRunner:
             await self._brake_notice(reason, new, now, detail)
             return
         mode = "REENTRY" if category == "REENTRY" else "ENTRY"
+        context = await self.market.context(now)
+        tf = context["trend_filter"]
+        if tf["allowed"] is None:
+            self._skip_trend(tf, mode, trigger, now)
+            return
+        self._trend_skip_state = None
         model = self._model(settings)
         d, did = await self._ask("Entry Agent", trigger, model, now, None, self.entry_agent.decide(
-            context=await self.market.context(now), status=self._status(now, category), mode=mode, trigger=trigger,
+            context=context, status=self._status(now, category), mode=mode, trigger=trigger,
             model=model, sl_event=sl_event, ts=lambda: self._latest(now, price)[0]))
         await self._check_failures(self.entry_agent, "Entry Agent")
         now, price = self._latest(now, price)
@@ -190,12 +197,27 @@ class AIRunner:
         self._activity("Entry Agent", f"{d.action} - {d.reason}", now)
         if d.action == "NO_TRADE":
             return
+        if d.action != tf["allowed"]:
+            detail = {"action": d.action, "allowed": tf["allowed"], "trend_4h": tf["trend_4h"],
+                      "trend_1d": tf["trend_1d"]}
+            self.entry_agent.mark(did, "REJECTED", "trend_mismatch", detail)
+            await self._rejected("Entry Agent", d, "trend_mismatch", now, detail=detail)
+            return
         trade, reason, detail = await self._open(d, category, did, price, now)
         if trade is None:
             self.entry_agent.mark(did, "REJECTED", reason, detail)
             await self._rejected("Entry Agent", d, reason, now, detail=detail)
         else:
             self.entry_agent.mark(did, "ACCEPTED")
+
+    def _skip_trend(self, tf: dict, mode: str, trigger: str, now: int) -> None:
+        """Trend 4h/1d not aligned: log NO_TRADE without calling the LLM; activity only when the state changes."""
+        reason = f"Filter tren: 4h {tf['trend_4h']}, 1d {tf['trend_1d']} tidak searah, Entry Agent tidak dipanggil"
+        self.entry_agent.record_skip(mode, trigger, reason, now)
+        state = (tf["trend_4h"], tf["trend_1d"])
+        if state != self._trend_skip_state:
+            self._trend_skip_state = state
+            self._activity("Entry Agent", reason, now)
 
     async def _open(self, d, category: str, decision_id: int, price: float,
                     now: int) -> tuple[Trade | None, str | None, dict | None]:

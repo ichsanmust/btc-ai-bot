@@ -90,9 +90,15 @@ def _label(iso: str, daily: bool) -> str:
     return iso[5:10] if daily else f"{iso[5:10]} {iso[11:16]}"
 
 
+# Dipakai kode (filter tren melewati jam), tidak ditunjukkan ke AI: AI menilai tren sendiri.
+_HIDDEN_KEYS = {"trend_filter"}
+
+
 def _prompt_context(context: dict) -> dict:
     out = {}
     for k, v in context.items():
+        if k in _HIDDEN_KEYS:
+            continue
         if k in _CANDLE_KEYS and isinstance(v, list):
             v = [[_label(r[0], _CANDLE_KEYS[k]), *(_num(x) for x in r[1:])] for r in v]
         out[k] = v

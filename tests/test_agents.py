@@ -94,3 +94,14 @@ async def test_agent_uses_supplied_timestamp_or_callable(session_factory, sessio
     pm = PositionManager(FakeLLM([json.dumps({"action": "HOLD", "reason": "ok"})]), session_factory)
     _, did2 = await pm.decide({}, {}, {}, "ROUTINE", "m", trade_id=5, ts=lambda: 1_700_000_456)
     assert session.get(AIDecision, did2).ts == 1_700_000_456
+
+
+def test_record_skip_writes_no_trade_zero_tokens(session_factory, session):
+    ea = EntryAgent(FakeLLM([]), session_factory)
+    did = ea.record_skip("REENTRY", "HOUR_CLOSE", "Filter tren: 4h FLAT, 1d UP", 1234)
+    row = session.get(AIDecision, did)
+    assert (row.role, row.agent, row.model, row.action, row.status) == (
+        "REENTRY", "Entry Agent", "trend-filter", "NO_TRADE", "NO_ACTION")
+    assert (row.prompt_tokens, row.completion_tokens, row.ts, row.trigger) == (0, 0, 1234, "HOUR_CLOSE")
+    assert json.loads(row.parsed)["reason"] == "Filter tren: 4h FLAT, 1d UP"
+    assert json.loads(row.parsed)["action"] == "NO_TRADE"

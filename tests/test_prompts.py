@@ -100,3 +100,13 @@ def test_entry_prompt_is_selective():
     assert '{"action": "LONG|SHORT|NO_TRADE"' in ENTRY_SYSTEM
     sys_, _ = build_entry_prompt(CTX, STATUS, "REENTRY")
     assert "NO_TRADE adalah jawaban bawaan" in sys_
+
+
+def test_trend_filter_not_shown_to_ai():
+    # versi hemat: filter kode hanya melewati jam; AI menilai tren sendiri seperti entry-tighten
+    ctx = {"price": 100000, "trend_filter": {"trend_4h": "UP", "trend_1d": "UP", "allowed": "LONG"}}
+    _, user = build_entry_prompt(ctx, STATUS, "ENTRY")
+    assert "trend_filter" not in user and "allowed" not in user
+    _, user = build_manage_prompt(ctx, STATUS, POS, "HOUR_CLOSE")
+    assert "trend_filter" not in user
+    assert "trend_filter" not in ENTRY_SYSTEM

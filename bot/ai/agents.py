@@ -10,6 +10,8 @@ from bot.ai.prompts import build_entry_prompt, build_manage_prompt
 from bot.ai.schemas import EntryDecision, ManageDecision, parse_json_object
 from bot.models import AIDecision
 
+TREND_FILTER_MODEL = "trend-filter"
+
 
 @dataclass
 class _Outcome:
@@ -17,7 +19,7 @@ class _Outcome:
     raw: str
     prompt_tokens: int | None
     completion_tokens: int | None
-    latency_ms: int
+    latency_ms: int | None
 
 
 def _add(a: int | None, b: int | None) -> int | None:
@@ -92,6 +94,12 @@ class EntryAgent(_Agent):
         system, user = build_entry_prompt(context, status, mode, sl_event)
         out = await self._call(model, system, user, EntryDecision)
         return out.decision, self._log(mode, trigger, model, system, user, out, ts=ts)
+
+    def record_skip(self, mode: str, trigger: str, reason: str, ts: int) -> int:
+        """NO_TRADE from the code trend filter: logged like a decision, without an LLM call (0 tokens)."""
+        d = EntryDecision(action="NO_TRADE", reason=reason)
+        out = _Outcome(decision=d, raw="", prompt_tokens=0, completion_tokens=0, latency_ms=None)
+        return self._log(mode, trigger, TREND_FILTER_MODEL, "", reason, out, ts=ts)
 
 
 class PositionManager(_Agent):

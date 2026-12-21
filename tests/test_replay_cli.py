@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import pytest
 
 import bot.replay.cli as cli
+from test_replay_driver import trend_allows_long  # noqa: F401  (autouse fixture)
 from test_replay_driver import BASE, H, START, ScriptedLLM, env, long_at, make_series, wiggle
 
 

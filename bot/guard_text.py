@@ -25,6 +25,7 @@ GUARD_REASON_ID = {
     "bot_disabled": "bot sedang dinonaktifkan di Setting",
     "atr_unavailable": "data ATR 1h belum tersedia",
     "trade_active": "masih ada posisi atau order aktif",
+    "trend_mismatch": "arah entry tidak sesuai filter tren 4h+1d",
 }
 
 
@@ -141,6 +142,13 @@ def _r_low(d):
     return f"Posisi baru {_signed(d['r_now'])}R, minimal {float(d['min_r']):+.2f}R pada cek rutin", None, None
 
 
+def _trend(d):
+    if not _need(d, "action", "allowed", "trend_4h", "trend_1d"):
+        return None
+    return (f"AI memilih {d['action']}, filter tren hanya mengizinkan {d['allowed']} "
+            f"(tren 4h {d['trend_4h']}, 1d {d['trend_1d']})"), None, None
+
+
 def _profit(d):
     if not _need(d, "profit_r", "need_r"):
         return None
@@ -185,6 +193,7 @@ _BUILDERS = {
     "too_close_to_price": _too_close,
     "bep_zone": _bep,
     "r_too_low": _r_low,
+    "trend_mismatch": _trend,
     "not_enough_profit": _profit,
     "max_entries": _entries,
     "losing_streak": _streak,
