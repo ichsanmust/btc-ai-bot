@@ -29,7 +29,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
-- `HASH` Replay bisa di-pause dan dilanjutkan: jawaban LLM disimpan per run, `run --resume <run_dir>` melanjutkan run yang terputus, dan panggilan LLM yang gagal (laptop tidur, 429) diulang otomatis sebelum replay berhenti rapi. Detail: README bagian Replay historis. Deploy: lokal sejak 21 Des (alat replay, bot live tidak berubah)
+- `9a9bd96` Replay bisa di-pause dan dilanjutkan: jawaban LLM disimpan per run, `run --resume <run_dir>` melanjutkan run yang terputus, dan panggilan LLM yang gagal (laptop tidur, 429) diulang otomatis sebelum replay berhenti rapi. Detail: README bagian Replay historis. Deploy: lokal sejak 21 Des (alat replay, bot live tidak berubah)
 
 ## 2026-12-19
 
