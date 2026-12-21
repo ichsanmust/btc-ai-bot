@@ -26,7 +26,7 @@ from bot.models import Trade
 from bot.notifier import Notifier
 from bot.performance import resolve_counterfactuals
 from bot.replay.data import Mask, Series, minute_candles, tick_path
-from bot.replay.llm import CallLimitReached
+from bot.replay.llm import ReplayStop
 from bot.replay.market import ReplayMarketView
 from bot.settings_store import get_state, save_settings, set_state
 
@@ -53,18 +53,19 @@ class WindowResult:
 
 
 class _LimitWatch:
-    """Meneruskan panggilan LLM dan mencatat bila CallLimitReached terjadi. Keputusan darurat/re-entry
-    berjalan sebagai task latar di AIRunner yang menelan exception; tanda ini membuat batas tetap terlihat."""
+    """Meneruskan panggilan LLM dan mencatat bila ReplayStop terjadi (batas panggilan, LLM tidak tersedia).
+    Keputusan darurat/re-entry berjalan sebagai task latar di AIRunner yang menelan exception; tanda ini
+    membuat penghentian tetap terlihat."""
 
     def __init__(self, inner):
         self.inner = inner
-        self.hit = False
+        self.hit: ReplayStop | None = None
 
     async def chat(self, model: str, system: str, user: str):
         try:
             return await self.inner.chat(model, system, user)
-        except CallLimitReached:
-            self.hit = True
+        except ReplayStop as e:
+            self.hit = e
             raise
 
 
@@ -98,8 +99,8 @@ class _Replay:
     # ---- langkah --------------------------------------------------------------------------
     async def _drain(self) -> None:
         await self.ai.drain()
-        if self.watch.hit:
-            raise CallLimitReached("batas panggilan LLM tercapai di keputusan latar")
+        if self.watch.hit is not None:
+            raise self.watch.hit
 
     def _close_window(self, now: int) -> None:
         with self.sf() as s:
@@ -176,9 +177,9 @@ class _Replay:
                 if not self._flat():
                     log.warning("replay dihentikan: data habis dengan posisi masih terbuka")
                     return "data_end"
-        except CallLimitReached as e:
+        except ReplayStop as e:
             log.warning("replay dihentikan: %s", e)
-            return "max_calls"
+            return e.reason
         finally:
             await self.ai.drain()
         return None

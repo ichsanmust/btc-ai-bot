@@ -180,3 +180,86 @@ def test_unknown_settings_key_rejected_before_prompt_and_llm(monkeypatch, tmp_pa
     assert cli.main(_args(tmp_path, "--settings", str(p)), llm_factory=boom_factory, env=_env()) == 2
     assert "tidak_ada" in capsys.readouterr().out
     assert not (tmp_path / "out").exists()
+
+
+# ---- --resume ---------------------------------------------------------------------------------
+def _trades(db):
+    import sqlite3
+    with sqlite3.connect(db) as c:
+        return c.execute("select account, side, entry_price, exit_price, status from trades order by id").fetchall()
+
+
+def test_resume_mid_window_uses_cache_and_matches_full_run(monkeypatch, tmp_path):
+    full = _run(monkeypatch, tmp_path, "penuh", ScriptedLLM(entry=long_at(1.0, 2.0)), names=("w1", "w2"))
+    full_meta = json.loads((full / "meta.json").read_text())
+    total = sum(w["calls"] for w in full_meta["windows"])
+
+    part = _run(monkeypatch, tmp_path, "putus", ScriptedLLM(entry=long_at(1.0, 2.0)), "--max-calls", "3",
+                names=("w1", "w2"))
+    assert json.loads((part / "meta.json").read_text())["windows"][0]["stopped"] == "max_calls"
+
+    inner = ScriptedLLM(entry=long_at(1.0, 2.0))
+    assert cli.main(["run", "--resume", str(part), "--yes", "--data-dir", str(tmp_path / "bin")],
+                    llm_factory=lambda e: inner, env=_env()) == 0
+    meta = json.loads((part / "meta.json").read_text())
+    assert [w["name"] for w in meta["windows"]] == ["w1", "w2"]
+    assert all(w["stopped"] is None for w in meta["windows"])
+    assert len(inner.prompts) == total - 3
+    assert sum(w["calls"] for w in meta["windows"]) == total
+    assert meta["label"] == "putus" and meta["resumed"] == 1
+    for name in ("w1.db", "w2.db"):
+        assert _trades(part / name) == _trades(full / name)
+    assert (part / "report.html").exists()
+
+
+def test_resume_skips_finished_windows(monkeypatch, tmp_path):
+    _setup(monkeypatch, ("w1", "w2"))
+    real = cli.run_window
+
+    async def stop_at_w2(w, *a, **k):
+        if w.name == "w2":
+            raise KeyboardInterrupt
+        return await real(w, *a, **k)
+    monkeypatch.setattr(cli, "run_window", stop_at_w2)
+    with pytest.raises(KeyboardInterrupt):
+        cli.main(_args(tmp_path, "--yes"), llm_factory=lambda e: ScriptedLLM(), env=_env())
+    run_dir = next((tmp_path / "out").iterdir())
+    w1_db = (run_dir / "w1.db").read_bytes()
+    monkeypatch.setattr(cli, "run_window", real)
+    seen = []
+
+    async def spy(w, *a, **k):
+        seen.append(w.name)
+        return await real(w, *a, **k)
+    monkeypatch.setattr(cli, "run_window", spy)
+    assert cli.main(["run", "--resume", str(run_dir), "--yes", "--data-dir", str(tmp_path / "bin")],
+                    llm_factory=lambda e: ScriptedLLM(), env=_env()) == 0
+    assert seen == ["w2"]
+    assert (run_dir / "w1.db").read_bytes() == w1_db
+    assert [w["name"] for w in json.loads((run_dir / "meta.json").read_text())["windows"]] == ["w1", "w2"]
+
+
+def test_resume_refuses_other_commit(monkeypatch, tmp_path, capsys):
+    run_dir = _run(monkeypatch, tmp_path, "lama", ScriptedLLM(), "--max-calls", "1")
+    meta = json.loads((run_dir / "meta.json").read_text())
+    meta["commit"] = "beda"
+    (run_dir / "meta.json").write_text(json.dumps(meta))
+    assert cli.main(["run", "--resume", str(run_dir), "--yes"], llm_factory=boom_factory, env=_env()) == 2
+    assert "commit" in capsys.readouterr().out
+
+
+def test_resume_rejects_conflicting_options(tmp_path, capsys):
+    assert cli.main(["run", "--resume", str(tmp_path), "--label", "x"], llm_factory=boom_factory,
+                    env=_env()) == 2
+
+
+def test_llm_unavailable_stops_run_cleanly(monkeypatch, tmp_path):
+    from bot.replay.llm import LLMUnavailable
+
+    class Down:
+        async def chat(self, *a):
+            raise LLMUnavailable("NanoGPT tidak bisa dihubungi")
+    run_dir = _run(monkeypatch, tmp_path, "mati", Down(), names=("w1", "w2"))
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert [w["name"] for w in meta["windows"]] == ["w1"]
+    assert meta["windows"][0]["stopped"] == "llm_unavailable"
