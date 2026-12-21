@@ -28,9 +28,16 @@ def _stamp() -> str:
     return datetime.now().strftime("%Y%m%d-%H%M%S")
 
 
-def load_params(strategy: str, path: str | None) -> Params | None:
+def load_params(strategy: str, path: str | None):
     if strategy == "T1":
         return None
+    if strategy == "VBO":
+        from bot.backtest.vbo import VBO_DEFAULT, VboParams
+        if not path:
+            return VBO_DEFAULT
+        raw = json.loads(Path(path).read_text())
+        known = {f.name for f in fields(VboParams)}
+        return replace(VBO_DEFAULT, **{k: v for k, v in raw.items() if k in known})
     base = R1NY_DEFAULT if strategy == "R1-NY" else R1_DEFAULT
     if not path:
         return base
@@ -50,6 +57,13 @@ def _new_dir(out: Path, name: str) -> Path:
     return d
 
 
+def run_any(data, strategy: str, params, lo: int, hi: int):
+    if strategy == "VBO":
+        from bot.backtest.vbo import run_vbo
+        return run_vbo(data, params, lo, hi)
+    return run(data, strategy, params, lo, hi)
+
+
 def cmd_run(a, p: argparse.ArgumentParser) -> Path:
     data = load_data()
     if a.from_ or a.to:
@@ -66,7 +80,7 @@ def cmd_run(a, p: argparse.ArgumentParser) -> Path:
     summary = {"strategy": a.strategy, "params": asdict(params) if params else None, "periods": {}}
     rows = []
     for name, (lo, hi) in periods.items():
-        r = run(data, a.strategy, params, lo, hi)
+        r = run_any(data, a.strategy, params, lo, hi)
         summary["periods"][name] = {"start": lo, "end": hi, "summary": summarize(r.trades, lo, hi),
                                     "rejections": r.rejections, "signals": r.signals}
         rows += [{"period": name, **{k: getattr(t, k) for k in CSV_COLS[1:]}} for t in r.trades]
@@ -97,20 +111,20 @@ def cmd_report(a, p: argparse.ArgumentParser) -> Path:
 
 
 def cmd_sweep(a, p: argparse.ArgumentParser) -> Path:
-    from bot.backtest.sweep import GRID_R1, GRID_R1NY, pick, sweep
+    from bot.backtest.sweep import GRID_R1, GRID_R1NY, GRID_VBO, MIN_TRADES_IS, MIN_TRADES_IS_VBO, pick, sweep
     if a.strategy == "T1":
-        p.error("sweep hanya untuk R1 atau R1-NY")
+        p.error("sweep hanya untuk R1, R1-NY, atau VBO")
     base = load_params(a.strategy, a.params)
-    grid = GRID_R1NY if a.strategy == "R1-NY" else GRID_R1
+    grid = {"R1-NY": GRID_R1NY, "VBO": GRID_VBO}.get(a.strategy, GRID_R1)
     rows = sweep(None, a.strategy, grid, base, workers=a.workers)
-    best = pick(rows, grid)
+    best = pick(rows, grid, MIN_TRADES_IS_VBO if a.strategy == "VBO" else MIN_TRADES_IS)
     out = _new_dir(Path(a.out), f"sweep-{a.strategy}")
     keys = [k for k in rows[0] if k != "by_year"]
     with open(out / "sweep.csv", "w", newline="") as f:
         w = csv.DictWriter(f, keys, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
-    picked = {k: best[k] for k in (f.name for f in fields(Params))}
+    picked = {k: best[k] for k in (f.name for f in fields(type(base)))}
     (out / "picked.json").write_text(json.dumps({**picked, "_score": best["score"], "_pf": best["pf"],
                                                  "_n": best["n"]}, indent=2, default=list))
     print(out)
@@ -126,13 +140,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m bot.backtest", description="Backtest strategi tanpa AI")
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="jalankan satu strategi (default: IS 2020-2023 dan OOS 2024-)")
-    r.add_argument("--strategy", choices=["R1", "R1-NY", "T1"], required=True)
+    r.add_argument("--strategy", choices=["R1", "R1-NY", "T1", "VBO"], required=True)
     r.add_argument("--params")
     r.add_argument("--from", dest="from_")
     r.add_argument("--to")
     r.add_argument("--out", default=str(OUT))
     s = sub.add_parser("sweep", help="cari parameter di data IS")
-    s.add_argument("--strategy", choices=["R1", "R1-NY"], required=True)
+    s.add_argument("--strategy", choices=["R1", "R1-NY", "VBO"], required=True)
     s.add_argument("--params", help="dasar parameter (mis. release_tp hasil R1 untuk R1-NY)")
     s.add_argument("--workers", type=int)
     s.add_argument("--out", default=str(OUT))
