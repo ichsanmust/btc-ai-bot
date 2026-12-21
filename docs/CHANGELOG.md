@@ -29,7 +29,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
-- `801deeb..3c1530a` Entry Agent versi hemat: kode menilai tren 4h+1d dan melewati jam yang tidak searah tanpa memanggil LLM (0 token); prompt entry-tighten tetap utuh dan AI tetap menilai tren sendiri. Replay 2 seed: token −60%, rata-rata R setara (+0,015 vs −0,004R), drawdown 3–4R vs 7–8R, trade ±0,4/hari (sebelumnya ±1/hari). Detail: [plan](superpowers/plans/2026-12-17-filter-tren-kode.md). Deploy: belum
+- `801deeb..3c1530a` Entry Agent versi hemat: kode menilai tren 4h+1d dan melewati jam yang tidak searah tanpa memanggil LLM (0 token); prompt entry-tighten tetap utuh dan AI tetap menilai tren sendiri. Replay 2 seed: token −60%, rata-rata R setara (+0,015 vs −0,004R), drawdown 3–4R vs 7–8R, trade ±0,4/hari (sebelumnya ±1/hari). Detail: [plan](superpowers/plans/2026-12-17-filter-tren-kode.md). Deploy: lokal sejak 21 Des 10:58 WIB; VPS belum
 - `9a9bd96` Replay bisa di-pause dan dilanjutkan: jawaban LLM disimpan per run, `run --resume <run_dir>` melanjutkan run yang terputus, dan panggilan LLM yang gagal (laptop tidur, 429) diulang otomatis sebelum replay berhenti rapi. Detail: README bagian Replay historis. Deploy: lokal sejak 21 Des (alat replay, bot live tidak berubah)
 
 ## 2026-12-19
