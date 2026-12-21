@@ -9,7 +9,7 @@ from bot.backtest.sim import SimTrade
 from bot.performance import T1_EXPECTED
 from bot.replay.report import _cls, _e, _page, _table, _td
 
-COLORS = {"R1": "#1d9bf0", "R1-NY": "#f59e0b", "T1": "#00ba7c"}
+COLORS = {"R1": "#1d9bf0", "R1-NY": "#f59e0b", "T1": "#00ba7c", "VBO": "#a855f7"}
 COLS = [("n", "Trade", 0), ("win_rate", "Win %", 1), ("pf", "PF", 2), ("avg_r", "R/trade", 3),
         ("total_r", "Total R", 1), ("max_dd_r", "Max DD (R)", 1), ("avg_hold_h", "Pegang (jam)", 1),
         ("trades_per_week", "Trade/minggu", 2), ("cost_r", "Biaya R/trade", 3)]

@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-21 (Entry Agent versi hemat aktif, replay bisa pause/lanjut, rencana bot alt coin dicatat)
+Terakhir diperbarui: 2026-12-21 (Entry Agent versi hemat aktif, replay bisa pause/lanjut, rencana bot alt coin dicatat, backtest VBO tidak lolos)
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -94,6 +94,7 @@ Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/e
 | Replay versi hemat (2 seed, 56 hari) | 20–21 trade, rata-rata +0,015R/trade, drawdown 3–4R, token −60% vs versi sebelumnya |
 | T1 di replay | +0,385R/trade |
 | Perkiraan frekuensi | ±0,4 trade per hari |
+| Backtest VBO tanpa AI (21 Des) | Tidak lolos: PF 1,95 IS / 1,24 OOS, 90 trade OOS, +0,080R/trade (T1 +0,142), hold ±9 jam; dibatasi 5 jam edge hilang. [Detail](superpowers/specs/2026-12-21-backtest-vbo-design.md) |
 
 Kesimpulan saat ini: AI masih di sekitar impas dan belum mengalahkan T1. Fokus: pantau paper test, perbaikan diuji dulu lewat replay (satu perubahan per replay, 2 seed).
 
