@@ -1,0 +1,107 @@
+# Ringkasan btc-ai-bot
+
+Terakhir diperbarui: 2026-12-21 (Entry Agent versi hemat aktif, replay bisa pause/lanjut)
+
+Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
+
+## 1. Apa ini
+
+- Bot **paper trading** BTC_USDT futures intraday, data publik MEXC. Tidak ada order sungguhan dan tidak ada API key MEXC.
+- Modal simulasi awal $1.000 per akun (`paper_start_equity`).
+- AI lewat NanoGPT, model `qwen/qwen3.5-397b-a17b` (diatur di Setting).
+- Dijalankan di Mac lokal (manual: `caffeinate -is .venv/bin/python -m bot`); VPS belum.
+
+Pembagian dengan aplikasi lain: **BTC Trade and Investment** untuk spot dan spot plus (leverage ≤10×, patokan cycle). **btc-ai-bot** untuk futures intraday dengan AI.
+
+## 2. Alur keputusan AI
+
+### 2.1 Filter tren di kode (versi hemat)
+
+Setiap candle 1h tutup, sebelum Entry Agent dipanggil, kode menilai tren ([`bot/market/trend.py`](../bot/market/trend.py)):
+
+- **Tren 4h:** naik bila harga > EMA20 > EMA50 (4h), turun bila kebalikannya, selain itu datar.
+- **Tren 1d:** naik bila high dan low candle harian tertutup terakhir sama-sama di atas candle 2 hari sebelumnya, turun bila sama-sama di bawah.
+- Bila keduanya tidak searah atau datar: Entry Agent **tidak dipanggil** (0 token), tercatat "Filter tren: … Entry Agent tidak dipanggil".
+- Bila searah: Entry Agent dipanggil. AI tidak melihat hasil filter ini dan tetap menilai tren sendiri. Jawaban yang berlawanan arah dengan filter ditolak (`trend_mismatch`).
+
+### 2.2 Entry Agent
+
+- NO_TRADE adalah jawaban bawaan. LONG/SHORT hanya bila: (1) tren 4h searah, (2) tren 1d searah, (3) ada level jelas untuk entry dan SL.
+- Sasaran 1–2 trade per hari.
+- AI menulis entry, SL, dan TP. Entry dalam 0,1× ATR dari harga sekarang dieksekusi market; lebih jauh jadi order limit di sisi pullback (LONG di bawah harga, SHORT di atas).
+- TP minimal `target_rr_min` × jarak SL. SL diletakkan di luar level yang rawan stop hunt.
+
+### 2.3 Re-entry
+
+Setelah SL kena, Entry Agent dalam mode REENTRY boleh menilai ulang dalam `reentry_window_minutes` (120 menit). Syarat seleksi sama, risiko tidak dinaikkan.
+
+### 2.4 Position Manager
+
+Dipanggil setiap candle 1h tutup selama ada posisi, dan langsung bila ada pemicu darurat (harga melawan > 1× ATR dari ekstrem 15 menit, atau harga di 20% terakhir jarak ke SL). Pilihan:
+
+| Aksi | Aturan |
+|---|---|
+| HOLD | — |
+| CLOSE_NOW | Boleh disertai `reverse` (balik arah langsung, dicek Daily Brake setelah posisi ditutup) |
+| PARTIAL_CLOSE | Tutup 50%, sekali per posisi |
+| TIGHTEN_SL | SL hanya mendekat, minimal 0,3× ATR dari harga. Pada pemicu rutin hanya bila posisi ≥ +1R dan SL baru mengunci > +0,5R |
+| RELEASE_TP | Hanya bila ≥ +1,5R, sekali per posisi. SL dikunci minimal +1R, lalu Trailing Stop 1,5× ATR mengikuti setiap candle 1h |
+
+TP tidak bisa diubah selain lewat RELEASE_TP.
+
+## 3. Aturan keras di kode
+
+AI tidak bisa melewati aturan ini; jawaban yang melanggar dibuang. Nilai di bawah adalah setting live per 2026-12-21 (bisa diubah di halaman Setting tanpa restart; default ada di [`bot/settings_store.py`](../bot/settings_store.py)).
+
+| Aturan | Nilai live | Default |
+|---|---|---|
+| Risiko per trade | 1% saldo | 1% |
+| Jarak SL | 0,5–3× ATR14 1h | — |
+| R:R minimal | 1,5 | 1,5 |
+| Leverage | terkecil yang cukup untuk ukuran posisi, maks 50×, likuidasi harus di luar SL | maks 20× |
+| Entry per hari | maks 10 | 5 |
+| Rugi berturut-turut | berhenti setelah 3 | 3 |
+| Rugi harian | berhenti di 10% | 5% |
+| Jeda setelah SL | 120 menit (kecuali lewat re-entry) | 120 |
+| Lama posisi | maks 24 jam | 24 |
+
+Hari dihitung per hari WIB. Biaya simulasi: taker 0,02%, slippage 0,02%, funding dihitung.
+
+## 4. Pembanding: T1 Baseline
+
+Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/engine/t1_baseline.py)): breakout Donchian 55 candle 4h, SL 2× ATR, TP 5R, maks 7 hari, tanpa Daily Brake. Dipakai untuk mengukur apakah AI lebih baik daripada aturan sederhana.
+
+## 5. Fitur
+
+- **Web app berlogin** (`http://127.0.0.1:8000`):
+  - Dashboard: chart, status sistem, posisi, aktivitas AI.
+  - Audit: setiap keputusan AI dengan prompt, jawaban, dan alasan penolakan Risk Guard.
+  - Performa: AI vs T1, Position Manager vs hold (counterfactual).
+  - Setting: aturan risiko, model AI, tes koneksi Telegram dan AI.
+  - Menu Cycle ada di kode tetapi disembunyikan.
+- **Telegram:** notifikasi entry, keluar, Daily Brake, dan error.
+- **Pemulihan saat start:** candle 1m yang terlewat diputar ulang.
+- **Alat riset (tidak dipakai bot live):**
+  - `python -m bot.replay`: menguji AI di 4 jendela historis 14 hari (naik, turun, sideways, volatil) dengan mesin bot asli. Bisa pause/lanjut: `run --resume data/replay/<run_id> --yes`. Lihat [README](../README.md#replay-historis).
+  - `python -m bot.backtest`: menguji strategi tanpa AI di data 2020–2025 dalam hitungan detik.
+
+## 6. Status dan hasil terakhir
+
+| | Nilai |
+|---|---|
+| Paper test | Jalan lagi sejak 21 Des 10:58 WIB (sempat berhenti 17 Des 21:00 karena kuota NanoGPT habis) |
+| Saldo paper (21 Des) | AI $1.010,68 · T1 $989,69 |
+| Replay versi hemat (2 seed, 56 hari) | 20–21 trade, rata-rata +0,015R/trade, drawdown 3–4R, token −60% vs versi sebelumnya |
+| T1 di replay | +0,385R/trade |
+| Perkiraan frekuensi | ±0,4 trade per hari |
+
+Kesimpulan saat ini: AI masih di sekitar impas dan belum mengalahkan T1. Fokus: pantau paper test, perbaikan diuji dulu lewat replay (satu perubahan per replay, 2 seed).
+
+## 7. Riwayat versi strategi Entry
+
+| Tanggal | Versi | Hasil replay | Status |
+|---|---|---|---|
+| 2026-12-17 | prompt-v1 | −0,154 / −0,067R per trade | Diganti |
+| 2026-12-17 | entry-tighten (selektif tren 4h+1d, TIGHTEN_SL ≥ +1R) | −0,035 / +0,027R, DD 8,4 / 6,9R | Diganti |
+| 2026-12-17 | filter tren di kode, AI disuruh tidak menilai ulang | −0,254 / −0,232R, DD 24R | Tidak lolos |
+| 2026-12-21 | versi hemat (filter kode hanya melewati jam, prompt entry-tighten utuh) | +0,103 / −0,070R, DD 3,0 / 3,8R | **Aktif** |

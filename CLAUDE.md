@@ -8,6 +8,7 @@
 ## Changelog dan catatan bug fix
 - Setiap perubahan dicatat satu baris di [`docs/CHANGELOG.md`](docs/CHANGELOG.md), terbaru di atas, dalam Bahasa Indonesia, di kelompok Perbaikan bug, Fitur, atau Dokumen, mengikuti format di bagian atas file itu.
 - Setiap bug yang memengaruhi perilaku bot juga dapat file `docs/superpowers/fixes/YYYY-MM-DD-<topik>.md` (contoh: `2026-12-15-rr-rounding.md`): status, gejala dengan bukti, akar masalah, perbaikan dengan file, dampak ke trading, verifikasi, rollback, pelajaran. Baris changelog menautkan ke file itu, dan bug ditambahkan ke tabel di `docs/superpowers/README.md`.
+- Perubahan yang mengubah strategi, aturan risiko, setting live, fitur, atau status/hasil paper test juga memperbarui [`docs/ringkasan-bot.md`](docs/ringkasan-bot.md) (bagian yang terdampak dan tanggal "Terakhir diperbarui").
 - Semua ditulis di branch yang sama dengan perubahannya. Setelah perubahan aktif di lokal atau VPS, perbarui status di file `fixes/`, di tabel README, dan kolom Deploy di changelog.
 
 ## Status spec, plan, dan bug fix
