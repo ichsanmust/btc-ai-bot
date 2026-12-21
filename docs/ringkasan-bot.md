@@ -71,7 +71,7 @@ Hari dihitung per hari WIB. Biaya simulasi: taker 0,02%, slippage 0,02%, funding
 
 Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/engine/t1_baseline.py)): breakout Donchian 55 candle 4h, SL 2× ATR, TP 5R, maks 7 hari, tanpa Daily Brake. Dipakai untuk mengukur apakah AI lebih baik daripada aturan sederhana.
 
-**T1-LONG** (akun `T1L`, sejak 21 Des): aturan T1 persis, tetapi hanya long. Backtest resmi: PF 1,49 IS / 1,48 OOS, +0,317R/trade (T1 +0,142), drawdown OOS 7,2R, rata-rata hold ±3 hari, ±2,6 trade per bulan. Dijalankan di paper untuk diuji di data live, karena backtest hanya punya 59 trade OOS dan datanya didominasi pasar naik. Tidak dipakai untuk menilai AI.
+**T1-LONG** (akun `T1L`, aktif di lokal sejak 21 Des 20:23 WIB): aturan T1 persis, tetapi hanya long. Backtest resmi: PF 1,49 IS / 1,48 OOS, +0,317R/trade (T1 +0,142), drawdown OOS 7,2R, rata-rata hold ±3 hari, ±2,6 trade per bulan. Dijalankan di paper untuk diuji di data live, karena backtest hanya punya 59 trade OOS dan datanya didominasi pasar naik. Tidak dipakai untuk menilai AI.
 
 ## 5. Fitur
 
@@ -92,7 +92,7 @@ Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/e
 | | Nilai |
 |---|---|
 | Paper test | Jalan lagi sejak 21 Des 10:58 WIB (sempat berhenti 17 Des 21:00 karena kuota NanoGPT habis) |
-| Saldo paper (21 Des) | AI $1.010,68 · T1 $989,69 |
+| Saldo paper (21 Des) | AI $1.010,68 · T1 $989,69 · T1-LONG $1.000 (mulai 21 Des 20:23 WIB) |
 | Replay versi hemat (2 seed, 56 hari) | 20–21 trade, rata-rata +0,015R/trade, drawdown 3–4R, token −60% vs versi sebelumnya |
 | T1 di replay | +0,385R/trade |
 | Perkiraan frekuensi | ±0,4 trade per hari |
