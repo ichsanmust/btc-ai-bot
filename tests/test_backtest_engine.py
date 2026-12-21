@@ -93,3 +93,15 @@ def test_run_full_under_60s(data):
     t0 = time.time()
     run(data, "R1", R1_DEFAULT, IS_START, data.c5m.time[-1])
     assert time.time() - t0 < 60
+
+
+def test_t1_long_only_opens_longs_and_keeps_t1_long_signals(data):
+    start, end = ts(2022, 1, 1), ts(2023, 1, 1)
+    t1 = run(data, "T1", None, start, end).trades
+    tl = run(data, "T1-LONG", None, start, end).trades
+    assert tl and all(t.side == "LONG" and t.strategy == "T1-LONG" for t in tl)
+    assert any(t.side == "SHORT" for t in t1)
+    # long T1 yang tidak didahului short terbuka tetap muncul di T1-LONG pada waktu yang sama
+    first_long = next(t for t in t1 if t.side == "LONG")
+    if all(t.side == "LONG" for t in t1 if t.filled_ts < first_long.filled_ts):
+        assert first_long.filled_ts in {t.filled_ts for t in tl}

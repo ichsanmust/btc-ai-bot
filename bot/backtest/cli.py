@@ -29,7 +29,7 @@ def _stamp() -> str:
 
 
 def load_params(strategy: str, path: str | None):
-    if strategy == "T1":
+    if strategy in ("T1", "T1-LONG"):
         return None
     if strategy == "VBO":
         from bot.backtest.vbo import VBO_DEFAULT, VboParams
@@ -112,7 +112,7 @@ def cmd_report(a, p: argparse.ArgumentParser) -> Path:
 
 def cmd_sweep(a, p: argparse.ArgumentParser) -> Path:
     from bot.backtest.sweep import GRID_R1, GRID_R1NY, GRID_VBO, MIN_TRADES_IS, MIN_TRADES_IS_VBO, pick, sweep
-    if a.strategy == "T1":
+    if a.strategy in ("T1", "T1-LONG"):
         p.error("sweep hanya untuk R1, R1-NY, atau VBO")
     base = load_params(a.strategy, a.params)
     grid = {"R1-NY": GRID_R1NY, "VBO": GRID_VBO}.get(a.strategy, GRID_R1)
@@ -140,7 +140,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m bot.backtest", description="Backtest strategi tanpa AI")
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="jalankan satu strategi (default: IS 2020-2023 dan OOS 2024-)")
-    r.add_argument("--strategy", choices=["R1", "R1-NY", "T1", "VBO"], required=True)
+    r.add_argument("--strategy", choices=["R1", "R1-NY", "T1", "T1-LONG", "VBO"], required=True)
     r.add_argument("--params")
     r.add_argument("--from", dest="from_")
     r.add_argument("--to")

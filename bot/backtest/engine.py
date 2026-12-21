@@ -47,14 +47,15 @@ def _may_touch(t: SimTrade, hi: float, lo: float, candle_end: int) -> bool:
     return hi >= min(t.sl_current, t.liq_price) or (t.tp is not None and lo <= t.tp)
 
 
-def run(d: Data, strategy: Literal["R1", "R1-NY", "T1"], p: Params | None, start: int, end: int,
+def run(d: Data, strategy: Literal["R1", "R1-NY", "T1", "T1-LONG"], p: Params | None, start: int, end: int,
         settings: BotSettings | None = None, entry_end: int | None = None) -> RunResult:
     """Entry hanya di [start, entry_end) (default end); posisi terbuka di `end` ditutup (END)."""
     s = settings or BotSettings()
     entry_end = end if entry_end is None else entry_end
     broker = SimBroker(FEES, START_EQUITY)
     res = RunResult(strategy, asdict(p) if p else dict(T1_PARAMS), start, end, broker.closed)
-    is_t1 = strategy == "T1"
+    is_t1 = strategy in ("T1", "T1-LONG")
+    long_only = strategy == "T1-LONG"  # T1 tanpa short: arm bawah diabaikan
     c5 = d.c5m
     i0 = bisect.bisect_left(c5.time, start)
     i1 = bisect.bisect_left(c5.time, end)
@@ -75,7 +76,7 @@ def run(d: Data, strategy: Literal["R1", "R1-NY", "T1"], p: Params | None, start
         if order is None:
             reject("leverage_impossible")
             return
-        broker.open_market(order, price, now, T1_PARAMS["max_hours"], "T1")
+        broker.open_market(order, price, now, T1_PARAMS["max_hours"], strategy)
 
     if is_t1:  # seperti BotRunner.start(): arm T1 disiapkan sebelum tick pertama
         k = d.c4h.last_closed(start)
@@ -87,12 +88,13 @@ def run(d: Data, strategy: Literal["R1", "R1-NY", "T1"], p: Params | None, start
         b = t0 + STEP
         # 1. tick
         need = (broker.active is not None and _may_touch(broker.active, hi, lo, b)) or (
-            arm is not None and broker.active is None and (hi >= arm.hi or lo <= arm.lo))
+            arm is not None and broker.active is None and (hi >= arm.hi or (not long_only and lo <= arm.lo)))
         if need:
             for ts, price in tick_path(c5.candle(i)):
                 broker.on_tick(price, ts)
                 if is_t1 and broker.active is None and arm is not None:
-                    side = "LONG" if price >= arm.hi else "SHORT" if price <= arm.lo else None
+                    side = "LONG" if price >= arm.hi else \
+                        "SHORT" if (not long_only and price <= arm.lo) else None
                     if side:
                         t1_fill(side, price, ts)
         close = c5.close[i]
