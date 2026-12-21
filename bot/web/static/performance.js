@@ -41,6 +41,7 @@ function renderCurve(perf, key) {
   const start = periodStart(key);
   curve.setSeries([
     { points: withOrigin(perf.equity_curve.T1, start), color: PALETTE.muted, dashed: true },
+    ...(perf.equity_curve.T1L ? [{ points: withOrigin(perf.equity_curve.T1L, start), color: PALETTE.accent, dashed: true }] : []),
     { points: withOrigin(perf.equity_curve.AI, start), color: PALETTE.text },
   ]);
 }
@@ -80,6 +81,7 @@ function renderStats(perf) {
       statRow("AI REENTRY", st.AI_REENTRY, true),
       statRow("AI FLIP", st.AI_FLIP, true),
       statRow("T1 Baseline", st.T1),
+      st.T1L ? statRow("T1-LONG", st.T1L) : null,
       expectedRow(perf.t1_expected))));
 }
 

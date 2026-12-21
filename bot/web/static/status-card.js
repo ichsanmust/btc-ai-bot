@@ -65,6 +65,7 @@ function render() {
       ...row("Entry Agent terakhir", lastText(d.last["Entry Agent"])),
       ...row("Position Mgr terakhir", lastText(d.last["Position Manager"])),
       ...row("T1 Baseline", `cek 4h ${fmtWib(t1.next_ts)} WIB · ${t1.note}`),
+      ...(d.t1l ? row("T1-LONG", `cek 4h ${fmtWib(d.t1l.next_ts)} WIB · ${d.t1l.note}`) : []),
       ...row("LLM hari ini", `${llm.calls} panggilan · ${llm.failed} gagal · rata-rata ${secs(llm.avg_latency_ms)}`),
     ]),
     el("div", { class: `status-watch${d.watch.length ? " active" : ""}` }, d.watch.length

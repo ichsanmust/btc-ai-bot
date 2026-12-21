@@ -129,8 +129,8 @@ function setPeriodBlocked(reason) {
 
 function renderPeriod(state) {
   $("period-head").textContent = `#${state.period.id} · sejak ${fmtWib(state.period.started_ts, true)} WIB`;
-  const busy = ["AI", "T1"].filter((a) => state.positions[a]);
-  setPeriodBlocked(busy.length ? `Tidak bisa: ${busy.join(" dan ")} masih punya posisi terbuka atau order pending.` : "");
+  const busy = ["AI", "T1", "T1L"].filter((a) => state.positions[a]);
+  setPeriodBlocked(busy.length ? `Tidak bisa: ${busy.map((a) => (a === "T1L" ? "T1-LONG" : a)).join(", ")} masih punya posisi terbuka atau order pending.` : "");
 }
 
 function confirmDialog(title, message, confirmLabel = "Lanjutkan") {
@@ -161,7 +161,7 @@ function confirmDialog(title, message, confirmLabel = "Lanjutkan") {
 async function newPeriod() {
   const ok = await confirmDialog(
     "Mulai periode paper baru?",
-    "Saldo akun AI dan T1 kembali ke equity awal paper. Histori periode sebelumnya tetap tersimpan.",
+    "Saldo akun AI, T1, dan T1-LONG kembali ke equity awal paper. Histori periode sebelumnya tetap tersimpan.",
     "Mulai periode baru",
   );
   if (!ok) return;

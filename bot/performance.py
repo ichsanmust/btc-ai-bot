@@ -155,17 +155,18 @@ def performance_summary(session: Session, period_id: int | None) -> dict:
     trades = _closed(session, period_id)
     ai = [t for t in trades if t.account == "AI"]
     t1 = [t for t in trades if t.account == "T1"]
+    t1l = [t for t in trades if t.account == "T1L"]
 
     def stats(ts: list[Trade]) -> dict:
         return asdict(compute_stats([t.r_multiple for t in ts]))
 
     st = {"AI": stats(ai),
           **{f"AI_{c}": stats([t for t in ai if t.category == c]) for c in ("FIRST", "REENTRY", "FLIP")},
-          "T1": stats(t1)}
+          "T1": stats(t1), "T1L": stats(t1l)}
     ai_pf, t1_pf = st["AI"]["pf"], st["T1"]["pf"]
     return {
         "stats": st,
-        "equity_curve": {"AI": _curve(ai), "T1": _curve(t1)},
+        "equity_curve": {"AI": _curve(ai), "T1": _curve(t1), "T1L": _curve(t1l)},
         "manage_vs_hold": _manage_vs_hold(session, period_id),
         "llm": _llm(session, period_id, len(ai)),
         "progress": {"ai_trades": len(ai), "target_trades": TARGET_TRADES, "ai_pf": ai_pf,

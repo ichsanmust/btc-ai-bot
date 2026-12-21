@@ -1,13 +1,13 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-21 (Entry Agent versi hemat aktif, replay bisa pause/lanjut, rencana bot alt coin dicatat, backtest VBO tidak lolos, T1-LONG hampir lolos)
+Terakhir diperbarui: 2026-12-21 (Entry Agent versi hemat aktif, replay bisa pause/lanjut, rencana bot alt coin dicatat, backtest VBO tidak lolos, T1-LONG hampir lolos dan dijalankan sebagai akun paper ketiga)
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
 ## 1. Apa ini
 
 - Bot **paper trading** BTC_USDT futures intraday, data publik MEXC. Tidak ada order sungguhan dan tidak ada API key MEXC.
-- Modal simulasi awal $1.000 per akun (`paper_start_equity`).
+- Tiga akun paper: **AI**, **T1** (pembanding), dan **T1-LONG** (T1 tanpa short). Modal simulasi awal $1.000 per akun (`paper_start_equity`).
 - AI lewat NanoGPT, model `qwen/qwen3.5-397b-a17b` (diatur di Setting).
 - Dijalankan di Mac lokal (manual: `caffeinate -is .venv/bin/python -m bot`); VPS belum.
 
@@ -70,6 +70,8 @@ Hari dihitung per hari WIB. Biaya simulasi: taker 0,02%, slippage 0,02%, funding
 ## 4. Pembanding: T1 Baseline
 
 Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/engine/t1_baseline.py)): breakout Donchian 55 candle 4h, SL 2× ATR, TP 5R, maks 7 hari, tanpa Daily Brake. Dipakai untuk mengukur apakah AI lebih baik daripada aturan sederhana.
+
+**T1-LONG** (akun `T1L`, sejak 21 Des): aturan T1 persis, tetapi hanya long. Backtest resmi: PF 1,49 IS / 1,48 OOS, +0,317R/trade (T1 +0,142), drawdown OOS 7,2R, rata-rata hold ±3 hari, ±2,6 trade per bulan. Dijalankan di paper untuk diuji di data live, karena backtest hanya punya 59 trade OOS dan datanya didominasi pasar naik. Tidak dipakai untuk menilai AI.
 
 ## 5. Fitur
 

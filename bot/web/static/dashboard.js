@@ -24,8 +24,8 @@ const view = {
   chartToken: 0,
   state: null,
   price: null,
-  rBase: { AI: null, T1: null },  // {r0, p0, dir, qty, risk}: R is linear in price
-  posId: { AI: null, T1: null },  // last seen active trade id per account
+  rBase: { AI: null, T1: null, T1L: null },  // {r0, p0, dir, qty, risk}: R is linear in price
+  posId: { AI: null, T1: null, T1L: null },  // last seen active trade id per account
   base24: null,        // close of the 1h candle 24 candles back (for the 24h change)
 };
 const chart = createCandleChart($("chart"), { step: STEP[view.tf] });
@@ -221,7 +221,7 @@ function liveR(account) {
 
 function renderLiveR() {
   const positions = view.state ? view.state.positions : {};
-  for (const account of ["AI", "T1"]) {
+  for (const account of ["AI", "T1", "T1L"]) {
     const t = positions[account];
     if (t && t.status === "OPEN" && !view.rBase[account] && view.price != null) refreshState();  // no base yet
     const slot = document.querySelector(`[data-live-r="${account}"]`);
@@ -283,13 +283,16 @@ function renderAI(t) {
   });
 }
 
-function renderT1(t, arm) {
-  const head = $("t1-head");
-  const body = $("t1-body");
+function renderT1(t, arm, account = "T1") {
+  const longOnly = account === "T1L";
+  const prefix = longOnly ? "t1l" : "t1";
+  const head = $(`${prefix}-head`);
+  const body = $(`${prefix}-body`);
+  if (!head || !body) return;
   if (t) {
     head.replaceChildren(sideSpan(t.side));
     body.className = "sec-body";
-    body.replaceChildren(kv(tradeRows(t, "T1")));
+    body.replaceChildren(kv(tradeRows(t, account)));
     return;
   }
   head.replaceChildren("tanpa posisi");
@@ -299,7 +302,8 @@ function renderT1(t, arm) {
     return;
   }
   body.className = "sec-body";
-  body.replaceChildren(kv([["Stop beli (kanal 55 · 4h)", fmtPrice(arm.hi)], ["Stop jual", fmtPrice(arm.lo)]]));
+  body.replaceChildren(kv(longOnly ? [["Stop beli (kanal 55 · 4h)", fmtPrice(arm.hi)]]
+    : [["Stop beli (kanal 55 · 4h)", fmtPrice(arm.hi)], ["Stop jual", fmtPrice(arm.lo)]]));
 }
 
 function usd(v, sign = false) {
@@ -361,14 +365,17 @@ function applyState(state) {
   view.state = state;
   if (state.price != null) view.price = state.price;
   renderPrice();
-  const { AI, T1 } = state.positions;
-  view.posId = { AI: AI ? AI.id : null, T1: T1 ? T1.id : null };
+  const { AI, T1, T1L } = state.positions;
+  view.posId = { AI: AI ? AI.id : null, T1: T1 ? T1.id : null, T1L: T1L ? T1L.id : null };
   setBase("AI", AI, AI && AI.unrealized_r, state.price);
   setBase("T1", T1, T1 && T1.unrealized_r, state.price);
+  setBase("T1L", T1L, T1L && T1L.unrealized_r, state.price);
   renderAI(AI);
   renderT1(T1, state.t1_arm);
+  renderT1(T1L, state.t1l_arm, "T1L");
   renderWallet("AI", state.accounts && state.accounts.AI);
   renderWallet("T1", state.accounts && state.accounts.T1);
+  renderWallet("T1L", state.accounts && state.accounts.T1L);
   renderBrake(state.brakes);
   renderLiveR();
 }
@@ -449,6 +456,7 @@ async function loadSummary() {
     el("tbody", {},
       statRow("AI", perf.stats.AI),
       statRow("T1 Baseline", perf.stats.T1),
+      perf.stats.T1L ? statRow("T1-LONG", perf.stats.T1L) : null,
       el("tr", {},
         el("td", { class: "muted", text: "AI manajemen vs tahan" }),
         el("td", { class: "r num", "data-label": "Trade", text: String(mvh.trades) }),

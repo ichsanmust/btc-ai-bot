@@ -52,7 +52,7 @@ def _p(component: str, text: str) -> str:
 
 
 def _who(trade) -> str:
-    return "T1 Baseline" if trade.account == "T1" else "Entry Agent"
+    return {"T1": "T1 Baseline", "T1L": "T1-LONG"}.get(trade.account, "Entry Agent")
 
 
 def _px(v) -> str:

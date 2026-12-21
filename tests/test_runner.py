@@ -76,14 +76,19 @@ class RecAI:
         pass
 
 
-def make_runner(session_factory, ai=None, ai_broker=None):
+def make_runner(session_factory, ai=None, ai_broker=None, with_t1l=False):
     env = Env(_env_file=None, liq_buffer_pct=0.2, mmr_fallback=0.004)
     feed, notifier, hub = FakeFeed(), RecNotifier(), RecHub()
     market = LiveMarketView(feed, session_factory)
     ai_broker = ai_broker or PaperBroker("AI", session_factory, FEES)
     t1_broker = PaperBroker("T1", session_factory, FEES)
     t1 = T1Baseline(session_factory, t1_broker, notifier, hub, lambda: market.mmr, env)
-    r = BotRunner(env, session_factory, feed, market, ai or RecAI(), t1, ai_broker, t1_broker, notifier, hub)
+    t1l = t1l_broker = None
+    if with_t1l:
+        t1l_broker = PaperBroker("T1L", session_factory, FEES)
+        t1l = T1Baseline(session_factory, t1l_broker, notifier, hub, lambda: market.mmr, env, long_only=True)
+    r = BotRunner(env, session_factory, feed, market, ai or RecAI(), t1, ai_broker, t1_broker, notifier, hub,
+                  t1l, t1l_broker)
     return r, feed, notifier, hub
 
 
@@ -362,3 +367,15 @@ async def test_tick_reaches_brokers_when_state_write_fails(session_factory, monk
     await r.on_price(99_400.0, T0 + 20)
     assert r.ai.calls == [("tick", 99_400.0, T0 + 20)]
     assert reload(session_factory, t1.id).exit_reason == "SL"
+
+
+async def test_t1_long_account_runs_beside_t1(session_factory):
+    r, feed, _, _ = make_runner(session_factory, with_t1l=True)
+    c4 = [Candle(NOW - (60 - i) * 14400, PRICE, PRICE + 100, PRICE - 100, PRICE, 1) for i in range(60)]
+    feed.candles["Hour4"] = c4
+    await r._four_hour_step(T0)
+    assert r.t1.armed() == r.t1l.armed() is not None
+    lo = r.t1.armed().lo
+    await r.on_price(lo - 10, T0 + 1)  # tembus bawah: T1 short, T1-LONG diam
+    assert r.t1_broker.active_trade().side == "SHORT"
+    assert r.t1l_broker.active_trade() is None and r.t1l.armed() is not None

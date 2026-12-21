@@ -94,7 +94,7 @@ class LiveMarketView:
 class BotRunner:
     def __init__(self, env, session_factory, feed: MarketFeed, market: LiveMarketView, ai: AIRunner,
                  t1: T1Baseline, ai_broker: PaperBroker, t1_broker: PaperBroker, notifier: Notifier,
-                 hub: EventHub):
+                 hub: EventHub, t1l: T1Baseline | None = None, t1l_broker: PaperBroker | None = None):
         self.env = env
         self.session_factory = session_factory
         self.feed = feed
@@ -103,6 +103,8 @@ class BotRunner:
         self.t1 = t1
         self.ai_broker = ai_broker
         self.t1_broker = t1_broker
+        self.t1l = t1l  # T1-LONG (akun T1L), opsional
+        self.t1l_broker = t1l_broker
         self.notifier = notifier
         self.hub = hub
         self.market.mmr = env.mmr_fallback
@@ -197,6 +199,12 @@ class BotRunner:
             except Exception:
                 log.exception("%s loop failed", name)
 
+    def _t1_engines(self) -> list[T1Baseline]:
+        return [self.t1] + ([self.t1l] if self.t1l is not None else [])
+
+    def _t1_ticks(self) -> list[tuple]:
+        return [(eng.account, eng.on_tick) for eng in self._t1_engines()]
+
     # ---- market data -----------------------------------------------------
     async def on_price(self, price: float, now: int) -> None:
         self.price = price
@@ -207,7 +215,7 @@ class BotRunner:
                     set_state(s, "last_tick_ts", now)
             except Exception:
                 log.exception("last_tick_ts write failed")
-        for name, handler in (("AI", self.ai.on_tick), ("T1", self.t1.on_tick)):
+        for name, handler in (("AI", self.ai.on_tick), *self._t1_ticks()):
             try:
                 await handler(price, now)
             except Exception:
@@ -232,8 +240,9 @@ class BotRunner:
         for c in candles:
             if not _before_fill(self.ai_broker, c):
                 msgs += self._recovery_msgs("Paper Broker", self.ai_broker.replay_candle(c))
-            if not _before_fill(self.t1_broker, c):
-                msgs += self._recovery_msgs("T1 Baseline", self.t1.replay_candle(c))
+            for eng in self._t1_engines():
+                if not _before_fill(eng.broker, c):
+                    msgs += self._recovery_msgs(eng.label, eng.replay_candle(c))
         log.info("recovery: %d 1m candles replayed, %d events", len(candles), len(msgs))
         for actor, text_, ts, trade_id in msgs:
             await self.notifier.send(text_)
@@ -271,7 +280,11 @@ class BotRunner:
 
     async def _four_hour_step(self, now: int) -> None:
         c4h = closed_only(await self.feed.klines("Hour4", now - N_4H * 4 * H, now), 4 * H, now)
-        self.t1.on_4h_close(c4h, now)
+        for eng in self._t1_engines():
+            try:  # satu mesin gagal tidak boleh menahan arm mesin lain
+                eng.on_4h_close(c4h, now)
+            except Exception:
+                log.exception("%s 4h close failed", eng.account)
 
     async def _five_min_step(self, now: int) -> None:
         if self.price is None:
@@ -290,7 +303,11 @@ class BotRunner:
             done = get_state(s, "funding_settled_ts") or 0
             if f.next_settle_ts > done:
                 self.ai_broker.apply_funding(f.rate, self.price, now)
-                self.t1_broker.apply_funding(f.rate, self.price, now)
+                for eng in self._t1_engines():
+                    try:  # gagal di satu akun: lewati akun itu, jangan ulang (dobel) funding akun lain
+                        eng.broker.apply_funding(f.rate, self.price, now)
+                    except Exception:
+                        log.exception("%s funding failed", eng.account)
                 set_state(s, "funding_settled_ts", f.next_settle_ts)
                 log.info("funding %.6f applied at %d", f.rate, f.next_settle_ts)
         self._funding = await self.feed.funding()
@@ -316,7 +333,7 @@ class BotRunner:
         if self.price is None:
             return
         with self.session_factory() as s:
-            for broker in (self.ai_broker, self.t1_broker):
+            for broker in (self.ai_broker, *(eng.broker for eng in self._t1_engines())):
                 t = broker.active_trade()
                 unreal = broker.unrealized_r(t, self.price) * t.risk_usdt if t is not None else 0.0
                 s.add(EquitySnapshot(ts=now, account=broker.account,
