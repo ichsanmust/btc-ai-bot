@@ -454,16 +454,18 @@ async function loadSummary() {
       el("th", {}), el("th", { class: "r", text: "Trade" }), el("th", { class: "r", text: "Win" }),
       el("th", { class: "r", text: "Total R" }), el("th", { class: "r", text: "PF" }))),
     el("tbody", {},
+      el("tr", { class: "group-row" }, el("td", { colspan: "5", text: "Akun AI" })),
       statRow("AI", perf.stats.AI),
-      statRow("T1 Baseline", perf.stats.T1),
-      perf.stats.T1L ? statRow("T1-LONG", perf.stats.T1L) : null,
       el("tr", {},
-        el("td", { class: "muted", text: "AI manajemen vs tahan" }),
+        el("td", { class: "muted sub", text: "Position Manager vs tahan" }),
         el("td", { class: "r num", "data-label": "Trade", text: String(mvh.trades) }),
         el("td", {}),
         el("td", { class: "r", "data-label": "Selisih R", title: `aktual ${fmtNum(mvh.actual_r)}R, jika ditahan ${fmtNum(mvh.hold_r)}R` },
           mvh.trades ? fmtR(mvh.delta_r, "") : "—"),
-        el("td", {})))));
+        el("td", {})),
+      el("tr", { class: "group-row" }, el("td", { colspan: "5", text: "Tanpa AI · pembanding" })),
+      statRow("T1 Baseline", perf.stats.T1),
+      perf.stats.T1L ? statRow("T1-LONG", perf.stats.T1L) : null)));
 }
 
 let summaryDue = false;
