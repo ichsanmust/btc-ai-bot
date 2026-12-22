@@ -1,6 +1,6 @@
 # Backtest alt coin tanpa AI (T1-LONG multi-koin) — desain
 
-Status: Sedang dikerjakan (disetujui 2026-12-22, arah disetujui di chat; angka bertanda † adalah pilihan penulis dan boleh dikoreksi)
+Status: Selesai (2026-12-22, `3d789af..006f6c3`; **tidak lolos**: PF OOS 0,90, −0,076R per trade)
 
 ## 1. Maksud
 
@@ -110,3 +110,38 @@ Karena alt bergerak bersama, t-stat dihitung dari **total R per bulan**, bukan p
 
 - **Lolos:** spec baru untuk akun paper alt tanpa AI dengan data live MEXC. AI diuji belakangan sebagai penyaring lewat replay. Broker MEXC adalah proyek terpisah.
 - **Tidak lolos:** berhenti, catat hasilnya. Aturan tidak disetel ulang di data yang sama.
+
+## 11. Hasil (dijalankan sekali, 2026-12-22)
+
+| Periode | Varian | Trade | PF | R/trade | Total R | Max DD | t bulanan |
+|---|---|---|---|---|---|---|---|
+| IS 2020–2023 | ALT-SCAN | 654 | 1,24 | +0,169 | +110,5 | 44,0R | 1,69 |
+| | ALT-ALL | 3.039 | 1,09 | +0,073 | +221,1 | 247,7R | 0,73 |
+| | BTC T1-LONG | 115 | 1,41 | +0,297 | +34,2 | 12,3R | 1,47 |
+| **OOS 2024–Nov 2025** | **ALT-SCAN** | **319** | **0,90** | **−0,076** | **−24,1** | **52,6R** | **−0,49** |
+| | ALT-ALL | 1.459 | 0,89 | −0,087 | −127,5 | 215,3R | −0,73 |
+| | BTC T1-LONG | 59 | 1,37 | +0,261 | +15,4 | 7,7R | 0,94 |
+| Uji 2026 (Des 2025–Nov 2026) | ALT-SCAN | 174 | 1,04 | +0,034 | +5,8 | 26,0R | 0,14 |
+| | ALT-ALL | 677 | 0,96 | −0,028 | −19,2 | 145,9R | −0,13 |
+| | BTC T1-LONG | 27 | 0,69 | −0,255 | −6,9 | 14,3R | −0,71 |
+
+Dengan slippage 2×, ALT-SCAN OOS menjadi PF 0,87 dan −0,103R. Koin yang masih ada di MEXC saja: PF OOS 0,84.
+R ALT-SCAN per tahun: 2020 +27,0 · 2021 +26,7 · 2022 −11,0 · 2023 +67,9 · 2024 −27,0 · 2025 −2,1 · 2026 +10,8.
+
+| Kriteria | Hasil |
+|---|---|
+| PF OOS ≥ 1,2 | **Gagal** (0,90) |
+| ≥ 100 trade OOS | Lolos (319) |
+| R/trade OOS ≥ +0,142 | **Gagal** (−0,076) |
+| Total R OOS positif tanpa koin terbaik | **Gagal** (−34,0R tanpa SOON) |
+| Total R IS+OOS positif tanpa tahun terbaik | Lolos (+18,6R tanpa 2023) |
+
+**Kesimpulan: tidak lolos.** T1-LONG tidak punya edge yang bertahan di alt.
+- **Penyebabnya bukan biaya.** Fee dan funding hanya 0,028R per trade, dan slippage kira-kira 0,027R (selisih dengan slippage 2×). Tanpa keduanya pun OOS masih sekitar −0,02R.
+- **Hasilnya gagal walau diuntungkan** oleh dikeluarkannya koin delisting (§3).
+- **Scanner sedikit lebih baik dari tanpa scanner** di ketiga periode, tetapi tidak cukup untuk membuat OOS untung.
+- **Temuan sampingan:** T1-LONG di BTC rugi di Uji 2026 (27 trade, PF 0,69, −6,9R, drawdown 14,3R). Sampelnya kecil, tetapi ini data baru pertama sejak strategi itu dipilih, dan relevan untuk akun paper T1-LONG.
+
+**Pemeriksaan:** 5 trade OOS acak dihitung ulang dari CSV mentah tanpa mesin (level Donchian, SL, TP, alasan dan waktu keluar, R) dan semuanya cocok. Posisi bersamaan maksimal 3. Paritas BTC dengan mesin lama identik.
+
+Folder hasil: `data/backtest/20261222-101930-alt` (tidak masuk git). Sesuai §10, aturan ini tidak disetel ulang di data yang sama.

@@ -1,6 +1,6 @@
 # Backtest alt coin tanpa AI (T1-LONG multi-koin) — plan
 
-Status: Sedang dikerjakan (disetujui 2026-12-22)
+Status: Selesai (2026-12-22, `3d789af..006f6c3`; strategi tidak lolos)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -64,17 +64,17 @@ class AltStore:
 ```
 Daftar file: `https://s3-ap-northeast-1.amazonaws.com/data.binance.vision` dengan prefix `data/futures/um/monthly/{klines|fundingRate}/`, ikuti `IsTruncated`. Kolom kline: 0 = waktu buka (ms), 1–5 = OHLCV, 7 = volume USDT. Funding: `calc_time` (ms) dan `last_funding_rate`, waktu dibulatkan ke detik.
 
-- [ ] **Step 1: Tulis tes yang gagal** (zip dibuat di memori, HTTP lewat `httpx.MockTransport`)
+- [x] **Step 1: Tulis tes yang gagal** (zip dibuat di memori, HTTP lewat `httpx.MockTransport`)
   - `test_header_and_headerless_parse_the_same`: `parse_klines(dengan_judul, 300) == parse_klines(tanpa_judul, 300)`, dan `time[0]` dalam detik.
   - `test_quote_volume_column`: `parse_klines(raw, 86400, quote_volume=True).volume == [kolom 7]`.
   - `test_bad_checksum_is_not_kept`: checksum salah → `pytest.raises(ValueError)`, file tujuan tidak ada.
   - `test_download_resumes`: 3 key, 1 sudah ada → `download(...) == 2`, dan file yang ada tidak diminta lagi.
   - `test_bars_5m_crosses_month`: rentang 30 Jan – 2 Feb mengembalikan candle dari dua file, urut waktu.
   - `test_missing_month_returns_empty`: bulan tanpa file → `Bars` kosong, tanpa error.
-- [ ] **Step 2:** `.venv/bin/pytest tests/test_alt_archive.py -q` → gagal (modul belum ada).
-- [ ] **Step 3: Implementasi.** Unduh ke `<nama>.part`, cek SHA-256 terhadap `<key>.CHECKSUM`, lalu `rename`.
-- [ ] **Step 4:** perintah yang sama → semua lulus.
-- [ ] **Step 5:** `git commit -m "feat(backtest-alt): arsip data Binance"`
+- [x] **Step 2:** `.venv/bin/pytest tests/test_alt_archive.py -q` → gagal (modul belum ada).
+- [x] **Step 3: Implementasi.** Unduh ke `<nama>.part`, cek SHA-256 terhadap `<key>.CHECKSUM`, lalu `rename`.
+- [x] **Step 4:** perintah yang sama → semua lulus.
+- [x] **Step 5:** `git commit -m "feat(backtest-alt): arsip data Binance"`
 
 ### Task 2: Pemilihan koin per bulan
 
@@ -92,16 +92,16 @@ def monthly_universe(daily: dict[str, Bars], months: list[int], n: int = 30, min
 ```
 Daftar per bulan urut volume terbesar dulu, seri dipecah menurut nama simbol. `EXCLUDE` awal: `BTCUSDT USDCUSDT BUSDUSDT TUSDUSDT FDUSDUSDT USDPUSDT BTCDOMUSDT DEFIUSDT FOOTBALLUSDT BLUEBIRDUSDT BTCSTUSDT XAUUSDT XAGUSDT XAUTUSDT PAXGUSDT XPTUSDT TSLAUSDT NVDAUSDT MSFTUSDT`; dilengkapi di Task 5 sebelum backtest dijalankan.
 
-- [ ] **Step 1: Tulis tes yang gagal**
+- [x] **Step 1: Tulis tes yang gagal**
   - `test_uses_only_previous_30_days`: volume koin A dinaikkan 1000× mulai tanggal 1 bulan M → daftar bulan M tidak berubah, daftar bulan M+1 berubah.
   - `test_min_history`: koin dengan 59 candle sebelum bulan M tidak masuk, 60 candle masuk.
   - `test_delisted_coin_leaves_next_month`: koin yang candle terakhirnya sebelum hari terakhir bulan lalu tidak masuk.
   - `test_excluded_never_selected`: `BTCUSDT` dan `USDCUSDT` bervolume terbesar tetap tidak masuk.
   - `test_rank_order_and_limit`: 40 koin → tepat 30, urut volume turun.
-- [ ] **Step 2:** `.venv/bin/pytest tests/test_alt_universe.py -q` → gagal.
-- [ ] **Step 3: Implementasi.**
-- [ ] **Step 4:** perintah yang sama → lulus.
-- [ ] **Step 5:** `git commit -m "feat(backtest-alt): 30 alt teratas per bulan"`
+- [x] **Step 2:** `.venv/bin/pytest tests/test_alt_universe.py -q` → gagal.
+- [x] **Step 3: Implementasi.**
+- [x] **Step 4:** perintah yang sama → lulus.
+- [x] **Step 5:** `git commit -m "feat(backtest-alt): 30 alt teratas per bulan"`
 
 ### Task 3: Mesin portofolio
 
@@ -154,7 +154,7 @@ def run_alt(store, universe: dict[int, list[str]], cfg: AltConfig, start: int, e
 5. Ekuitas portofolio = 1.000 + PnL terealisasi. Sebelum entry, `broker.equity` diisi ekuitas itu, `size_order` dipanggil dengan `risk_pct`, dan entry ditolak `margin_habis` bila jumlah `notional / leverage` semua posisi melebihi ekuitas.
 6. Candle 5m koin habis untuk selamanya saat posisi terbuka → tutup di close terakhir, alasan `DELIST`, slippage 1%. Posisi yang masih terbuka di `end` ditutup dengan alasan `END`.
 
-- [ ] **Step 1: Tulis tes yang gagal** (store palsu di memori berisi candle buatan)
+- [x] **Step 1: Tulis tes yang gagal** (store palsu di memori berisi candle buatan)
   - `test_arms_equal_t1_arm`: untuk semua k di 200 candle acak ber-seed, `arms(b)[k] == t1_arm(candle 0..k)`.
   - `test_max_three_positions`: 5 koin tembus bersamaan → 3 posisi, yaitu 3 terkuat; `rejections["slot_penuh"] == 2`.
   - `test_btc_down_blocks_entry`: tren 4h BTC `DOWN` → 0 trade untuk ALT-SCAN, ada trade untuk ALT-ALL.
@@ -165,10 +165,10 @@ def run_alt(store, universe: dict[int, list[str]], cfg: AltConfig, start: int, e
   - `test_position_survives_leaving_universe`: koin keluar dari daftar bulan depan → posisi tetap berjalan sampai SL/TP, tanpa entry baru.
   - `test_no_lookahead`: ubah semua candle setelah T → trade yang masuk sebelum T punya `filled_ts`, `fill_price`, dan simbol yang sama.
   - `test_parity_btc_t1_long` (`@pytest.mark.slow`): data `load_data()` dibungkus jadi store berisi satu koin; config tanpa filter, `max_positions=1`, `risk_pct=1.0`, `FeeConfig(0.02, 0.0, 0.02)`, `mmr=0.004`. Dibanding `engine.run(d, "T1-LONG", None, lo, hi)`: jumlah trade 115 (IS) dan 59 (OOS), `filled_ts` dan `exit_reason` identik, selisih `r` tiap trade < 0,01.
-- [ ] **Step 2:** `.venv/bin/pytest tests/test_alt_engine.py -q` → gagal.
-- [ ] **Step 3: Implementasi.**
-- [ ] **Step 4:** perintah yang sama → lulus, termasuk paritas.
-- [ ] **Step 5:** `git commit -m "feat(backtest-alt): mesin portofolio multi-koin"`
+- [x] **Step 2:** `.venv/bin/pytest tests/test_alt_engine.py -q` → gagal.
+- [x] **Step 3: Implementasi.**
+- [x] **Step 4:** perintah yang sama → lulus, termasuk paritas.
+- [x] **Step 5:** `git commit -m "feat(backtest-alt): mesin portofolio multi-koin"`
 
 ### Task 4: Laporan dan CLI
 
@@ -190,17 +190,17 @@ CLI:
 - `alt-data`: unduh semuanya, plus daftar kontrak MEXC dari `https://contract.mexc.fm/api/v1/contract/detail` ke `data/alt/mexc_symbols.json`.
 - `alt-run`: ALT-SCAN, ALT-SCAN slippage 2×, ALT-ALL, dan BTC T1-LONG fee API, masing-masing untuk IS, OOS, dan Uji 2026. Kombinasi dijalankan paralel dengan `ProcessPoolExecutor(max_workers=min(4, os.cpu_count() - 2))`.
 
-- [ ] **Step 1: Tulis tes yang gagal**
+- [x] **Step 1: Tulis tes yang gagal**
   - `test_verdict_all_pass` dan satu tes gagal per kriteria: PF 1,19; 99 trade; rata-rata R 0,141; positif hanya karena satu koin; positif hanya karena satu tahun.
   - `test_monthly_t_stat`: R bulanan `[1, 2, 3]` → `pytest.approx(3.4641, abs=1e-3)`.
   - `test_on_mexc_strips_multiplier`: `1000PEPEUSDT` cocok dengan `{"PEPE_USDT"}`; `ABCUSDT` tidak.
   - `test_write_creates_files`: `summary.json`, `trades.csv`, `ringkasan.md` ada; ringkasan memuat "Uji 2026" dan kelima kriteria.
   - `test_write_with_zero_trades`: hasil kosong → file tetap dibuat, status "Tidak lolos".
   - `test_alt_data_list_does_not_download_5m`: hanya file 1d yang diunduh.
-- [ ] **Step 2:** `.venv/bin/pytest tests/test_alt_report.py tests/test_backtest_cli.py -q` → gagal.
-- [ ] **Step 3: Implementasi.**
-- [ ] **Step 4:** perintah yang sama → lulus.
-- [ ] **Step 5:** `git commit -m "feat(backtest-alt): laporan dan CLI"`
+- [x] **Step 2:** `.venv/bin/pytest tests/test_alt_report.py tests/test_backtest_cli.py -q` → gagal.
+- [x] **Step 3: Implementasi.**
+- [x] **Step 4:** perintah yang sama → lulus.
+- [x] **Step 5:** `git commit -m "feat(backtest-alt): laporan dan CLI"`
 
 ### Task 5: Unduh, jalankan, dan nilai
 
@@ -208,12 +208,12 @@ CLI:
 
 **Files:** Modify `bot/backtest/alt_universe.py` (`EXCLUDE`), spec (bagian Hasil dan status)
 
-- [ ] **Step 1:** `.venv/bin/python -m bot.backtest alt-data --list` → daftar koin dan ukuran. **Laporkan ukuran ke pemilik dan tunggu setuju** sebelum mengunduh sisanya.
-- [ ] **Step 2:** Periksa daftar koin. Tambahkan simbol non-kripto ke `EXCLUDE` dan ulangi Step 1 sampai bersih. Ini dilakukan sebelum hasil apa pun terlihat. Commit.
-- [ ] **Step 3:** `.venv/bin/python -m bot.backtest alt-data` → selesai tanpa error checksum.
-- [ ] **Step 4:** `.venv/bin/python -m bot.backtest alt-run` → tiga file keluaran.
-- [ ] **Step 5:** Cek manual 5 trade acak dari `trades.csv` terhadap candle 5m: harga entry ≥ level Donchian, SL = entry − 2× ATR, dan alasan keluar sesuai candle.
-- [ ] **Step 6:** Tulis hasil di spec: tabel semua varian, status tiap kriteria, Uji 2026, dan kesimpulan apa adanya. Commit.
+- [x] **Step 1:** `.venv/bin/python -m bot.backtest alt-data --list` → daftar koin dan ukuran. **Laporkan ukuran ke pemilik dan tunggu setuju** sebelum mengunduh sisanya.
+- [x] **Step 2:** Periksa daftar koin. Tambahkan simbol non-kripto ke `EXCLUDE` dan ulangi Step 1 sampai bersih. Ini dilakukan sebelum hasil apa pun terlihat. Commit.
+- [x] **Step 3:** `.venv/bin/python -m bot.backtest alt-data` → selesai tanpa error checksum.
+- [x] **Step 4:** `.venv/bin/python -m bot.backtest alt-run` → tiga file keluaran.
+- [x] **Step 5:** Cek manual 5 trade acak dari `trades.csv` terhadap candle 5m: harga entry ≥ level Donchian, SL = entry − 2× ATR, dan alasan keluar sesuai candle.
+- [x] **Step 6:** Tulis hasil di spec: tabel semua varian, status tiap kriteria, Uji 2026, dan kesimpulan apa adanya. Commit.
 
 ### Task 6: Dokumen dan verifikasi akhir
 
@@ -221,6 +221,6 @@ CLI:
 
 **Files:** Modify `docs/CHANGELOG.md`, `docs/ringkasan-bot.md` (§5, §6, §8, tanggal), `docs/superpowers/README.md`, status spec dan plan, `README.md` (perintah `alt-data` dan `alt-run`)
 
-- [ ] **Step 1:** Perbarui dokumen memakai angka dari Task 5.
-- [ ] **Step 2:** `.venv/bin/pytest -q` → semua lulus.
-- [ ] **Step 3:** Commit dan push `feat/backtest-alt`, lalu tunggu persetujuan merge.
+- [x] **Step 1:** Perbarui dokumen memakai angka dari Task 5.
+- [x] **Step 2:** `.venv/bin/pytest -q` → semua lulus.
+- [x] **Step 3:** Commit dan push `feat/backtest-alt`, lalu tunggu persetujuan merge.

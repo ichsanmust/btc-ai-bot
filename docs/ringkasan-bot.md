@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-22 (backtest alt tanpa AI disiapkan; sumber data live = MEXC, candle historis = Binance)
+Terakhir diperbarui: 2026-12-22 (backtest alt tanpa AI selesai, tidak lolos; sumber data live = MEXC, candle historis = Binance)
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -86,6 +86,7 @@ Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/e
 - **Alat riset (tidak dipakai bot live):**
   - `python -m bot.replay`: menguji AI di 4 jendela historis 14 hari (naik, turun, sideways, volatil) dengan mesin bot asli. Bisa pause/lanjut: `run --resume data/replay/<run_id> --yes`. Lihat [README](../README.md#replay-historis).
   - `python -m bot.backtest`: menguji strategi tanpa AI di data 2020–2025 dalam hitungan detik.
+  - `python -m bot.backtest alt-data` lalu `alt-run`: menguji T1-LONG di banyak alt sekaligus (data ±1,2 GB di `data/alt/`).
 
 ## 6. Status dan hasil terakhir
 
@@ -98,6 +99,8 @@ Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/e
 | Perkiraan frekuensi | ±0,4 trade per hari |
 | Backtest VBO tanpa AI (21 Des) | Tidak lolos: PF 1,95 IS / 1,24 OOS, 90 trade OOS, +0,080R/trade (T1 +0,142), hold ±9 jam; dibatasi 5 jam edge hilang. [Detail](superpowers/specs/2026-12-21-backtest-vbo-design.md) |
 | Backtest T1-LONG tanpa AI (21 Des) | Lolos 5/6 kriteria: PF 1,49 IS / 1,48 OOS, +0,317R/trade (T1 +0,142), DD OOS 7,2R; gagal hanya 59 trade OOS (< 100). Data didominasi pasar naik, 2022 −5,7R. [Detail](superpowers/specs/2026-12-21-backtest-t1-long-design.md) |
+| T1-LONG BTC di data baru, Des 2025–Nov 2026 (fee API MEXC) | Rugi: 27 trade, PF 0,69, −6,9R, drawdown 14,3R. Sampel kecil |
+| Backtest T1-LONG di 30 alt (22 Des) | Tidak lolos: OOS 319 trade, PF 0,90, −0,076R/trade. [Detail](superpowers/specs/2026-12-22-backtest-alt-design.md) |
 
 Kesimpulan saat ini: AI masih di sekitar impas dan belum mengalahkan T1. Fokus: pantau paper test, perbaikan diuji dulu lewat replay (satu perubahan per replay, 2 seed).
 
@@ -112,9 +115,9 @@ Kesimpulan saat ini: AI masih di sekitar impas dan belum mengalahkan T1. Fokus: 
 
 ## 8. Rencana berikutnya
 
-### Bot alt coin (backtest tanpa AI disiapkan 2026-12-22; modulnya masih ditunda)
+### Bot alt coin (ditunda; backtest tanpa AI 2026-12-22 tidak lolos)
 
-**Status:** langkah uji pertama punya [spec](superpowers/specs/2026-12-22-backtest-alt-design.md) dan [plan](superpowers/plans/2026-12-22-backtest-alt.md), belum dijalankan. Akun paper, AI, dan order MEXC untuk alt menunggu hasilnya.
+**Status:** langkah uji pertama selesai dan **tidak lolos**: T1-LONG di 30 alt teratas PF 0,90 dan −0,076R per trade di 2024–Nov 2025 ([hasil](superpowers/specs/2026-12-22-backtest-alt-design.md)). Akun paper, AI, dan order MEXC untuk alt tidak dilanjutkan dengan strategi ini; perlu ide strategi lain yang lolos backtest dulu.
 
 **Sumber data:** MEXC untuk semua yang live (harga, chart, paper, dan nanti order lewat API); Binance hanya untuk candle historis backtest.
 
