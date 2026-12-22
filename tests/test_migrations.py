@@ -42,3 +42,26 @@ def test_0002_adds_guard_detail(tmp_path):
     cfg.set_main_option("script_location", "migrations")
     rev = ScriptDirectory.from_config(cfg).get_revision("0002")
     assert rev.down_revision == "0001"
+
+
+def test_0004_drops_only_market_candles(tmp_path):
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+
+    url = f"sqlite:///{tmp_path / 'd.db'}"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("script_location", "migrations")
+    cfg.set_main_option("sqlalchemy.url", url)
+    command.upgrade(cfg, "0003")
+    engine = create_engine(url)
+    before = set(inspect(engine).get_table_names())
+    with engine.begin() as c:
+        c.execute(text("insert into market_candles values ('1d', 1, 1, 1, 1, 1, 1)"))
+        c.execute(text("insert into bot_state (`key`, value) values ('x', '1')"))
+    command.upgrade(cfg, "head")
+    assert before - set(inspect(engine).get_table_names()) == {"market_candles"}
+    with engine.connect() as c:
+        assert c.execute(text("select value from bot_state where `key` = 'x'")).scalar() == "1"
+    command.downgrade(cfg, "0003")
+    assert set(inspect(engine).get_table_names()) == before
