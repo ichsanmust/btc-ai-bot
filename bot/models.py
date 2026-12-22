@@ -142,16 +142,3 @@ class UserSession(Base):
     user_id: Mapped[int] = mapped_column(Integer, index=True)
     created_ts: Mapped[int] = mapped_column(BigInteger)
     expires_ts: Mapped[int] = mapped_column(BigInteger)
-
-
-class MarketCandle(Base):
-    """Tabel lama halaman Cycle (dihapus 2026-12-22). Tidak dibaca atau ditulis; model dipertahankan supaya
-    tabel dan datanya tidak ikut terhapus oleh migrasi."""
-    __tablename__ = "market_candles"
-    interval: Mapped[str] = mapped_column(String(4), primary_key=True)  # 1w|1d|4h|1h
-    time: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)  # open, unix s UTC
-    open: Mapped[float] = mapped_column(Double)
-    high: Mapped[float] = mapped_column(Double)
-    low: Mapped[float] = mapped_column(Double)
-    close: Mapped[float] = mapped_column(Double)
-    volume: Mapped[float] = mapped_column(Double)
