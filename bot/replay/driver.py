@@ -2,8 +2,8 @@
 
 Semua waktu di sini ada di ruang tersamar (Series sudah digeser `mask.time_shift`). Urutan per candle 5m
 meniru BotRunner live: tick (AI lalu T1), lalu di batas candle (+5 detik jeda loop) funding, jam tutup
-(refresh ATR + AI), 15m tutup (jalur breakout), 4h tutup (T1), dan 5m tutup (AI). Waktu berpikir AI dianggap nol: setiap keputusan
-ditunggu sampai selesai sebelum tick berikutnya.
+(refresh ATR + AI), 4h tutup (T1), 5m tutup (AI), dan 15m tutup (jalur breakout). Waktu berpikir AI
+dianggap nol: setiap keputusan ditunggu sampai selesai sebelum tick berikutnya.
 """
 from __future__ import annotations
 
@@ -143,12 +143,13 @@ class _Replay:
         if b % H == 0:
             self.market.refresh_atr(now)
             await self.ai.on_hour_close(now, price)
-        if b % STEP_15M == 0:
-            await self.ai.on_15m_close(self.market.closed("15m", now, N_15M), self.market.closed("1h", now, N_ATR),
-                                       now, price)
         if b % (4 * H) == 0 and not self.closing:
             self.t1.on_4h_close(self.market.closed("4h", now, N_4H), now)
         await self.ai.on_5m_close(self.market.closed("5m", now, N_5M), now, price)
+        # terakhir, seperti live (+8 detik): lonjakan tidak memicu PM untuk posisi yang baru dibukanya
+        if b % STEP_15M == 0:
+            await self.ai.on_15m_close(self.market.closed("15m", now, N_15M), self.market.closed("1h", now, N_ATR),
+                                       now, price)
         await self._drain()
 
     def _flat(self) -> bool:

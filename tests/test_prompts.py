@@ -139,3 +139,8 @@ def test_existing_prompts_unchanged():
     assert h(ENTRY_SYSTEM) == "55bfab37b5338a94bf12ba902212760a5f26d22e5253d774d2b5c7c4feebf3fd"
     assert h(REENTRY_NOTE) == "2c4cff1b652efddc8b290c0ee4476600b64f9e51824ec2459c2e1419d1755105"
     assert h(MANAGE_SYSTEM) == "e9a2087881d56cac09e8d440b7c9491bf28f85aee427ab33beaa12a04db4f59a"
+
+
+def test_breakout_prompt_separates_the_two_atrs():
+    s, _ = build_breakout_prompt(CTX, STATUS, {"side": "LONG", "candles_15m": []})
+    assert "ATR sebelum lonjakan" in s

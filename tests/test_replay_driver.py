@@ -1,7 +1,7 @@
 """Driver replay satu jendela: mesin bot asli + jam buatan, di atas Series sintetis dan ScriptedLLM."""
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
 import httpx
@@ -394,3 +394,18 @@ async def test_breakout_off_by_default_keeps_same_prompts(tmp_path):
     await run(tmp_path / "b", 10, spike_after, on, 5, settings={"breakout_enabled": True})
     assert not any("BREAKOUT" in u for _, u in off.prompts)
     assert [p for p in on.prompts if "Mode: BREAKOUT" not in p[1]] == off.prompts and len(on.prompts) == len(off.prompts) + 1
+
+
+async def test_new_breakout_trade_is_not_managed_at_its_own_boundary(tmp_path):
+    """Live: langkah 5m (+5 detik) mendahului langkah 15m (+8 detik), jadi volume lonjakan tidak memicu
+    Position Manager untuk posisi yang baru dibuka oleh lonjakan itu sendiri."""
+    series = make_series(10, spike_after)
+    series.c5m = [replace(c, volume=100.0) if START + 2 * H <= c.time < START + 3 * H else c for c in series.c5m]
+    llm = ScriptedLLM(entry=long_at(2.0, 6.0))
+    res = await run_window(W("uji", START, START + 4 * H), series, Mask.none(), CountingLLM(llm, None),
+                           {"llm_model": "m", "breakout_enabled": True, "trend_entry_enabled": False},
+                           tmp_path / "uji.db", env())
+    with db(res) as s:
+        t = s.query(Trade).filter_by(account="AI").first()
+        assert t.category == "BREAKOUT"
+        assert s.query(AIDecision).filter(AIDecision.role == "MANAGE", AIDecision.ts <= t.filled_ts).count() == 0

@@ -52,7 +52,7 @@ REENTRY_NOTE = (
 BREAKOUT_SYSTEM = (
     "Kamu adalah Entry Agent. " + _COMMON + " " + _RULES + "\n"
     "Mode BREAKOUT: harga baru saja melonjak lebih dari 3x ATR dalam 1 jam dan menembus high atau low 24 jam "
-    "terakhir. Datanya ada di `Lonjakan`: `side` arah lonjakan, `move_atr` besar gerak dalam ATR, `level` high/low "
+    "terakhir. Datanya ada di `Lonjakan`: `side` arah lonjakan, `move_atr` besar gerak dalam ATR sebelum lonjakan (`atr14_1h` di `risk_rules` bisa lebih besar karena sudah memuat lonjakan), `level` high/low "
     "24 jam yang ditembus, dan `candles_15m` (waktu UTC, open, high, low, close, volume).\n"
     "Tugas: putuskan apakah lonjakan ini layak diikuti, atau palsu atau sudah terlambat.\n"
     "- Hanya boleh masuk searah `side`; bila tidak yakin, jawab NO_TRADE.\n"

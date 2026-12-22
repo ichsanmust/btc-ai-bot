@@ -85,7 +85,7 @@ function renderStats(perf) {
       statRow("FIRST · entry biasa", st.AI_FIRST, true),
       statRow("REENTRY · masuk lagi setelah stop hunt", st.AI_REENTRY, true),
       statRow("FLIP · Position Manager balik arah", st.AI_FLIP, true),
-      statRow("BREAKOUT · masuk saat harga meledak", st.AI_BREAKOUT, true),
+      st.AI_BREAKOUT ? statRow("BREAKOUT · masuk saat harga meledak", st.AI_BREAKOUT, true) : null,
       groupRow("Tanpa AI · aturan tetap (pembanding)", 7),
       statRow("T1 Baseline", st.T1),
       expectedRow(perf.t1_expected, "T1 ekspektasi backtest"),
