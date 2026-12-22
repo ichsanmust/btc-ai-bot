@@ -10,8 +10,17 @@ from bot.market.indicators import atr_simple
 from bot.market.types import Candle, Funding
 from bot.replay.data import Series
 
-_STEP = {"5m": 300, "1h": 3600, "4h": 4 * 3600, "1d": 86400}
+_STEP = {"5m": 300, "15m": 900, "1h": 3600, "4h": 4 * 3600, "1d": 86400}
 _FUNDING_PERIOD = 8 * 3600
+
+
+def _aggregate_15m(c5m: list[Candle]) -> list[Candle]:
+    """Candle 15m dari tiga candle 5m; kelompok yang tidak lengkap dibuang (dianggap celah data)."""
+    groups: dict[int, list[Candle]] = {}
+    for c in c5m:
+        groups.setdefault(c.time // 900 * 900, []).append(c)
+    return [Candle(t, g[0].open, max(c.high for c in g), min(c.low for c in g), g[-1].close, sum(c.volume for c in g))
+            for t, g in groups.items() if len(g) == 3]
 
 
 class ReplayMarketView:
@@ -22,7 +31,7 @@ class ReplayMarketView:
         self.mmr = mmr
         self.price = math.nan
         self._atr = math.nan
-        self._candles = {"5m": series.c5m, "1h": series.c1h, "4h": series.c4h, "1d": series.c1d}
+        self._candles = {"5m": series.c5m, "15m": _aggregate_15m(series.c5m), "1h": series.c1h, "4h": series.c4h, "1d": series.c1d}
         self._times = {k: [c.time for c in v] for k, v in self._candles.items()}
         self._funding_ts = [t for t, _ in series.funding]
 

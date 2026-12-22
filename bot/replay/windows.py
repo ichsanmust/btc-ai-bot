@@ -37,6 +37,13 @@ def load_windows(path: Path = WINDOWS_JSON) -> list[Window]:
     return [Window(r["name"], r["regime"], r["start"]) for r in rows]
 
 
+def monthly_windows() -> list[Window]:
+    """14 hari pertama setiap bulan, Jan 2024 - Okt 2025. Untuk uji breakout: tidak dipilih berdasarkan pasar."""
+    months = [(y, m) for y in (2024, 2025) for m in range(1, 13)][:22]
+    return [Window(f"b{y}-{m:02d}", "BULANAN", int(datetime(y, m, 1, tzinfo=timezone.utc).timestamp()))
+            for y, m in months]
+
+
 def pick_windows(regime_series: list[dict], years: tuple[int, int]) -> list[Window]:
     """Pilih satu jendela per label (skor tertinggi, tidak tumpang tindih). Kandidat: Senin 00:00 UTC."""
     ts = [r["ts"] for r in regime_series]

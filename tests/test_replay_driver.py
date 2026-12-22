@@ -369,3 +369,28 @@ async def test_trend_filter_skip_logs_no_trade_without_llm(tmp_path, monkeypatch
         rows = s.query(AIDecision).filter_by(model="trend-filter").all()
         assert rows and all(r.action == "NO_TRADE" and r.prompt_tokens == 0 for r in rows)
         assert s.query(Trade).filter_by(account="AI").count() == 0
+
+
+def spike_after(dt: int) -> float:
+    """Dua jam biasa, lalu naik 4.000 dalam 30 menit dan bertahan."""
+    return BASE + wiggle(dt, 300) + 4000 * min(1.0, max(0, dt - 2 * H) / 1800)
+
+
+async def test_breakout_path_asks_once_per_spike(tmp_path):
+    llm = ScriptedLLM()
+    res, _ = await run(tmp_path, 10, spike_after, llm, 5,
+                       settings={"breakout_enabled": True, "trend_entry_enabled": False})
+    assert [u.splitlines()[0] for k, u in llm.prompts if k == "ENTRY"] == ["Mode: BREAKOUT"]
+    with db(res) as s:
+        d = s.query(AIDecision).one()
+        assert (d.role, d.trigger, d.status) == ("BREAKOUT", "BREAKOUT", "NO_ACTION")
+        assert (d.ts - 5) % 900 == 0 and START + 2 * H < d.ts <= START + 2 * H + 1805
+    assert_fake_clock(res)
+
+
+async def test_breakout_off_by_default_keeps_same_prompts(tmp_path):
+    off, on = ScriptedLLM(), ScriptedLLM()
+    await run(tmp_path / "a", 10, spike_after, off, 5)
+    await run(tmp_path / "b", 10, spike_after, on, 5, settings={"breakout_enabled": True})
+    assert not any("BREAKOUT" in u for _, u in off.prompts)
+    assert [p for p in on.prompts if "Mode: BREAKOUT" not in p[1]] == off.prompts and len(on.prompts) == len(off.prompts) + 1

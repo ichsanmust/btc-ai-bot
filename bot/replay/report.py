@@ -141,14 +141,17 @@ def _header(meta: dict) -> str:
 
 
 def _summary_rows(name: str, m: dict) -> list[str]:
+    return _stat_rows(name, [("AI", m["ai"]), ("T1", m["t1"])])
+
+
+def _stat_rows(name: str, items: list[tuple[str, dict]]) -> list[str]:
     rows = []
-    for acc, label in (("ai", "AI"), ("t1", "T1")):
-        s = m[acc]
+    for label, s in items:
         warn = ""
         if s["trades"] < MIN_TRADES:
             warn = f' <span class="warn">⚠ &lt; {MIN_TRADES} trade</span>'
         rows.append(
-            f"<tr><td class='l'>{_e(name)}</td><td class='l'>{label}</td><td>{s['trades']}{warn}</td>"
+            f"<tr><td class='l'>{_e(name)}</td><td class='l'>{_e(label)}</td><td>{s['trades']}{warn}</td>"
             f"<td>{_pct(s['win_rate'])}</td>" + _td(_num(s["avg_r"], 2, True), _cls(s["avg_r"]))
             + _td(_num(s["total_r"], 2, True), _cls(s["total_r"]))
             + f"<td>{_num(s['max_dd_r'])}</td><td>{_num(s['avg_mfe_r'])}</td><td>{_num(s['avg_mae_r'])}</td>"
@@ -262,6 +265,8 @@ def render_run(meta: dict, per_window: dict[str, dict], total: dict) -> str:
                      "hasil belum bermakna secara statistik.</div>")
     headline += "</div>"
     body = (_header(meta) + "<h2>Ringkasan AI vs T1</h2>" + headline + _table(SUMMARY_HEAD, srows)
+            + "<h2>AI per jalur</h2>" + _table(["Jendela", "Jalur"] + SUMMARY_HEAD[2:],
+                                              _stat_rows("TOTAL", list(total["ai_categories"].items())))
             + _decisions_summary(per_window, total) + _pm_section(per_window, total) + _audit_section(total) + _trades_section(total)
             + _decisions_section(total))
     return _page(f"Replay {meta.get('label', '')}", body, FILTER_JS)

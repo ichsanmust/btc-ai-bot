@@ -22,6 +22,7 @@ class Breakout:
     move_atr: float
     level: float  # high/low 24 jam yang ditembus
     close: float
+    atr: float  # ATR 1h sebelum lonjakan
 
 
 def breakout_signal(c15: list[Candle], c1h: list[Candle], now: int) -> Breakout | None:
@@ -41,7 +42,7 @@ def breakout_signal(c15: list[Candle], c1h: list[Candle], now: int) -> Breakout 
     up = (close - min(c.low for c in move)) / atr[-1]
     down = (max(c.high for c in move) - close) / atr[-1]
     if up > MOVE_ATR and close > hi:
-        return Breakout("LONG", up, hi, close)
+        return Breakout("LONG", up, hi, close, atr[-1])
     if down > MOVE_ATR and close < lo:
-        return Breakout("SHORT", down, lo, close)
+        return Breakout("SHORT", down, lo, close, atr[-1])
     return None

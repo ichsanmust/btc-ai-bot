@@ -264,3 +264,36 @@ def test_llm_unavailable_stops_run_cleanly(monkeypatch, tmp_path):
     meta = json.loads((run_dir / "meta.json").read_text())
     assert [w["name"] for w in meta["windows"]] == ["w1"]
     assert meta["windows"][0]["stopped"] == "llm_unavailable"
+
+
+def test_monthly_window_set_runs_and_resumes(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, "monthly_windows", lambda: [FakeWindow("b1", "BULANAN", START, START + 6 * H)])
+    run_dir = _run(monkeypatch, tmp_path, "bln", ScriptedLLM(), "--window-set", "bulanan")
+    assert json.loads((run_dir / "meta.json").read_text())["requested_windows"] == ["b1"]
+    assert cli.main(["run", "--resume", str(run_dir), "--yes", "--data-dir", str(tmp_path / "bin")],
+                    llm_factory=lambda e: ScriptedLLM(), env=_env()) == 0
+
+
+def test_resume_rejects_window_set(tmp_path, capsys):
+    assert cli.main(["run", "--resume", str(tmp_path), "--window-set", "bulanan"]) == 2
+    assert "--window-set" in capsys.readouterr().out
+
+
+def test_estimate_is_smaller_for_breakout_only(monkeypatch, tmp_path, capsys):
+    _setup(monkeypatch)
+    monkeypatch.setattr("builtins.input", lambda *_: "n")
+    p = tmp_path / "s.json"
+    p.write_text(json.dumps({"breakout_enabled": True, "trend_entry_enabled": False}))
+
+    def calls(*extra):
+        cli.main(_args(tmp_path, *extra), llm_factory=boom_factory, env=_env())
+        return int(capsys.readouterr().out.split("Perkiraan: ")[1].split()[0])
+    assert calls("--settings", str(p)) < calls() / 3
+
+
+def test_breakout_ref_prints_both_costs(monkeypatch, capsys):
+    _setup(monkeypatch)
+    monkeypatch.setattr(cli, "monthly_windows", lambda: [FakeWindow("b1", "BULANAN", START, START + 6 * H)])
+    assert cli.main(["breakout-ref"]) == 0
+    out = capsys.readouterr().out
+    assert "0.08%" in out and "0.20%" in out and "b1" in out

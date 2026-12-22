@@ -1,4 +1,4 @@
-"""CLI replay: `python -m bot.replay windows|run|compare|report`. Tidak pernah menyentuh MySQL live."""
+"""CLI replay: `python -m bot.replay windows|run|compare|report|breakout-ref`. Tidak pernah menyentuh MySQL live."""
 from __future__ import annotations
 
 import argparse
@@ -13,12 +13,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from bot.config import get_env
+from bot.replay.breakout_ref import reference
 from bot.replay.data import DataMissing, Mask, load_series
 from bot.replay.driver import run_window
 from bot.replay.llm import CachingLLM, CountingLLM, RetryingLLM, estimate
 from bot.replay.metrics import combine, window_metrics
 from bot.replay.report import render_compare, render_run
-from bot.replay.windows import WINDOW_SECONDS, WINDOWS_JSON, load_windows
+from bot.replay.windows import WINDOW_SECONDS, WINDOWS_JSON, load_windows, monthly_windows
 from bot.settings_store import BotSettings
 
 DEFAULT_DATA_DIR = "data/binance"
@@ -51,6 +52,32 @@ def _cmd_windows(_args, _env, _factory) -> int:
     return 0
 
 
+REF_COSTS = (0.08, 0.20)  # biaya bolak-balik: simulasi bot, dan perkiraan fee API MEXC + slippage
+
+
+def _cmd_breakout_ref(args, _env, _factory) -> int:
+    """Hasil aturan tetap tanpa AI di jendela bulanan, pembanding untuk `run --window-set bulanan`."""
+    totals: dict[float, list[float]] = {c: [] for c in REF_COSTS}
+    for w in monthly_windows():
+        try:
+            series = load_series(Path(args.data_dir), w.start, w.end, Mask.none())
+        except DataMissing as e:
+            print(f"Data tidak lengkap untuk jendela {w.name}: {e}")
+            return 2
+        for c in REF_COSTS:
+            totals[c] += [t["r"] for t in reference(series, w.start, w.end, c)]
+        print(f"{w.name}\t{len(totals[REF_COSTS[0]])} trade kumulatif")
+    for c, rs in totals.items():
+        peak = cum = dd = 0.0
+        for r in rs:
+            cum += r
+            peak = max(peak, cum)
+            dd = max(dd, peak - cum)
+        avg = f"{cum / len(rs):+.3f}" if rs else "—"
+        print(f"biaya {c:.2f}%: {len(rs)} trade, rata-rata {avg}R, total {cum:+.1f}R, drawdown {dd:.1f}R")
+    return 0
+
+
 def _metrics_for(meta: dict, run_dir: Path, data_dir: Path, loaded: dict | None = None):
     """Hitung ulang metrik tiap jendela dari database + series tersamar; urut kronologis."""
     items = []
@@ -74,13 +101,13 @@ def _write_report(meta: dict, run_dir: Path, data_dir: Path, loaded: dict | None
     return path
 
 
-RESUME_CONFLICTS = ("label", "model", "settings", "seed", "windows")
+RESUME_CONFLICTS = ("label", "model", "settings", "seed", "windows", "window_set")
 CACHE_FILE = "llm_cache.jsonl"
 
 
 def _resume_state(args):
     """Baca meta.json run lama untuk --resume. Kembalikan dict atau kode keluar (int) bila tidak bisa."""
-    bad = [f"--{k}" for k in RESUME_CONFLICTS if getattr(args, k) is not None] + (["--no-mask"] if args.no_mask else [])
+    bad = [f"--{k.replace('_', '-')}" for k in RESUME_CONFLICTS if getattr(args, k) is not None] + (["--no-mask"] if args.no_mask else [])
     if bad:
         print(f"--resume memakai setelan run lama; jangan pakai {', '.join(bad)}.")
         return 2
@@ -100,7 +127,8 @@ def _resume_state(args):
 
 
 def _cmd_run(args, env, factory) -> int:
-    all_windows = {w.name: w for w in load_windows()}
+    sets = {"standar": load_windows(), "bulanan": monthly_windows()}
+    all_windows = {w.name: w for ws in sets.values() for w in ws}
     resume = None
     if args.resume:
         resume = _resume_state(args)
@@ -114,7 +142,8 @@ def _cmd_run(args, env, factory) -> int:
             print("--label wajib diisi (kecuali dengan --resume).")
             return 2
         label, masked = args.label, not args.no_mask
-        names = [n for n in args.windows.split(",") if n] if args.windows else list(all_windows)
+        names = [n for n in args.windows.split(",") if n] if args.windows \
+            else [w.name for w in sets[args.window_set or "standar"]]
     unknown = [n for n in names if n not in all_windows]
     if unknown:
         print(f"Jendela tidak dikenal: {', '.join(unknown)}. Lihat `python -m bot.replay windows`.")
@@ -161,7 +190,7 @@ def _cmd_run(args, env, factory) -> int:
             return 2
         plan.append((w, mask, series))
 
-    est = estimate(WINDOW_HOURS * len(plan))
+    est = estimate(WINDOW_HOURS * len(plan), settings.get("trend_entry_enabled", True))
     print(f"Perkiraan: {est['calls']} panggilan LLM, ±{est['tokens']} token untuk {len(plan)} jendela"
           + (" (jawaban yang tersimpan tidak dihitung ulang)." if resume else "."))
     if not args.yes:
@@ -280,6 +309,8 @@ def _parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("run", help="jalankan percobaan")
     r.add_argument("--windows", help="nama jendela dipisah koma (default: semua)")
+    r.add_argument("--window-set", choices=("standar", "bulanan"),
+                   help="standar: 4 jendela rezim (bawaan); bulanan: 22 jendela untuk uji breakout")
     r.add_argument("--label")
     r.add_argument("--resume", metavar="RUN_DIR", help="lanjutkan run yang terputus (pakai setelan run lama)")
     r.add_argument("--model")
@@ -291,6 +322,10 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--data-dir", default=DEFAULT_DATA_DIR)
     r.add_argument("--out-dir", default=DEFAULT_OUT_DIR)
     r.set_defaults(fn=_cmd_run)
+
+    b = sub.add_parser("breakout-ref", help="pembanding breakout tanpa AI di jendela bulanan")
+    b.add_argument("--data-dir", default=DEFAULT_DATA_DIR)
+    b.set_defaults(fn=_cmd_breakout_ref)
 
     c = sub.add_parser("compare", help="bandingkan dua percobaan")
     c.add_argument("run_dir_a")

@@ -112,6 +112,11 @@ def _audit_one(series: Series, times: list[int], ts: int) -> dict:
     return out
 
 
+def _by_category(trades: list[dict]) -> dict[str, dict]:
+    ai = [t for t in trades if t["account"] == "AI"]
+    return {c: _stats([t for t in ai if t["category"] == c]) for c in sorted({t["category"] for t in ai})}
+
+
 def window_metrics(db_path: Path, series: Series, mask: Mask, end_ts: int | None = None) -> dict:
     """Metrik satu jendela dari database replay. Waktu/harga di daftar keluaran sudah dibuka samarannya.
 
@@ -195,6 +200,7 @@ def window_metrics(db_path: Path, series: Series, mask: Mask, end_ts: int | None
 
     return {
         **{acc.lower(): _stats([t for t in trades if t["account"] == acc]) for acc in ACCOUNTS},
+        "ai_categories": _by_category(trades),
         "decisions": {k: dict(v) for k, v in decisions.items()},
         "guard_rejects": dict(guard),
         "pm": _pm_summary([(c.first_action, c.actual_r, c.hold_r) for c in cf_rows
@@ -223,6 +229,7 @@ def combine(per_window: list[dict]) -> dict:
                 m[k] += b[k]
     return {
         **{acc.lower(): _stats([t for t in trades if t["account"] == acc]) for acc in ACCOUNTS},
+        "ai_categories": _by_category(trades),
         "decisions": {k: _merge_counts([w["decisions"][k] for w in per_window]) for k in ("ENTRY", "MANAGE")},
         "guard_rejects": _merge_counts([w["guard_rejects"] for w in per_window]),
         "pm": {"actual_r": sum(w["pm"]["actual_r"] for w in per_window),

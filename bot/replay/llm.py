@@ -120,6 +120,7 @@ class RetryingLLM:
         raise AssertionError("tidak tercapai")
 
 
-def estimate(hours: int) -> dict:
-    calls = round(hours * 1.15)
+def estimate(hours: int, trend_entry: bool = True) -> dict:
+    # tanpa entry tren per jam, AI hanya dipanggil saat ada lonjakan dan selama posisinya terbuka
+    calls = round(hours * (1.15 if trend_entry else 0.2))
     return {"calls": calls, "tokens": calls * 8000}

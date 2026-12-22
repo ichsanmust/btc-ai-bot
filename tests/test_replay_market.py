@@ -61,3 +61,18 @@ def test_atr_nan_until_refresh_then_matches_atr_simple():
 async def test_open_interest_fields_are_none():
     ctx = await view().context(T0 + 50 * H)
     assert ctx["open_interest"] == {"change_1h_pct": None, "change_4h_pct": None}
+
+
+def test_closed_15m_is_aggregated_from_5m():
+    v = view()
+    now = T0 + 1800
+    a, b = v.closed("15m", now, 10)
+    assert (a.time, b.time) == (T0, T0 + 900)
+    assert (b.open, b.high, b.low, b.close, b.volume) == (103, 107, 101, 106, 3.0)  # candle 5m ke-3..5
+    assert [c.time for c in v.closed("15m", now - 1, 10)] == [T0]
+    assert len(v.closed("15m", T0 + 100 * H // 2, 3)) == 3
+
+
+def test_15m_group_with_missing_5m_is_dropped():
+    s = Series(c5m=[c for c in mk(300, 9) if c.time != T0 + 1200], c1h=[], c4h=[], c1d=[], funding=[])
+    assert [c.time for c in ReplayMarketView(s, 0.004).closed("15m", T0 + 2700, 10)] == [T0, T0 + 1800]

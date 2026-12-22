@@ -225,3 +225,13 @@ def test_marked_r_includes_partial_realized_pnl(tmp_path):
     out = window_metrics(build_db(tmp_path, [open_t]), make_series(c5m), Mask.none())
     # (5 + (102-100)*5) / 10 = 1.5
     assert out["trades"][0]["r"] == pytest.approx(1.5)
+
+
+def test_ai_stats_per_category(tmp_path):
+    trades = [trade(1, 1.0), trade(2, -1.0), trade(3, 3.0), trade(4, 5.0, account="T1")]
+    trades[2].category = "BREAKOUT"
+    m = window_metrics(build_db(tmp_path, trades), make_series(), Mask.none())
+    assert set(m["ai_categories"]) == {"FIRST", "BREAKOUT"}
+    assert m["ai_categories"]["BREAKOUT"]["trades"] == 1 and m["ai_categories"]["BREAKOUT"]["avg_r"] == 3.0
+    both = combine([m, m])["ai_categories"]
+    assert both["FIRST"]["trades"] == 4 and both["BREAKOUT"]["total_r"] == 6.0

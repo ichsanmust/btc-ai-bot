@@ -103,3 +103,9 @@ def test_compare_max_dd_color_inverted():
     html = render_compare(META, combine([a]), {"w1": a}, META, combine([b]), {"w1": b})
     row = next(r for r in html.split("<tr>") if "Max DD (R)" in r and "AI" in r and "w1" in r)
     assert "<td class=\"down\">+1.00" in row
+
+
+def test_run_report_splits_ai_by_category():
+    html = run_html(window(2, [trade(), trade(r=3.0) | {"category": "BREAKOUT"}]))
+    part = html[html.index("AI per jalur"):]
+    assert "FIRST" in part and "BREAKOUT" in part and "+3.00" in part
