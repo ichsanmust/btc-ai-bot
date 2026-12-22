@@ -25,6 +25,12 @@ git log --oneline -- bot/risk_guard.py
 
 ---
 
+## 2026-12-23
+
+### Dokumen
+
+- Spec dan plan jalur breakout: AI dipanggil saat harga melonjak > 3× ATR, terpisah dari filter tren, default mati, dan harus lolos replay dulu. Pemicunya: AI melewatkan kenaikan BTC 45.400 → 49.579 pada 23 Des. Detail: [spec](superpowers/specs/2026-12-23-ai-breakout-design.md), [plan](superpowers/plans/2026-12-23-ai-breakout.md)
+
 ## 2026-12-22
 
 ### Fitur
