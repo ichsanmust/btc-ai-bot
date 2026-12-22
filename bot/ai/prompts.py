@@ -49,6 +49,24 @@ REENTRY_NOTE = (
     "masih valid, atau pasar berbalik arah. Risk tidak dinaikkan untuk re-entry."
 )
 
+BREAKOUT_SYSTEM = (
+    "Kamu adalah Entry Agent. " + _COMMON + " " + _RULES + "\n"
+    "Mode BREAKOUT: harga baru saja melonjak lebih dari 3x ATR dalam 1 jam dan menembus high atau low 24 jam "
+    "terakhir. Datanya ada di `Lonjakan`: `side` arah lonjakan, `move_atr` besar gerak dalam ATR, `level` high/low "
+    "24 jam yang ditembus, dan `candles_15m` (waktu UTC, open, high, low, close, volume).\n"
+    "Tugas: putuskan apakah lonjakan ini layak diikuti, atau palsu atau sudah terlambat.\n"
+    "- Hanya boleh masuk searah `side`; bila tidak yakin, jawab NO_TRADE.\n"
+    "- Tren 4h atau 1d yang belum searah BUKAN alasan menolak: lonjakan sering muncul sebelum tren berbalik.\n"
+    "- Jawab NO_TRADE bila harga sudah terlalu jauh dari `level`, bila candle 15m terakhir menunjukkan penolakan "
+    "(sumbu panjang melawan arah lonjakan atau ditutup kembali melewati `level`), atau bila SL yang wajar tidak muat "
+    "dalam batas jarak SL.\n"
+    "- SL sekitar 2x ATR14 1h dari entry, di luar struktur harga terdekat. TP sekitar 3x jarak SL.\n"
+    "- Entry boleh di harga sekarang atau limit di sisi pullback, misalnya dekat `level` yang ditembus.\n"
+    "Format jawaban persis:\n"
+    '{"action": "LONG|SHORT|NO_TRADE", "entry": 0, "stop_loss": 0, "take_profit": 0, "reason": "..."}\n'
+    "Bila NO_TRADE, entry/stop_loss/take_profit boleh null."
+)
+
 MANAGE_SYSTEM = (
     "Kamu adalah Position Manager yang mengelola posisi terbuka secara proaktif. " + _COMMON + " " + _RULES + "\n"
     "Format jawaban persis:\n"
@@ -94,13 +112,17 @@ def _label(iso: str, daily: bool) -> str:
 _HIDDEN_KEYS = {"trend_filter"}
 
 
+def _candle_rows(rows: list[list], daily: bool) -> list[list]:
+    return [[_label(r[0], daily), *(_num(x) for x in r[1:])] for r in rows]
+
+
 def _prompt_context(context: dict) -> dict:
     out = {}
     for k, v in context.items():
         if k in _HIDDEN_KEYS:
             continue
         if k in _CANDLE_KEYS and isinstance(v, list):
-            v = [[_label(r[0], _CANDLE_KEYS[k]), *(_num(x) for x in r[1:])] for r in v]
+            v = _candle_rows(v, _CANDLE_KEYS[k])
         out[k] = v
     return out
 
@@ -112,6 +134,16 @@ def build_entry_prompt(context: dict, status: dict, mode: Literal["ENTRY", "REEN
     if sl_event is not None:
         parts.append(f"Kejadian SL: {_dump(sl_event)}")
     return system, "\n".join(parts)
+
+
+def build_breakout_prompt(context: dict, status: dict, breakout: dict) -> tuple[str, str]:
+    spike = breakout | {"candles_15m": _candle_rows(breakout["candles_15m"], daily=False)}
+    return BREAKOUT_SYSTEM, "\n".join([
+        "Mode: BREAKOUT",
+        f"Lonjakan: {_dump(spike)}",
+        f"Konteks pasar: {_dump(_prompt_context(context))}",
+        f"Status bot: {_dump(status)}",
+    ])
 
 
 def build_manage_prompt(context: dict, status: dict, position: dict, trigger: str) -> tuple[str, str]:

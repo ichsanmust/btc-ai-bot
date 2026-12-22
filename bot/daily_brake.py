@@ -68,7 +68,7 @@ def brakes_block(day: DayState, s: BotSettings, now: int, category: str) -> tupl
         pnl_pct = day.realized_pnl_usdt / day.start_equity * 100 if day.start_equity else None
         return "daily_loss", {"pnl_pct": pnl_pct, "max_pct": s.max_daily_loss_pct}
     if (
-        category == "FIRST"
+        category in ("FIRST", "BREAKOUT")
         and day.last_sl_ts is not None
         and now - day.last_sl_ts < s.sl_cooldown_minutes * 60
     ):

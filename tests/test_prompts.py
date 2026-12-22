@@ -1,4 +1,9 @@
-from bot.ai.prompts import ENTRY_SYSTEM, MANAGE_SYSTEM, build_entry_prompt, build_manage_prompt
+import hashlib
+import json
+
+from bot.ai.prompts import (
+    ENTRY_SYSTEM, MANAGE_SYSTEM, REENTRY_NOTE, build_breakout_prompt, build_entry_prompt, build_manage_prompt,
+)
 
 CTX = {"price": 100000}
 STATUS = {"equity": 1000}
@@ -110,3 +115,27 @@ def test_trend_filter_not_shown_to_ai():
     _, user = build_manage_prompt(ctx, STATUS, POS, "HOUR_CLOSE")
     assert "trend_filter" not in user
     assert "trend_filter" not in ENTRY_SYSTEM
+
+
+def test_breakout_prompt():
+    b = {"side": "LONG", "move_atr": 3.4, "level": 100050.0, "close": 101300.0,
+         "candles_15m": [["2026-12-23T03:15:00Z", 100000.0, 101300.0, 99950.0, 101300.0, 12.5]]}
+    s, u = build_breakout_prompt(CTX | {"trend_filter": {"allowed": None}}, STATUS, b)
+    assert s.startswith("Kamu adalah Entry Agent") and "Mode BREAKOUT" in s and "NO_TRADE" in s
+    assert "Tren 4h searah" not in s and "Risk Guard" in s
+    for k in ("action", "entry", "stop_loss", "take_profit", "reason"):
+        assert k in s
+    lines = u.splitlines()
+    assert lines[0] == "Mode: BREAKOUT" and "trend_filter" not in u
+    got = json.loads(next(x for x in lines if x.startswith("Lonjakan: "))[len("Lonjakan: "):])
+    assert got["side"] == "LONG" and got["move_atr"] == 3.4 and got["level"] == 100050.0
+    assert got["candles_15m"] == [["12-23 03:15", 100000, 101300, 99950, 101300, 12.5]]
+
+
+def test_existing_prompts_unchanged():
+    # Jalur breakout tidak boleh menggeser keputusan jalur tren (spec 2026-12-23 §5): hash dari main 40c6e47.
+    def h(t):
+        return hashlib.sha256(t.encode()).hexdigest()
+    assert h(ENTRY_SYSTEM) == "55bfab37b5338a94bf12ba902212760a5f26d22e5253d774d2b5c7c4feebf3fd"
+    assert h(REENTRY_NOTE) == "2c4cff1b652efddc8b290c0ee4476600b64f9e51824ec2459c2e1419d1755105"
+    assert h(MANAGE_SYSTEM) == "e9a2087881d56cac09e8d440b7c9491bf28f85aee427ab33beaa12a04db4f59a"

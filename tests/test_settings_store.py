@@ -76,3 +76,12 @@ def test_removed_cycle_setting_left_in_db_is_ignored(session):
     session.add(Setting(key="cycle_alert_telegram", value="true"))
     session.commit()
     assert not hasattr(load_settings(session), "cycle_alert_telegram")
+
+
+def test_breakout_flags(session):
+    s = load_settings(session)
+    assert s.breakout_enabled is False and s.trend_entry_enabled is True
+    for key in ("breakout_enabled", "trend_entry_enabled"):
+        with pytest.raises(ValueError, match=key):
+            save_settings(session, {key: 1})
+    assert save_settings(session, {"breakout_enabled": True}).breakout_enabled is True

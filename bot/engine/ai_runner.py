@@ -9,11 +9,13 @@ from typing import Protocol
 
 from bot.broker import BrokerEvent, PaperBroker
 from bot.daily_brake import brakes_block, load_day_state
+from bot.engine.breakout import BREAKOUT, COOLDOWN_S, breakout_signal
 from bot.engine.trigger_watcher import (
     EMERGENCY_MOVE, EMERGENCY_NEAR_SL, EMERGENCY_VOLUME, HOUR_CLOSE, STOP_HUNT,
     adverse_move, emergency_allowed, near_sl, stop_hunt, volume_spike,
 )
 from bot.events import EventHub, activity
+from bot.market.context import candle_rows
 from bot.market.types import Candle
 from bot.models import Account, Counterfactual, Trade
 from bot.notifier import (
@@ -31,6 +33,7 @@ from bot.trailing import apply_trailing
 log = logging.getLogger(__name__)
 
 ACCOUNT = "AI"
+LAST_BREAKOUT_KEY = "last_breakout_ts"
 TICK_WINDOW = 900  # adverse_move looks at the last 15 minutes
 CLOSE_KINDS = ("SL", "TP", "TRAIL", "LIQUIDATION", "TIME", "AI_CLOSE")
 _TRADE_FIELDS = ("id", "category", "side", "order_type", "status", "entry_price", "fill_price", "sl_initial",
@@ -57,7 +60,7 @@ class AIRunner:
     Concurrency contract: agent decisions are serialized by one lock. `on_tick` never awaits an
     LLM call: it runs the broker, event handling and tick history inline, then dispatches emergency
     and re-entry decisions as background tasks (skipped when a decision is already running);
-    `drain()` awaits them (tests, shutdown). `on_hour_close` / `on_5m_close` await their decision
+    `drain()` awaits them (tests, shutdown). `on_hour_close` / `on_15m_close` / `on_5m_close` await their decision
     inline and wait for the lock, so the caller should run them as background tasks. After every
     LLM call the latest tick price is used, and the trade is re-checked and the broker mutated
     with no await in between.
@@ -127,6 +130,35 @@ class AIRunner:
         async with self._busy:
             await self._manage(t.id, EMERGENCY_VOLUME, price, now)
 
+    async def on_15m_close(self, c15_closed: list[Candle], c1h_closed: list[Candle], now: int, price: float) -> None:
+        """Lonjakan besar: panggil Entry Agent mode BREAKOUT tanpa menunggu tren 4h/1d searah."""
+        with self.session_factory() as s:
+            settings = load_settings(s)
+        if not (settings.bot_enabled and settings.breakout_enabled):
+            return
+        b = breakout_signal(c15_closed, c1h_closed, now)
+        if b is None:
+            return
+        async with self._busy:  # entry per jam atau keputusan darurat bisa sedang berjalan: cek posisi sesudahnya
+            if self.broker.active_trade() is not None:
+                return
+            with self.session_factory() as s:
+                last = get_state(s, LAST_BREAKOUT_KEY)
+            if last is not None and now - last < COOLDOWN_S:
+                return
+            reason, detail, new = self._brake(BREAKOUT, now)
+            if reason is not None:
+                await self._brake_notice(reason, new, now, detail)
+                return
+            spike = {"side": b.side, "move_atr": round(b.move_atr, 2), "level": round(b.level, 1),
+                     "close": round(b.close, 1), "candles_15m": candle_rows(c15_closed, 16)}
+            answered = await self._ask_entry(
+                BREAKOUT, BREAKOUT, BREAKOUT, price, now, settings, await self.market.context(now),
+                b.side, "breakout_mismatch", {}, breakout=spike)
+            if answered:
+                with self.session_factory() as s:
+                    set_state(s, LAST_BREAKOUT_KEY, now)
+
     async def drain(self) -> None:
         """Await background decisions dispatched by on_tick."""
         while self._tasks:
@@ -172,7 +204,7 @@ class AIRunner:
                          sl_event: dict | None = None) -> None:
         with self.session_factory() as s:
             settings = load_settings(s)
-        if not settings.bot_enabled:
+        if not (settings.bot_enabled and settings.trend_entry_enabled):
             return
         reason, detail, new = self._brake(category, now)
         if reason is not None:
@@ -185,30 +217,36 @@ class AIRunner:
             self._skip_trend(tf, mode, trigger, now)
             return
         self._trend_skip_state = None
+        await self._ask_entry(category, mode, trigger, price, now, settings, context, tf["allowed"], "trend_mismatch",
+                              {"trend_4h": tf["trend_4h"], "trend_1d": tf["trend_1d"]}, sl_event=sl_event)
+
+    async def _ask_entry(self, category: str, mode: str, trigger: str, price: float, now: int, settings: BotSettings,
+                         context: dict, allowed: str, mismatch: str, mismatch_detail: dict, **extra) -> bool:
+        """Panggil Entry Agent dan jalankan jawabannya; hanya arah `allowed` yang boleh. False bila AI gagal menjawab."""
         model = self._model(settings)
         d, did = await self._ask("Entry Agent", trigger, model, now, None, self.entry_agent.decide(
             context=context, status=self._status(now, category), mode=mode, trigger=trigger,
-            model=model, sl_event=sl_event, ts=lambda: self._latest(now, price)[0]))
+            model=model, ts=lambda: self._latest(now, price)[0], **extra))
         await self._check_failures(self.entry_agent, "Entry Agent")
         now, price = self._latest(now, price)
         if d is None:
             self._activity("Entry Agent", "AI gagal menjawab", now, "warn")
-            return
+            return False
         self._activity("Entry Agent", f"{d.action} - {d.reason}", now)
         if d.action == "NO_TRADE":
-            return
-        if d.action != tf["allowed"]:
-            detail = {"action": d.action, "allowed": tf["allowed"], "trend_4h": tf["trend_4h"],
-                      "trend_1d": tf["trend_1d"]}
-            self.entry_agent.mark(did, "REJECTED", "trend_mismatch", detail)
-            await self._rejected("Entry Agent", d, "trend_mismatch", now, detail=detail)
-            return
+            return True
+        if d.action != allowed:
+            detail = {"action": d.action, "allowed": allowed} | mismatch_detail
+            self.entry_agent.mark(did, "REJECTED", mismatch, detail)
+            await self._rejected("Entry Agent", d, mismatch, now, detail=detail)
+            return True
         trade, reason, detail = await self._open(d, category, did, price, now)
         if trade is None:
             self.entry_agent.mark(did, "REJECTED", reason, detail)
             await self._rejected("Entry Agent", d, reason, now, detail=detail)
         else:
             self.entry_agent.mark(did, "ACCEPTED")
+        return True
 
     def _skip_trend(self, tf: dict, mode: str, trigger: str, now: int) -> None:
         """Trend 4h/1d not aligned: log NO_TRADE without calling the LLM; activity only when the state changes."""

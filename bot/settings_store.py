@@ -9,6 +9,8 @@ from bot.models import Account, BotState, PaperPeriod, Setting, Trade
 @dataclass
 class BotSettings:
     bot_enabled: bool = True
+    breakout_enabled: bool = False  # Entry Agent juga dipanggil saat harga melonjak (spec 2026-12-23)
+    trend_entry_enabled: bool = True  # entry tren per jam + re-entry; dimatikan hanya di replay breakout
     risk_per_trade_pct: float = 1.0
     max_entries_per_day: int = 5
     max_losing_streak: int = 3
@@ -34,7 +36,7 @@ _RANGES = {
     "max_leverage": (1, 100),
     "paper_start_equity": (100, 1_000_000),
 }
-_BOOL_FIELDS = {"bot_enabled"}
+_BOOL_FIELDS = {"bot_enabled", "breakout_enabled", "trend_entry_enabled"}
 _INT_FIELDS = {f.name for f in fields(BotSettings) if f.type in (int, "int")}
 
 

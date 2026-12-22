@@ -11,6 +11,7 @@ from bot.market.types import Candle
 from bot.models import Counterfactual, Trade
 from bot.settings_store import get_state, save_settings
 from tests.conftest import NOW
+from tests.test_breakout import hours, quarters
 
 T0 = NOW + 3 * 3600  # 00:40 WIB: the whole test fits in one WIB day
 PRICE = 100_000.0
@@ -655,3 +656,137 @@ async def test_allowed_direction_opens(rig):
     ea.answers.append(long_entry())
     await runner.on_hour_close(T0, PRICE)
     assert broker.active_trade() is not None and ea.marks[1] == ("ACCEPTED", None)
+
+
+# ---- jalur breakout (spec 2026-12-23) -------------------------------------------------
+SPIKE = 101_300.0
+
+
+def spike_long():
+    return EntryDecision(action="LONG", entry=SPIKE, stop_loss=SPIKE - 1000, take_profit=SPIKE + 3000,
+                         reason="menembus high 24 jam")
+
+
+NO = EntryDecision(action="NO_TRADE", reason="sudah terlambat")
+
+
+@pytest.fixture
+def brig(rig, session_factory):
+    with session_factory() as s:
+        save_settings(s, {"breakout_enabled": True})
+    rig[-1].trend = dict(FLAT)
+    return rig
+
+
+async def quarter(runner, now=T0, close=SPIKE):
+    await runner.on_15m_close(quarters(close, now=now), hours(now=now), now, close)
+
+
+async def test_breakout_opens_trade_despite_flat_trend(brig):
+    runner, broker, ea, pm, notifier, hub, market = brig
+    ea.answers.append(spike_long())
+    await quarter(runner)
+    t = broker.active_trade()
+    assert (t.category, t.side, t.status) == ("BREAKOUT", "LONG", "OPEN")
+    call = ea.calls[-1]
+    assert call["mode"] == call["trigger"] == "BREAKOUT"
+    b = call["breakout"]
+    assert b["side"] == "LONG" and b["level"] == 100_050.0 and b["move_atr"] == 3.38
+    assert len(b["candles_15m"]) == 16
+    assert ea.marks[1] == ("ACCEPTED", None)
+    assert any("order LONG" in m and "BREAKOUT" in m for m in notifier.sent)
+
+
+async def test_breakout_disabled_by_default(rig):
+    runner, broker, ea, *_ = rig
+    await quarter(runner)
+    assert ea.calls == []
+
+
+async def test_breakout_needs_bot_enabled_and_signal(brig, session_factory):
+    runner, broker, ea, *_ = brig
+    await quarter(runner, close=PRICE)
+    with session_factory() as s:
+        save_settings(s, {"bot_enabled": False})
+    await quarter(runner)
+    assert ea.calls == []
+
+
+async def test_breakout_opposite_side_rejected(brig):
+    runner, broker, ea, *_ = brig
+    ea.answers.append(EntryDecision(action="SHORT", entry=SPIKE, stop_loss=SPIKE + 1000,
+                                    take_profit=SPIKE - 3000, reason="lawan"))
+    await quarter(runner)
+    assert broker.active_trade() is None
+    assert ea.marks[1] == ("REJECTED", "breakout_mismatch")
+    assert ea.details[1] == {"action": "SHORT", "allowed": "LONG"}
+
+
+async def test_breakout_cooldown_survives_restart(brig, session_factory):
+    runner, broker, ea, pm, notifier, hub, market = brig
+    ea.answers += [NO, NO]
+    await quarter(runner)
+    await quarter(runner, T0 + 900)
+    again = AIRunner(session_factory, broker, ea, pm, notifier, hub, market, runner.env)
+    await quarter(again, T0 + 1800)
+    await quarter(again, T0 + 4 * 3600 - 900)
+    assert len(ea.calls) == 1
+    await quarter(again, T0 + 4 * 3600)
+    assert len(ea.calls) == 2
+
+
+async def test_breakout_failed_answer_retries(brig):
+    runner, broker, ea, *_ = brig
+    ea.answers += [None, NO]
+    await quarter(runner)
+    await quarter(runner, T0 + 900)
+    assert len(ea.calls) == 2
+
+
+async def test_breakout_skipped_with_active_trade(brig):
+    runner, broker, ea, pm, notifier, hub, market = brig
+    market.trend = {"trend_4h": "UP", "trend_1d": "UP", "allowed": "LONG"}
+    await open_long(runner, ea)
+    await quarter(runner, T0 + 900)
+    assert len(ea.calls) == 1 and state(runner, "last_breakout_ts") is None
+
+
+async def test_breakout_waits_for_hourly_entry(brig):
+    runner, broker, ea, pm, notifier, hub, market = brig
+    market.trend = {"trend_4h": "UP", "trend_1d": "UP", "allowed": "LONG"}
+    ea.gate = asyncio.Event()
+    ea.answers += [long_entry(), spike_long()]
+    hour = asyncio.create_task(runner.on_hour_close(T0, PRICE))
+    await until(lambda: len(ea.calls) == 1)
+    spike = asyncio.create_task(quarter(runner))
+    for _ in range(20):
+        await asyncio.sleep(0)
+    ea.gate.set()
+    await asyncio.gather(hour, spike)
+    assert len(ea.calls) == 1 and broker.active_trade().category == "FIRST"
+
+
+async def test_breakout_respects_brake(brig, session_factory):
+    runner, broker, ea, pm, notifier, hub, market = brig
+    with session_factory() as s:
+        save_settings(s, {"max_entries_per_day": 1})
+    ea.answers.append(spike_long())
+    await quarter(runner)
+    broker.close(broker.active_trade().id, SPIKE, T0 + 60)
+    await quarter(runner, T0 + 5 * 3600)
+    assert len(ea.calls) == 1
+
+
+async def test_trend_entry_disabled_keeps_position_manager(rig, session_factory):
+    runner, broker, ea, pm, notifier, hub, market = rig
+    rec = SkipRec(ea)
+    t = await open_long(runner, ea)
+    with session_factory() as s:
+        save_settings(s, {"trend_entry_enabled": False})
+    await runner.on_hour_close(T0 + 3600, PRICE)
+    assert len(pm.calls) == 1
+    await tick(runner, t.sl_current - 10, T0 + 3700)  # SL
+    assert broker.active_trade() is None
+    await tick(runner, t.sl_current + 50, T0 + 3800)  # kembali di atas SL: pemicu re-entry
+    await runner.on_hour_close(T0 + 7200, PRICE)
+    assert len(ea.calls) == 1 and rec.rows == []

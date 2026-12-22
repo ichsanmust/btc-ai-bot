@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel, ValidationError
 
 from bot.ai.llm import LLMClient, LLMError
-from bot.ai.prompts import build_entry_prompt, build_manage_prompt
+from bot.ai.prompts import build_breakout_prompt, build_entry_prompt, build_manage_prompt
 from bot.ai.schemas import EntryDecision, ManageDecision, parse_json_object
 from bot.models import AIDecision
 
@@ -90,8 +90,12 @@ class EntryAgent(_Agent):
     agent_name = "Entry Agent"
 
     async def decide(self, context: dict, status: dict, mode: str, trigger: str, model: str,
-                     sl_event: dict | None = None, ts: int | Callable[[], int] | None = None) -> tuple[EntryDecision | None, int]:
-        system, user = build_entry_prompt(context, status, mode, sl_event)
+                     sl_event: dict | None = None, ts: int | Callable[[], int] | None = None,
+                     breakout: dict | None = None) -> tuple[EntryDecision | None, int]:
+        if breakout is not None:
+            system, user = build_breakout_prompt(context, status, breakout)
+        else:
+            system, user = build_entry_prompt(context, status, mode, sl_event)
         out = await self._call(model, system, user, EntryDecision)
         return out.decision, self._log(mode, trigger, model, system, user, out, ts=ts)
 

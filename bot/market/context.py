@@ -21,7 +21,7 @@ def _r(v: float | None, nd: int) -> float | None:
     return None if v is None else round(v, nd)
 
 
-def _rows(candles: list[Candle], n: int) -> list[list]:
+def candle_rows(candles: list[Candle], n: int) -> list[list]:
     return [[_iso(c.time), _r(c.open, 1), _r(c.high, 1), _r(c.low, 1), _r(c.close, 1), _r(c.volume, 2)]
             for c in candles[-n:]]
 
@@ -82,9 +82,9 @@ def build_market_context(c1h: list[Candle], c4h: list[Candle], c1d: list[Candle]
     return {
         "price": _r(price, 1),
         "time_utc": _iso(now),
-        "candles_1h": _rows(c1h, 48),
-        "candles_4h": _rows(c4h, 30),
-        "candles_1d": _rows(c1d, 14),
+        "candles_1h": candle_rows(c1h, 48),
+        "candles_4h": candle_rows(c4h, 30),
+        "candles_1d": candle_rows(c1d, 14),
         "indicators": ind,
         "trend_filter": trend_filter(price, ind["ema20_4h"], ind["ema50_4h"], c1d),
         "levels": levels,

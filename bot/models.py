@@ -33,7 +33,7 @@ class Trade(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     period_id: Mapped[int] = mapped_column(Integer, index=True)
     account: Mapped[str] = mapped_column(String(16), index=True)
-    category: Mapped[str] = mapped_column(String(16))  # FIRST|REENTRY|FLIP|T1|T1L
+    category: Mapped[str] = mapped_column(String(16))  # FIRST|REENTRY|FLIP|BREAKOUT|T1|T1L
     side: Mapped[str] = mapped_column(String(8))  # LONG|SHORT
     order_type: Mapped[str] = mapped_column(String(8))  # MARKET|LIMIT
     status: Mapped[str] = mapped_column(String(12), index=True)  # PENDING|OPEN|CLOSED|CANCELLED|EXPIRED
@@ -83,7 +83,7 @@ class AIDecision(Base):
     __tablename__ = "ai_decisions"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     ts: Mapped[int] = mapped_column(BigInteger, index=True)
-    role: Mapped[str] = mapped_column(String(12))  # ENTRY|REENTRY|MANAGE
+    role: Mapped[str] = mapped_column(String(12))  # ENTRY|REENTRY|BREAKOUT|MANAGE
     agent: Mapped[str] = mapped_column(String(32))  # Entry Agent|Position Manager
     trigger: Mapped[str] = mapped_column(String(64))
     model: Mapped[str] = mapped_column(String(100))

@@ -118,3 +118,9 @@ def test_new_period_resets_brakes(session):
     start_new_period(session, t0 + 20)
     d = load_day_state(session, "AI", t0 + 30)
     assert (d.entries, d.losing_streak, d.realized_pnl_usdt, d.last_sl_ts) == (0, 0, 0.0, None)
+
+
+def test_sl_cooldown_applies_to_breakout():
+    cool = DayState(1, 0, 0.0, 1000.0, NOW - 60 * 60)
+    assert brakes_block_code(brakes_block(cool, BotSettings(), NOW, "BREAKOUT")) == "sl_cooldown"
+    assert brakes_block(cool, BotSettings(), NOW, "REENTRY") is None
