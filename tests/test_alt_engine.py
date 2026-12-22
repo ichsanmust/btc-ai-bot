@@ -224,6 +224,10 @@ def test_slot_freed_mid_candle_waits_for_next_candle():
     r = go(s, ["AUSDT", "BUSDT"], replace(ALT_SCAN, max_positions=1), end=M1 + 8 * H4)
     assert [(a.symbol, a.trade.exit_reason) for a in r.trades] == [("AUSDT", "SL")]
     assert r.rejections["slot_penuh"] == 1
+    # dengan slot cukup, B masuk di candle itu tetapi ukurannya memakai ekuitas awal candle
+    a, b = go(s, ["AUSDT", "BUSDT"], end=M1 + 8 * H4).trades
+    assert b.symbol == "BUSDT" and b.trade.filled_ts // 300 == a.trade.closed_ts // 300
+    assert a.trade.pnl < 0 and b.trade.risk_usdt == pytest.approx(5.0)
 
 
 def test_low_volume_rank_pays_more_slippage():
