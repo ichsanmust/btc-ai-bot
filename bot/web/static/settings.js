@@ -50,12 +50,16 @@ function numberField(f, value) {
 
 function renderSettings(s) {
   const enabled = el("input", { id: "s-bot_enabled", name: "bot_enabled", type: "checkbox", checked: s.bot_enabled });
+  const breakout = el("input", { id: "s-breakout_enabled", name: "breakout_enabled", type: "checkbox", checked: s.breakout_enabled });
   const model = el("input", { id: "s-llm_model", name: "llm_model", type: "text", maxlength: MODEL_MAX,
     value: s.llm_model, placeholder: "kosong = LLM_MODEL dari .env", autocomplete: "off" });
   $("settings-fields").replaceChildren(
     el("label", { class: "check", for: enabled.id }, enabled,
       el("span", {}, "Bot aktif ", el("span", { class: "muted", text: "· nonaktif = tanpa entry baru, posisi terbuka tetap dikelola" }))),
     el("p", { class: "error", "data-error": "bot_enabled" }),
+    el("label", { class: "check", for: breakout.id }, breakout,
+      el("span", {}, "Entry breakout ", el("span", { class: "muted", text: "· AI juga dipanggil saat harga melonjak > 3× ATR" }))),
+    el("p", { class: "error", "data-error": "breakout_enabled" }),
     el("div", { class: "form-grid" }, FIELDS.map((f) => numberField(f, s[f.key]))),
     el("div", { class: "field" },
       el("label", { for: model.id, text: "Model LLM (NanoGPT)" }), model,
@@ -65,7 +69,8 @@ function renderSettings(s) {
 
 /** Reads the form; returns {values} or {errors: {key: message}}. */
 function readSettings(form) {
-  const values = { bot_enabled: form.elements.bot_enabled.checked, llm_model: form.elements.llm_model.value.trim() };
+  const values = { bot_enabled: form.elements.bot_enabled.checked,
+    breakout_enabled: form.elements.breakout_enabled.checked, llm_model: form.elements.llm_model.value.trim() };
   const errors = {};
   if (values.llm_model.length > MODEL_MAX) errors.llm_model = `maks ${MODEL_MAX} karakter`;
   for (const f of FIELDS) {

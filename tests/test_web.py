@@ -516,3 +516,12 @@ def test_brake_reset_clears_counters_and_announces(rig, monkeypatch):
     assert after == r.json()
     assert len(rig.runner.notifier.sent) == 1 and rig.runner.notifier.sent[0].startswith("[PAPER] Daily Brake")
     assert "[PAPER] [PAPER]" not in rig.runner.notifier.sent[0]
+
+
+def test_breakout_setting_and_filters(rig):
+    login(rig.client)
+    assert rig.client.get("/api/settings").json()["breakout_enabled"] is False
+    r = rig.client.post("/api/settings", json={"breakout_enabled": True}, headers=ORIGIN)
+    assert r.status_code == 200 and rig.client.get("/api/settings").json()["breakout_enabled"] is True
+    html = rig.client.get("/audit").text
+    assert html.count("<option>BREAKOUT</option>") == 2

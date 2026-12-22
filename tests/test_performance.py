@@ -198,3 +198,9 @@ def test_account_flows(session):
     f = account_flows(s, "AI", 1)
     assert f == {"balance": 1015.0, "start": 1000.0, "inflow": 20.0, "outflow": 5.0,
                  "fees": 2.0, "funding": 0.15, "closed": 2}
+
+
+def test_breakout_has_its_own_row(session):
+    add_trade(session, 3.0, category="BREAKOUT")
+    st = performance_summary(session, None)["stats"]
+    assert st["AI_BREAKOUT"]["trades"] == 1 and st["AI_FIRST"]["trades"] == 0 and st["AI"]["trades"] == 1
