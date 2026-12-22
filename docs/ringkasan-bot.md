@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-21 (Entry Agent versi hemat aktif, replay bisa pause/lanjut, rencana bot alt coin dicatat, backtest VBO tidak lolos, T1-LONG hampir lolos dan dijalankan sebagai akun paper ketiga)
+Terakhir diperbarui: 2026-12-22 (backtest alt tanpa AI disiapkan; sumber data live = MEXC, candle historis = Binance)
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -112,7 +112,13 @@ Kesimpulan saat ini: AI masih di sekitar impas dan belum mengalahkan T1. Fokus: 
 
 ## 8. Rencana berikutnya
 
-### Bot alt coin (ditunda, dicatat 2026-12-21)
+### Bot alt coin (backtest tanpa AI disiapkan 2026-12-22; modulnya masih ditunda)
+
+**Status:** langkah uji pertama punya [spec](superpowers/specs/2026-12-22-backtest-alt-design.md) dan [plan](superpowers/plans/2026-12-22-backtest-alt.md), belum dijalankan. Akun paper, AI, dan order MEXC untuk alt menunggu hasilnya.
+
+**Sumber data:** MEXC untuk semua yang live (harga, chart, paper, dan nanti order lewat API); Binance hanya untuk candle historis backtest.
+
+**Fee:** order lewat API MEXC tercatat maker 0,06% / taker 0,08% (sumber kedua, perlu dicek di akun), lebih mahal dari simulasi bot sekarang (0% / 0,02%).
 
 Ide: agent ketiga yang mencari peluang di alt coin, lalu kandidatnya dinilai Entry Agent dan dikelola Position Manager.
 

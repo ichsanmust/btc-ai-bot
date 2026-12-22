@@ -25,6 +25,12 @@ git log --oneline -- bot/risk_guard.py
 
 ---
 
+## 2026-12-22
+
+### Dokumen
+
+- Spec dan plan backtest alt coin tanpa AI (T1-LONG di 30 alt teratas, fee API MEXC). Keputusan sumber data: MEXC untuk semua yang live, Binance hanya untuk candle historis backtest. Detail: [spec](superpowers/specs/2026-12-22-backtest-alt-design.md), [plan](superpowers/plans/2026-12-22-backtest-alt.md)
+
 ## 2026-12-21
 
 ### Fitur
