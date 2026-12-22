@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-22 (backtest alt tanpa AI tidak lolos; halaman Cycle dihapus, data live hanya dari MEXC)
+Terakhir diperbarui: 2026-12-23 (jalur breakout untuk AI, default mati, menunggu replay)
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -35,7 +35,15 @@ Setiap candle 1h tutup, sebelum Entry Agent dipanggil, kode menilai tren ([`bot/
 
 Setelah SL kena, Entry Agent dalam mode REENTRY boleh menilai ulang dalam `reentry_window_minutes` (120 menit). Syarat seleksi sama, risiko tidak dinaikkan.
 
-### 2.4 Position Manager
+### 2.4 Jalur breakout (default mati, belum lolos replay)
+
+Dengan setting **Entry breakout** menyala, kode juga mengecek lonjakan setiap candle 15m tutup ([`bot/engine/breakout.py`](../bot/engine/breakout.py)):
+
+- Harga bergerak > 3× ATR dalam 1 jam terakhir **dan** menembus high/low 24 jam sebelumnya.
+- Entry Agent dipanggil dengan prompt khusus, tanpa filter tren 4h/1d, dan hanya boleh masuk searah lonjakan. SL sekitar 2× ATR, TP sekitar 3R.
+- Satu lonjakan satu panggilan (jeda 4 jam), dan hanya bila tidak ada posisi. Risk Guard, Daily Brake, dan jeda setelah SL tetap berlaku.
+
+### 2.5 Position Manager
 
 Dipanggil setiap candle 1h tutup selama ada posisi, dan langsung bila ada pemicu darurat (harga melawan > 1× ATR dari ekstrem 15 menit, atau harga di 20% terakhir jarak ke SL). Pilihan:
 
@@ -85,6 +93,7 @@ Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/e
 - **Pemulihan saat start:** candle 1m yang terlewat diputar ulang.
 - **Alat riset (tidak dipakai bot live):**
   - `python -m bot.replay`: menguji AI di 4 jendela historis 14 hari (naik, turun, sideways, volatil) dengan mesin bot asli. Bisa pause/lanjut: `run --resume data/replay/<run_id> --yes`. Lihat [README](../README.md#replay-historis).
+  - `python -m bot.replay run --window-set bulanan` dan `breakout-ref`: menguji jalur breakout di 22 jendela bulanan, dengan dan tanpa AI.
   - `python -m bot.backtest`: menguji strategi tanpa AI di data 2020–2025 dalam hitungan detik.
   - `python -m bot.backtest alt-data` lalu `alt-run`: menguji T1-LONG di banyak alt sekaligus (data ±1,2 GB di `data/alt/`).
 
@@ -112,6 +121,7 @@ Kesimpulan saat ini: AI masih di sekitar impas dan belum mengalahkan T1. Fokus: 
 | 2026-12-17 | entry-tighten (selektif tren 4h+1d, TIGHTEN_SL ≥ +1R) | −0,035 / +0,027R, DD 8,4 / 6,9R | Diganti |
 | 2026-12-17 | filter tren di kode, AI disuruh tidak menilai ulang | −0,254 / −0,232R, DD 24R | Tidak lolos |
 | 2026-12-21 | versi hemat (filter kode hanya melewati jam, prompt entry-tighten utuh) | +0,103 / −0,070R, DD 3,0 / 3,8R | **Aktif** |
+| 2026-12-23 | tambahan jalur breakout | belum dijalankan | Default mati |
 
 ## 8. Rencana berikutnya
 

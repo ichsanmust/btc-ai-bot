@@ -27,6 +27,10 @@ git log --oneline -- bot/risk_guard.py
 
 ## 2026-12-23
 
+### Fitur
+
+- `952e8cd..e02d852` **Jalur breakout** untuk Entry Agent: setiap 15 menit kode mengecek lonjakan (> 3× ATR dalam 1 jam dan menembus high/low 24 jam), lalu memanggil AI dengan prompt khusus tanpa menunggu tren 4h/1d. **Default mati** (Setting → Entry breakout); tanpa dinyalakan, bot tidak berubah. Replay mendapat 22 jendela bulanan (`--window-set bulanan`), statistik AI per jalur, dan pembanding tanpa AI (`breakout-ref`). Detail: [spec](superpowers/specs/2026-12-23-ai-breakout-design.md). Deploy: belum (menunggu replay)
+
 ### Dokumen
 
 - Spec dan plan jalur breakout: AI dipanggil saat harga melonjak > 3× ATR, terpisah dari filter tren, default mati, dan harus lolos replay dulu. Pemicunya: AI melewatkan kenaikan BTC 45.400 → 49.579 pada 23 Des. Detail: [spec](superpowers/specs/2026-12-23-ai-breakout-design.md), [plan](superpowers/plans/2026-12-23-ai-breakout.md)

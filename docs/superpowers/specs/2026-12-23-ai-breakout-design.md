@@ -1,6 +1,6 @@
 # Jalur breakout untuk Entry Agent — desain
 
-Status: Draft (arah disetujui 2026-12-23; menunggu pemilik mengecek dokumen ini)
+Status: Disetujui (2026-12-23; kode selesai di branch `feat/ai-breakout`, replay belum dijalankan)
 
 ## 1. Maksud
 
@@ -56,7 +56,8 @@ Skrip sementara, data Binance, aturan §4, SL 2× ATR, TP 3R, maks 24 jam, 2024�
 
 - Aturan dipilih dari 30 variasi yang juga melihat data 2024–2025, jadi angkanya cenderung terlalu bagus.
 - Lonjakan yang selama ini dilewatkan rata-rata **impas**. Jalur ini baru berguna bila AI bisa memilih lonjakan yang bagus; itulah yang diuji replay.
-- Pemicu menyala 23 Des 03:30 WIB di ±46.587.
+- Pemicu menyala 23 Des 03:30 WIB di ±46.587 (dicek lagi dengan kode bot dan candle MEXC).
+- Angka resmi pembanding memakai `python -m bot.replay breakout-ref`, yang melewati sinyal saat posisi terbuka seperti bot: 107 trade, **+0,061R** dan drawdown 13,8R pada biaya 0,08%; −0,062R dan 20,4R pada 0,20%.
 
 ## 8. Uji replay
 

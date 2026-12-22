@@ -63,7 +63,7 @@ Bug fix:
 | 2026-12-21 | T1-LONG (T1 tanpa short) di `bot.backtest`: uji IS/OOS dengan parameter T1 terkunci | [design](specs/2026-12-21-backtest-t1-long-design.md) | — | Selesai (2026-12-21; lolos 5/6 kriteria, gagal hanya 59 trade OOS < 100) | `38734f2` |
 | 2026-12-21 | Akun paper ketiga T1-LONG (T1 tanpa short) di bot live | [design](specs/2026-12-21-paper-t1-long-design.md) | — | Selesai (2026-12-21; aktif di lokal sejak 21 Des 20:23 WIB) | `e817515` |
 | 2026-12-22 | Backtest alt coin tanpa AI (T1-LONG di 30 alt, scanner, maks 3 posisi, fee API MEXC) | [design](specs/2026-12-22-backtest-alt-design.md) | [plan](plans/2026-12-22-backtest-alt.md) | Selesai (2026-12-22; tidak lolos: PF OOS 0,90, −0,076R per trade) | `3d789af..006f6c3` |
-| 2026-12-23 | Jalur breakout untuk Entry Agent (AI dipanggil saat harga melonjak > 3× ATR) | [design](specs/2026-12-23-ai-breakout-design.md) | [plan](plans/2026-12-23-ai-breakout.md) | Draft (arah disetujui 23 Des; menunggu cek pemilik) | — |
+| 2026-12-23 | Jalur breakout untuk Entry Agent (AI dipanggil saat harga melonjak > 3× ATR) | [design](specs/2026-12-23-ai-breakout-design.md) | [plan](plans/2026-12-23-ai-breakout.md) | Sedang dikerjakan (Task 1–5 selesai 23 Des; replay belum dijalankan) | `952e8cd..e02d852` |
 
 ## Daftar bug fix
 
