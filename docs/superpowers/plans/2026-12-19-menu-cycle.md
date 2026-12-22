@@ -1,6 +1,6 @@
 # Menu Cycle (DCL, WCL, 4-year cycle) Implementation Plan
 
-Status: Selesai (2026-12-19; 6 task + perbaikan review akhir)
+Status: Selesai (2026-12-19; 6 task + perbaikan review akhir) Dihapus dari kode 2026-12-22 (`d957b60`): fitur pindah ke aplikasi BTC Trade and Investment.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

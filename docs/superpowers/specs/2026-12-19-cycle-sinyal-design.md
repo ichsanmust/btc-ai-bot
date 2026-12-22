@@ -1,6 +1,6 @@
 # Sinyal swing long/short di halaman Cycle
 
-Status: Selesai (2026-12-19, `0777637..204fc0c`)
+Status: Selesai (2026-12-19, `0777637..204fc0c`) Dihapus dari kode 2026-12-22 (`d957b60`): fitur pindah ke aplikasi BTC Trade and Investment.
 
 Tanggal: 2026-12-19. Lanjutan dari [menu Cycle](2026-12-19-menu-cycle-design.md).
 
