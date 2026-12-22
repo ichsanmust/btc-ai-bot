@@ -1,0 +1,71 @@
+from datetime import datetime, timezone
+
+from bot.backtest.alt_universe import EXCLUDE, month_starts, monthly_universe
+from bot.backtest.data import Bars
+
+DAY = 86400
+
+
+def ts(y, m, d=1):
+    return int(datetime(y, m, d, tzinfo=timezone.utc).timestamp())
+
+
+M = ts(2020, 6)
+NEXT = ts(2020, 7)
+
+
+def daily(start, end, vol=100.0, boost_from=None, boost=1000.0):
+    times = list(range(start, end, DAY))
+    vols = [vol * boost if boost_from is not None and t >= boost_from else vol for t in times]
+    ones = [1.0] * len(times)
+    return Bars(times, ones, ones, ones, ones, vols, DAY)
+
+
+def test_month_starts():
+    assert month_starts(ts(2020, 11), ts(2021, 2)) == [ts(2020, 11), ts(2020, 12), ts(2021, 1)]
+    assert month_starts(ts(2020, 11, 15), ts(2020, 12, 2)) == [ts(2020, 11), ts(2020, 12)]
+    assert month_starts(M, M) == []
+
+
+def test_uses_only_previous_30_days():
+    base = {"AUSDT": daily(ts(2020, 1), ts(2020, 8), vol=10), "BUSDT": daily(ts(2020, 1), ts(2020, 8), vol=20)}
+    boosted = {**base, "AUSDT": daily(ts(2020, 1), ts(2020, 8), vol=10, boost_from=M)}
+    before = monthly_universe(base, [M, NEXT])
+    after = monthly_universe(boosted, [M, NEXT])
+    assert after[M] == before[M] == ["BUSDT", "AUSDT"]
+    assert after[NEXT] == ["AUSDT", "BUSDT"]
+
+
+def test_volume_window_is_30_days():
+    old_spike = daily(ts(2020, 1), ts(2020, 7), vol=10)
+    old_spike.volume[old_spike.time.index(M - 31 * DAY)] = 1e9
+    got = monthly_universe({"AUSDT": old_spike, "BUSDT": daily(ts(2020, 1), ts(2020, 7), vol=11)}, [M])
+    assert got[M] == ["BUSDT", "AUSDT"]
+
+
+def test_min_history():
+    data = {"YOUNGUSDT": daily(M - 59 * DAY, NEXT), "OLDUSDT": daily(M - 60 * DAY, NEXT)}
+    assert monthly_universe(data, [M])[M] == ["OLDUSDT"]
+
+
+def test_delisted_coin_leaves_next_month():
+    data = {"DEADUSDT": daily(ts(2020, 1), M - DAY), "LIVEUSDT": daily(ts(2020, 1), M)}
+    assert monthly_universe(data, [M])[M] == ["LIVEUSDT"]
+
+
+def test_excluded_never_selected():
+    data = {"BTCUSDT": daily(ts(2020, 1), NEXT, vol=1e12), "USDCUSDT": daily(ts(2020, 1), NEXT, vol=1e11),
+            "AUSDT": daily(ts(2020, 1), NEXT)}
+    assert {"BTCUSDT", "USDCUSDT", "PAXGUSDT", "TSLAUSDT"} <= EXCLUDE
+    assert monthly_universe(data, [M])[M] == ["AUSDT"]
+
+
+def test_rank_order_and_limit():
+    data = {f"C{i:02d}USDT": daily(ts(2020, 1), NEXT, vol=i + 1) for i in range(40)}
+    got = monthly_universe(data, [M])[M]
+    assert got == [f"C{i:02d}USDT" for i in range(39, 9, -1)]
+
+
+def test_tie_broken_by_name():
+    data = {s: daily(ts(2020, 1), NEXT) for s in ("ZUSDT", "AUSDT", "MUSDT")}
+    assert monthly_universe(data, [M], n=2)[M] == ["AUSDT", "MUSDT"]
