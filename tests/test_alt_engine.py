@@ -182,6 +182,95 @@ def test_margin_cannot_exceed_equity():
     assert len(r.trades) == 1 and r.rejections["margin_habis"] == 2
 
 
+def test_open_candle_never_used():
+    """Ubah close candle 4h yang masih berjalan: peringkat dan tren BTC yang bocor akan membalik hasil."""
+    cfg = replace(ALT_SCAN, top_k=1)
+    coins = {"AUSDT": coin_path(0.30, JUMP), "BUSDT": coin_path(0.28, JUMP)}
+    a, s = go(store_with(coins), list(coins), cfg), store_with(coins)
+    cut_t = M1 + 5 * H4 + 7200  # tengah jendela breakout, sesudah entry
+    for sym, c in (("BUSDT", 300.0), ("BTCUSDT", 30000.0)):
+        s.d4[sym].close[205] = c
+        s.d4[sym].high[205], s.d4[sym].low[205] = max(s.d4[sym].high[205], c), min(s.d4[sym].low[205], c)
+        for i, t in enumerate(s.d5[sym].time):
+            if t >= cut_t:
+                s.d5[sym].close[i] = c
+
+    def early(r):
+        return [(x.symbol, x.trade.filled_ts, x.trade.fill_price) for x in r.trades if x.trade.filled_ts < cut_t]
+    assert [e[0] for e in early(a)] == ["AUSDT"]
+    assert early(go(s, list(coins), cfg)) == early(a)
+
+
+def test_equity_compounds():
+    s = store_with({"AUSDT": coin_path(0.2, [1.05, 0.8] + [0.8] * 10),
+                    "BUSDT": coin_path(0.2, [0.99] * 6 + [1.05] * 6)})
+    r = go(s, ["AUSDT", "BUSDT"], end=M1 + 14 * H4)
+    first, second = (a.trade for a in r.trades)
+    assert first.exit_reason == "SL" and first.closed_ts < second.filled_ts
+    assert second.risk_usdt == pytest.approx(0.005 * (1000 + first.pnl))
+    assert r.end_equity == pytest.approx(1000 + first.pnl + second.pnl)
+
+
+def test_slot_freed_mid_candle_waits_for_next_candle():
+    s = store_with({"AUSDT": coin_path(0.3, [1.05, 1.05, 1.05]), "BUSDT": coin_path(0.2, [0.99, 0.99, 0.99])})
+    t = M1 + 7 * H4  # candle 5m pertama jendela ini: A jatuh ke SL, B menembus level
+    for sym, lo, hi in (("AUSDT", 90.0, None), ("BUSDT", None, 125.0)):
+        i4, i5 = s.d4[sym].time.index(t), s.d5[sym].time.index(t)
+        for b, i in ((s.d4[sym], i4), (s.d5[sym], i5)):
+            if lo:
+                b.low[i] = lo
+            else:
+                b.high[i] = hi
+    r = go(s, ["AUSDT", "BUSDT"], replace(ALT_SCAN, max_positions=1), end=M1 + 8 * H4)
+    assert [(a.symbol, a.trade.exit_reason) for a in r.trades] == [("AUSDT", "SL")]
+    assert r.rejections["slot_penuh"] == 1
+
+
+def test_low_volume_rank_pays_more_slippage():
+    coins = {f"D{i}USDT": coin_path(0.1, [0.98] * 4) for i in range(10)}
+    s = store_with({**coins, "WUSDT": coin_path(0.2, JUMP)})
+    top, low = go(s, ["WUSDT"], ALT_ALL).trades[0], go(s, [*coins, "WUSDT"], ALT_ALL).trades[0]
+    assert (top.rank, low.rank) == (1, 11)
+    assert low.trade.fill_price / top.trade.fill_price == pytest.approx(1.001 / 1.0005)
+
+
+def test_long_suspension_closes_at_last_price_and_blocks_rearm():
+    path = coin_path(0.2, [1.05] * 3 + [12.0] * 30 + [13.0] * 30)
+    s = store_with({"AUSDT": path})
+    lo, hi = M1 + 8 * H4, M1 + 20 * H4  # 2 hari tanpa candle, lalu harga 10x
+    for d in (s.d4, s.d5):
+        a, b = cut(d["AUSDT"], 0, lo), cut(d["AUSDT"], hi, 2 ** 40)
+        d["AUSDT"] = Bars(*[getattr(a, f) + getattr(b, f)
+                            for f in ("time", "open", "high", "low", "close", "volume")], a.period)
+    for cfg in (ALT_SCAN, ALT_ALL):
+        (t,) = go(s, ["AUSDT"], cfg, end=M1 + 60 * H4).trades
+        assert (t.trade.exit_reason, t.trade.closed_ts) == ("DELIST", lo) and t.trade.r < 1
+
+
+def test_delisted_in_last_window():
+    s = store_with({"AUSDT": coin_path(0.2, JUMP)})
+    s.d5["AUSDT"] = cut(s.d5["AUSDT"], 0, M1 + 8 * H4 + 3600)
+    assert go(s, ["AUSDT"]).trades[0].trade.exit_reason == "DELIST"
+
+
+def test_funding_at_window_open_not_charged():
+    s = store_with({"AUSDT": coin_path(0.2, JUMP)})
+    t = M1 + 5 * H4
+    for b in (s.d4["AUSDT"], s.d5["AUSDT"]):  # gap naik: entry di tick pertama jendela
+        i = b.time.index(t)
+        b.open[i] = b.high[i] = 126.0
+    i = s.d5["AUSDT"].time.index(t)
+    s.d5["AUSDT"].low[i] = s.d5["AUSDT"].close[i] = 125.5  # belum kena SL di candle entry
+    s.f["AUSDT"] = [(t, 0.5)]
+    a = go(s, ["AUSDT"]).trades[0]
+    assert a.trade.filled_ts == t and a.trade.funding == 0
+
+
+def test_missing_month_is_an_error():
+    with pytest.raises(KeyError):
+        run_alt(store_with({}), {}, ALT_SCAN, M1, M2)
+
+
 def test_start_must_align_4h():
     with pytest.raises(ValueError):
         run_alt(store_with({}), {}, ALT_SCAN, M1 + 60, M2)
@@ -211,7 +300,7 @@ def data():
 
 
 class _Everymonth(dict):
-    def get(self, key, default=None):
+    def __missing__(self, key):
         return ["BTCUSDT"]
 
 

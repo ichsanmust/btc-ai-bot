@@ -24,6 +24,7 @@ H4 = 4 * 3600
 RS_BARS = 180  # 30 hari candle 4h
 ATR_N = 14
 DELIST_SLIP_PCT = 1.0
+MAX_GAP = 24 * 3600  # celah 4h sepanjang ini dianggap suspensi/delisting, bukan harga yang bersambung
 
 
 def api_fees(rank: int, slip_mult: float = 1.0) -> FeeConfig:
@@ -102,6 +103,10 @@ class _Coin:
         self.rs = float("-inf")
         self.margin = 0.0
         self.last: tuple[int, float] | None = None  # (akhir candle 5m terakhir, close) selama ada posisi
+        self.seg: list[int] = []  # indeks awal rangkaian candle tanpa celah panjang, per indeks
+        for i, t in enumerate(self.c4h.time):
+            new = i > 0 and t - (self.c4h.time[i - 1] + H4) >= MAX_GAP
+            self.seg.append(i if new or i == 0 else self.seg[-1])
 
     def closed_index(self, b: int) -> int:
         """Indeks candle 4h yang tutup tepat di `b`, atau -1 bila tidak ada."""
@@ -110,7 +115,21 @@ class _Coin:
 
     def ret(self, b: int) -> float | None:
         k = self.closed_index(b)
-        return self.c4h.close[k] / self.c4h.close[k - RS_BARS] - 1 if k >= RS_BARS else None
+        return self.c4h.close[k] / self.c4h.close[k - RS_BARS] - 1 if k >= 0 and k - self.seg[k] >= RS_BARS else None
+
+    def arm_at(self, b: int) -> Arm | None:
+        """Arm di `b`; sesudah suspensi panjang koin harus punya RS_BARS candle baru dulu."""
+        k = self.closed_index(b)
+        return None if k < 0 or (self.seg[k] > 0 and k - self.seg[k] < RS_BARS) else self.arms[k]
+
+    def suspended(self, b: int) -> bool:
+        """True bila tidak ada candle 4h di jendela ini dan data berhenti atau baru lanjut setelah MAX_GAP."""
+        j = bisect.bisect_left(self.c4h.time, b)
+        return j >= len(self.c4h.time) or (j > 0 and self.c4h.time[j] - (self.c4h.time[j - 1] + H4) >= MAX_GAP)
+
+    def skip_funding(self, b: int) -> None:
+        while self.f_i < len(self.f_ts) and self.f_ts[self.f_i] <= b:
+            self.f_i += 1
 
     def may_reach_arm(self, b: int) -> bool:
         """Jalan pintas: False hanya bila candle 4h jendela [b, b+4h) ada dan high-nya di bawah level entry."""
@@ -133,6 +152,7 @@ def run_alt(store: Store, universe: dict[int, list[str]], cfg: AltConfig, start:
     coins: dict[str, _Coin] = {}
     held: dict[str, _Coin] = {}  # koin dengan posisi terbuka
     equity = START_EQUITY
+    eq0, margin0 = equity, 0.0  # ekuitas dan margin terpakai di awal candle 5m, ditambah entry di candle itu
 
     def coin(symbol: str) -> _Coin:
         if symbol not in coins:
@@ -161,7 +181,7 @@ def run_alt(store: Store, universe: dict[int, list[str]], cfg: AltConfig, start:
             c.arm = None
         base = btc_coin.ret(b) or 0.0
         listed = []
-        for i, symbol in enumerate(universe.get(_month_start(b), [])):
+        for i, symbol in enumerate(universe[_month_start(b)]):
             c = coin(symbol)
             c.rank = i + 1
             r = c.ret(b)
@@ -174,7 +194,7 @@ def run_alt(store: Store, universe: dict[int, list[str]], cfg: AltConfig, start:
         for c in listed[:cfg.top_k]:
             if c.symbol in held:
                 continue
-            c.arm = c.arms[c.closed_index(b)]
+            c.arm = c.arm_at(b)
             if c.arm is None or not c.may_reach_arm(b):
                 continue
             if down:
@@ -185,18 +205,20 @@ def run_alt(store: Store, universe: dict[int, list[str]], cfg: AltConfig, start:
         return out
 
     def enter(c: _Coin, price: float, now: int) -> None:
+        nonlocal margin0
         arm, c.arm = c.arm, None
-        eq = START_EQUITY if cfg.max_positions is None else equity
+        eq = START_EQUITY if cfg.max_positions is None else eq0
         order = size_order("LONG", "MARKET", price, price - arm.risk, price + T1_PARAMS["tp_r"] * arm.risk, eq,
                            cfg.risk_pct, max_leverage, cfg.mmr, LIQ_BUFFER_PCT)
         if order is None:
             return reject("leverage_impossible")
         margin = order.qty * price / order.leverage
-        if cfg.max_positions is not None and margin + sum(h.margin for h in held.values()) > eq:
+        if cfg.max_positions is not None and margin + margin0 > eq:
             return reject("margin_habis")
         c.broker.fees, c.open_rank, c.margin = cfg.fees(c.rank), c.rank, margin
         c.broker.open_market(order, price, now, T1_PARAMS["max_hours"], cfg.name)
         held[c.symbol] = c
+        margin0 += margin
 
     def candle(c: _Coin, bars: Bars, i: int, free: int | None) -> bool:
         """Satu candle 5m untuk satu koin; True bila posisi baru dibuka."""
@@ -224,27 +246,36 @@ def run_alt(store: Store, universe: dict[int, list[str]], cfg: AltConfig, start:
             c.last = (b5, bars.close[i])
         return opened
 
+    def delist(c: _Coin) -> None:
+        c.broker.fees = FeeConfig(c.broker.fees.taker_pct, c.broker.fees.maker_pct, DELIST_SLIP_PCT)
+        book(c, c.broker.close_now(c.last[1], c.last[0], "DELIST"))
+
     for b in range(start, end, H4):
-        for c in list(held.values()):  # data koin berhenti selamanya
-            if c.c4h.time[-1] < b:
-                c.broker.fees = FeeConfig(c.broker.fees.taker_pct, c.broker.fees.maker_pct, DELIST_SLIP_PCT)
-                book(c, c.broker.close_now(c.last[1], c.last[0], "DELIST"))
+        for c in list(held.values()):
+            if c.suspended(b):
+                delist(c)
         order = list(held.values()) + arm_coins(b)
         views: list[tuple[_Coin, Bars, dict[int, int]]] = []
         for c in order:
             bars = store.bars_5m(c.symbol, b, b + H4)
             if not bars.time:
-                reject("data_5m_kosong")
+                reject("data_5m_kosong_posisi" if c.symbol in held else "data_5m_kosong_sinyal")
+            if c.symbol not in held:  # settlement sampai `b` bukan milik entry di jendela ini
+                c.skip_funding(b)
             views.append((c, bars, {t: i for i, t in enumerate(bars.time)}))
         for t0 in sorted({t for _, bars, _ in views for t in bars.time}):
             free = None if cfg.max_positions is None else cfg.max_positions - len(held)
+            eq0, margin0 = equity, sum(h.margin for h in held.values())
             # posisi terbuka dulu, lalu koin ber-arm dari yang terkuat (sort stabil)
             for c, bars, idx in sorted(views, key=lambda v: v[0].symbol not in held):
                 i = idx.get(t0)
                 if i is not None and candle(c, bars, i, free) and free is not None:
                     free -= 1
     for c in list(held.values()):
-        book(c, c.broker.close_now(c.last[1], c.last[0]))
+        if end - c.last[0] >= 3600:  # koin berhenti di jendela terakhir
+            delist(c)
+        else:
+            book(c, c.broker.close_now(c.last[1], c.last[0]))
     res.trades.sort(key=lambda a: (a.trade.filled_ts, a.symbol))
     res.end_equity = equity
     return res
