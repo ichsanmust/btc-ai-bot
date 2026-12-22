@@ -1,6 +1,6 @@
 # Backtest alt coin tanpa AI (T1-LONG multi-koin) — plan
 
-Status: Draft (menunggu persetujuan pemilik; eksekusi belum mulai)
+Status: Sedang dikerjakan (disetujui 2026-12-22)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

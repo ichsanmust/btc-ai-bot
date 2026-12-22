@@ -1,6 +1,6 @@
 # Backtest alt coin tanpa AI (T1-LONG multi-koin) — desain
 
-Status: Disetujui (2026-12-22, arah disetujui di chat; angka bertanda † adalah pilihan penulis dan boleh dikoreksi)
+Status: Sedang dikerjakan (disetujui 2026-12-22, arah disetujui di chat; angka bertanda † adalah pilihan penulis dan boleh dikoreksi)
 
 ## 1. Maksud
 
