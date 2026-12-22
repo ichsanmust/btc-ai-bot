@@ -59,3 +59,10 @@ def monthly_universe(daily: dict[str, Bars], months: list[int], n: int = 30,
             ranked.append((-sum(bars.volume[j:i]), symbol))
         out[month] = [symbol for _, symbol in sorted(ranked)[:n]]
     return out
+
+
+def drop_delisted(daily: dict[str, Bars]) -> dict[str, Bars]:
+    """Hanya koin yang masih diperdagangkan di hari terakhir arsip (keputusan pemilik 2026-12-22). Ini memakai
+    pengetahuan masa depan, jadi hasil backtest cenderung lebih bagus daripada kenyataan (spec §3)."""
+    last = max((b.time[-1] for b in daily.values() if b.time), default=0)
+    return {s: b for s, b in daily.items() if b.time and b.time[-1] == last}

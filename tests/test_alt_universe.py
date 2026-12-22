@@ -3,7 +3,7 @@ import zipfile
 from datetime import datetime, timezone
 
 from bot.backtest.alt_archive import parse_klines
-from bot.backtest.alt_universe import EXCLUDE, month_starts, monthly_universe
+from bot.backtest.alt_universe import EXCLUDE, drop_delisted, month_starts, monthly_universe
 from bot.backtest.data import Bars
 
 DAY = 86400
@@ -86,3 +86,11 @@ def test_flat_candles_after_delisting_are_not_trading():
     got = monthly_universe(data, [ts(2020, 5), M])
     assert got[ts(2020, 5)] == ["DEADUSDT", "AUSDT"]
     assert got[M] == ["AUSDT"]
+
+
+def test_drop_delisted_keeps_only_coins_still_trading():
+    d = {"AUSDT": daily(ts(2020, 1), ts(2020, 8)), "MATIUSDT": daily(ts(2020, 1), ts(2020, 7, 31), vol=900.0),
+         "KOSONGUSDT": daily(M, M)}
+    assert list(drop_delisted(d)) == ["AUSDT"]
+    assert monthly_universe(drop_delisted(d), [M]) == {M: ["AUSDT"]}  # hilang juga dari bulan saat masih hidup
+    assert drop_delisted({}) == {}

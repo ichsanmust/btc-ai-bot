@@ -16,7 +16,7 @@ import httpx
 
 from bot.backtest import alt_archive, alt_report
 from bot.backtest.alt_engine import ALT_ALL, ALT_SCAN, AltConfig, AltResult, api_fees, run_alt
-from bot.backtest.alt_universe import month_starts, monthly_universe
+from bot.backtest.alt_universe import drop_delisted, month_starts, monthly_universe
 from bot.backtest.data import IS_END, IS_START, load_data
 from bot.backtest.engine import run
 from bot.backtest.metrics import summarize
@@ -166,7 +166,7 @@ def _alt_months() -> list[int]:
 def _universe(store: alt_archive.AltStore) -> dict[int, list[str]]:
     folder = store.root / alt_archive.PREFIX / "klines"
     daily = {d.name: store.bars(d.name, "1d") for d in sorted(folder.iterdir()) if (d / "1d").is_dir()}
-    return monthly_universe(daily, _alt_months())
+    return monthly_universe(drop_delisted(daily), _alt_months())
 
 
 def _key_month(key: str) -> str:

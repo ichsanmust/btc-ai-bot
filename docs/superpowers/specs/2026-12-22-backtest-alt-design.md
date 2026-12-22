@@ -12,7 +12,7 @@ Pertanyaan yang dijawab:
 
 **Bukan sasaran:** akun paper alt, AI, order MEXC, perubahan bot live, pencarian parameter.
 
-**Dianggap gagal walau kodenya jalan:** hasil bagus karena koin mati tidak ikut, karena data masa depan bocor, atau karena parameter disetel sampai lolos.
+**Dianggap gagal walau kodenya jalan:** hasil bagus karena data masa depan bocor atau karena parameter disetel sampai lolos.
 
 ## 2. Sumber data (keputusan pemilik, 2026-12-22)
 
@@ -32,9 +32,11 @@ Disimpan di `data/alt/` (tidak masuk git). Setiap file dicek dengan checksum res
 
 - Tiap awal bulan (UTC): **30 alt** dengan total volume USDT terbesar dalam 30 candle harian sebelum bulan itu.
 - Hanya memakai data sebelum bulan itu. Koin harus sudah punya ≥ 60 candle harian †.
-- Tidak ikut: BTC, stablecoin, indeks (BTCDOM, DEFI, dan sejenisnya), emas/perak, dan saham ter-tokenisasi.
-- **Koin yang kemudian delisting tetap ikut.** Bila datanya berhenti saat posisi terbuka, posisi ditutup di harga terakhir dengan slippage 1% †.
-- Hasil **tidak** dibatasi ke koin yang sekarang ada di MEXC, karena daftar hari ini sudah tidak memuat koin yang mati. Sebagai gantinya, hasil untuk koin yang masih ada di MEXC dilaporkan terpisah sebagai informasi.
+- **Hanya kripto** (keputusan pemilik). Tidak ikut: BTC, stablecoin, indeks, saham, ETF, komoditas, dan valas. 224 simbol non-kripto dikenali dari volume akhir pekan < 0,42× hari kerja dan dari namanya.
+- **Koin yang sudah delisting tidak ikut** (keputusan pemilik 2026-12-22, mengganti rancangan awal). Hanya koin yang masih diperdagangkan di Binance di akhir November 2026 yang dipakai; 49 koin keluar, 247 tersisa. Ini juga mengeluarkan koin yang hanya berganti simbol (misalnya MATIC, FTM, EOS, MKR).
+  **Konsekuensi:** daftar koin memakai pengetahuan masa depan, jadi hasil cenderung lebih bagus dari kenyataan. Bagian daftar yang terkena: 2020 9%, 2021 17%, 2022 14%, 2023 18%, **2024 6%, 2025 3%**, 2026 1%. IS paling terpengaruh, OOS dan Uji 2026 sedikit.
+- Bila data koin terhenti ≥ 24 jam saat posisi terbuka, posisi ditutup di harga terakhir dengan slippage 1% †, dan koin itu butuh 180 candle 4h baru sebelum boleh entry lagi. Candle bervolume 0 dibuang.
+- Hasil **tidak** dibatasi ke koin yang sekarang ada di MEXC; hasil untuk koin yang masih ada di MEXC dilaporkan terpisah sebagai informasi.
 
 ## 4. Aturan trading
 
@@ -50,6 +52,7 @@ Disimpan di `data/alt/` (tidak masuk git). Setiap file dicek dengan checksum res
 - **Kekuatan relatif:** return 30 hari (180 candle 4h) koin dikurangi return BTC, dihitung ulang setiap 4h tutup. Peringkat dipakai dua kali: hanya 10 teratas yang boleh entry, dan bila beberapa sinyal muncul di candle 5m yang sama, yang terkuat didahulukan.
 - Slot yang kosong di tengah candle 5m baru bisa dipakai di candle berikutnya.
 - Total margin tidak boleh melebihi saldo.
+- Sinyal yang ditolak (slot, margin, atau leverage) hangus sampai batas 4h berikutnya.
 - Posisi yang koinnya keluar dari daftar bulan berikutnya tetap dikelola sampai selesai.
 
 Tidak ada parameter yang disetel dari hasil. Setiap varian dijalankan sekali.
