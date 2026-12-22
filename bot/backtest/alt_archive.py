@@ -6,10 +6,12 @@ import bisect
 import csv
 import hashlib
 import io
+import os
 import time
 import xml.etree.ElementTree as ET
 import zipfile
 from collections import OrderedDict
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,7 +28,7 @@ S3_NS = "{http://s3.amazonaws.com/doc/2006-03-01/}"
 PERIODS = {"5m": 300, "4h": 14400, "1d": 86400}
 TRIES = 3
 RETRY_WAIT = 1.0  # detik, dikali nomor percobaan
-MONTH_CACHE = 256  # jumlah bulan 5m yang disimpan di memori
+MONTH_CACHE = 128  # jumlah bulan 5m yang disimpan di memori
 
 
 def _read_csv(raw_zip: bytes) -> list[list[str]]:
@@ -36,11 +38,12 @@ def _read_csv(raw_zip: bytes) -> list[list[str]]:
 
 
 def parse_klines(raw_zip: bytes, period: int, quote_volume: bool = False) -> Bars:
-    """Kolom 0 = waktu buka (ms), 1-5 = OHLCV, 7 = volume USDT. Baris judul boleh ada atau tidak."""
+    """Kolom 0 = waktu buka (ms), 1-5 = OHLCV, 7 = volume USDT. Baris judul boleh ada atau tidak.
+    Baris bervolume 0 dibuang: Binance tetap menerbitkan candle datar setelah koin delisting."""
     vol = 7 if quote_volume else 5
     rows = {}
     for r in _read_csv(raw_zip):
-        if not r[0].isdigit():
+        if not r[0].isdigit() or float(r[5]) == 0:
             continue
         t = int(r[0]) // 1000
         rows[t] = (t, float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[vol]))
@@ -115,8 +118,14 @@ def _fetch(http: httpx.Client, key: str, dest: Path) -> None:
     part = dest.with_name(dest.name + ".part")
     dest.parent.mkdir(parents=True, exist_ok=True)
     for attempt in range(1, TRIES + 1):
-        want = _get(http, url + ".CHECKSUM").text.split()[0].lower()
-        part.write_bytes(_get(http, url).content)
+        checksum = _get(http, url + ".CHECKSUM").text.split()
+        if not checksum:
+            raise ValueError(f"file CHECKSUM kosong: {key}")
+        want = checksum[0].lower()
+        with open(part, "wb") as f:
+            f.write(_get(http, url).content)
+            f.flush()
+            os.fsync(f.fileno())
         if hashlib.sha256(part.read_bytes()).hexdigest() == want:
             part.replace(dest)
             return
@@ -135,6 +144,14 @@ def download(http: httpx.Client, keys: list[str], root: Path, workers: int = 16)
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
     return len(todo)
+
+
+def _load(path: Path, parse: Callable, *args, **kwargs):
+    """Baca satu zip tersimpan; file rusak disebut namanya (tidak dihapus otomatis)."""
+    try:
+        return parse(path.read_bytes(), *args, **kwargs)
+    except Exception as e:
+        raise ValueError(f"file tidak terbaca: {path} ({e}); hapus file itu lalu jalankan ulang alt-data") from e
 
 
 def _concat(parts: list[Bars], period: int) -> Bars:
@@ -172,7 +189,7 @@ class AltStore:
         key = (symbol, interval)
         if key not in self._bars:
             period = PERIODS[interval]
-            merged = _concat([parse_klines(p.read_bytes(), period, quote_volume=interval == "1d")
+            merged = _concat([_load(p, parse_klines, period, quote_volume=interval == "1d")
                               for p in self._zips("klines", symbol, interval)], period)
             last = {t: i for i, t in enumerate(merged.time)}
             keep = [last[t] for t in sorted(last)]
@@ -185,7 +202,7 @@ class AltStore:
         got = self._months.get(key)
         if got is None:
             path = (self.root / PREFIX / "klines" / symbol / "5m" / f"{symbol}-5m-{year}-{month:02d}.zip")
-            got = (parse_klines(path.read_bytes(), 300) if path.exists()
+            got = (_load(path, parse_klines, 300) if path.exists()
                    else Bars([], [], [], [], [], [], 300))
             self._months[key] = got
             if len(self._months) > MONTH_CACHE:
@@ -208,6 +225,6 @@ class AltStore:
         if symbol not in self._funding:
             rows: dict[int, float] = {}
             for p in self._zips("fundingRate", symbol):
-                rows.update(parse_funding(p.read_bytes()))
+                rows.update(_load(p, parse_funding))
             self._funding[symbol] = sorted(rows.items())
         return self._funding[symbol]

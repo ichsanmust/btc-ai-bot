@@ -1,5 +1,8 @@
+import io
+import zipfile
 from datetime import datetime, timezone
 
+from bot.backtest.alt_archive import parse_klines
 from bot.backtest.alt_universe import EXCLUDE, month_starts, monthly_universe
 from bot.backtest.data import Bars
 
@@ -69,3 +72,17 @@ def test_rank_order_and_limit():
 def test_tie_broken_by_name():
     data = {s: daily(ts(2020, 1), NEXT) for s in ("ZUSDT", "AUSDT", "MUSDT")}
     assert monthly_universe(data, [M], n=2)[M] == ["AUSDT", "MUSDT"]
+
+
+def test_flat_candles_after_delisting_are_not_trading():
+    """Binance tetap menerbitkan candle datar volume 0 setelah delisting."""
+    stop = ts(2020, 5, 15)
+    lines = [f"{t * 1000},1,1,1,1,{v},0,{v},0,0,0,0"
+             for t in range(ts(2020, 1), NEXT, DAY) for v in [1e9 if t < stop else 0]]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("x.csv", "\n".join(lines))
+    data = {"DEADUSDT": parse_klines(buf.getvalue(), DAY, quote_volume=True), "AUSDT": daily(ts(2020, 1), NEXT)}
+    got = monthly_universe(data, [ts(2020, 5), M])
+    assert got[ts(2020, 5)] == ["DEADUSDT", "AUSDT"]
+    assert got[M] == ["AUSDT"]

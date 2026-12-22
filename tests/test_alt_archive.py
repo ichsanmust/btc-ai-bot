@@ -199,3 +199,46 @@ def test_store_bars_volume_and_funding(tmp_path):
     assert store.funding("AUSDT") == [(1577836800, 0.0001)]
     assert store.funding("AUSDT") is store.funding("AUSDT")
     assert store.funding("NOPEUSDT") == []
+
+
+def test_zero_volume_rows_are_dropped():
+    t0, t1, t2 = ts(2022, 11, 14), ts(2022, 11, 15), ts(2022, 11, 16)
+    raw = make_zip([HEADER, row(t0), row(t1, vol=0, quote=0), row(t2, vol="0.00000000", quote=0)])
+    for period, quote in ((300, False), (14400, False), (86400, True)):
+        assert aa.parse_klines(raw, period, quote_volume=quote).time == [t0]
+
+
+def test_part_file_is_fsynced(tmp_path, monkeypatch):
+    synced = []
+    monkeypatch.setattr(aa.os, "fsync", synced.append)
+    key = key_5m("AUSDT", "2020-01")
+    aa.download(client({key: b"zip"}), [key], tmp_path)
+    assert len(synced) == 1
+
+
+def test_empty_checksum_names_key(tmp_path):
+    key = key_5m("AUSDT", "2020-01")
+    http = httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, text="  \n")))
+    with pytest.raises(ValueError, match="AUSDT-5m-2020-01"):
+        aa.download(http, [key], tmp_path)
+    assert not (tmp_path / key).exists()
+
+
+@pytest.mark.parametrize("read", [
+    lambda s: s.bars("AUSDT", "4h"),
+    lambda s: s.bars_5m("AUSDT", ts(2020, 1), ts(2020, 1, 2)),
+    lambda s: s.funding("AUSDT"),
+])
+def test_unreadable_zip_names_file(tmp_path, read):
+    base = "data/futures/um/monthly"
+    paths = [f"{base}/klines/AUSDT/4h/AUSDT-4h-2020-01.zip", key_5m("AUSDT", "2020-01"),
+             f"{base}/fundingRate/AUSDT/AUSDT-fundingRate-2020-01.zip"]
+    for p in paths:
+        put(tmp_path, p, b"rusak")
+    with pytest.raises(ValueError, match="AUSDT-.*2020-01.zip.*hapus.*alt-data"):
+        read(aa.AltStore(tmp_path))
+    assert all((tmp_path / p).exists() for p in paths)
+
+
+def test_month_cache_default():
+    assert aa.MONTH_CACHE == 128
