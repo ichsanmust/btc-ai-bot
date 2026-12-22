@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-22 (backtest alt tanpa AI selesai, tidak lolos; sumber data live = MEXC, candle historis = Binance)
+Terakhir diperbarui: 2026-12-22 (backtest alt tanpa AI tidak lolos; halaman Cycle dihapus, data live hanya dari MEXC)
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -80,7 +80,7 @@ Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/e
   - Audit: setiap keputusan AI dengan prompt, jawaban, dan alasan penolakan Risk Guard.
   - Performa: AI vs T1, Position Manager vs hold (counterfactual).
   - Setting: aturan risiko, model AI, tes koneksi Telegram dan AI.
-  - Menu Cycle ada di kode tetapi disembunyikan.
+- **Sumber data:** semua yang live (harga, chart, candle, funding) dari MEXC. Binance hanya untuk backtest dan replay; dijaga oleh tes.
 - **Telegram:** notifikasi entry, keluar, Daily Brake, dan error.
 - **Pemulihan saat start:** candle 1m yang terlewat diputar ulang.
 - **Alat riset (tidak dipakai bot live):**

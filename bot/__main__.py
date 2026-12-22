@@ -53,8 +53,6 @@ def build_app(env: Env) -> FastAPI:
     t1 = T1Baseline(sf, t1_broker, notifier, hub, lambda: market.mmr, env)
     t1l = T1Baseline(sf, t1l_broker, notifier, hub, lambda: market.mmr, env, long_only=True)
     runner = BotRunner(env, sf, feed, market, ai, t1, ai_broker, t1_broker, notifier, hub, t1l, t1l_broker)
-    # Cycle pindah ke aplikasi BTC Crypto Trade and Investment: layanan Cycle tidak dibuat di sini, tidak ada sync
-    # Binance dan tidak ada alert Telegram Cycle. Kode bot/cycle/ masih ada untuk dibuang nanti.
     return create_app(sf, runner, hub, feed, env)
 
 

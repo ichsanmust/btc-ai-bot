@@ -169,7 +169,7 @@ export async function initShell() {
   }
   const host = document.getElementById("nav");
   const here = location.pathname.replace(/\/+$/, "") || "/";
-  const pageName = { "/": "dashboard", "/audit": "audit", "/performance": "performance", "/cycle": "cycle", "/settings": "settings" }[here];
+  const pageName = { "/": "dashboard", "/audit": "audit", "/performance": "performance", "/settings": "settings" }[here];
   if (pageName) document.body.classList.add("page-" + pageName);
   nav.bot = el("span", { class: "stat", text: "Bot …" });
   nav.feed = el("span", { class: "stat", text: "Menyambung…" });

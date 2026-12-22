@@ -1,6 +1,6 @@
 # Menu Cycle (DCL, WCL, 4-year cycle) — desain
 
-Status: Selesai (2026-12-19; `9452e6a..` lihat tabel README)
+Status: Selesai (2026-12-19; `9452e6a..` lihat tabel README) Dihapus dari kode 2026-12-22 (`d957b60`): fitur pindah ke aplikasi BTC Trade and Investment.
 
 ## 1. Maksud
 

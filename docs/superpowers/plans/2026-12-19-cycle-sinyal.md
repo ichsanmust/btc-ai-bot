@@ -1,6 +1,6 @@
 # Sinyal Swing Long/Short Cycle Implementation Plan
 
-Status: Selesai (2026-12-19, `0777637..204fc0c`)
+Status: Selesai (2026-12-19, `0777637..204fc0c`) Dihapus dari kode 2026-12-22 (`d957b60`): fitur pindah ke aplikasi BTC Trade and Investment.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
