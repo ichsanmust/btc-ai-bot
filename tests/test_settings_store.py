@@ -1,6 +1,6 @@
 import pytest
 
-from bot.models import Account, Trade
+from bot.models import Account, Setting, Trade
 from bot.settings_store import (
     PeriodBlocked, current_period, get_state, load_settings, save_settings,
     set_state, start_new_period,
@@ -72,8 +72,7 @@ def test_new_period_resets_balances(session):
     assert {a.name: a.balance for a in session.query(Account)} == {"AI": 500.0, "T1": 500.0, "T1L": 500.0}
 
 
-def test_cycle_alert_setting_bool(session):
-    assert load_settings(session).cycle_alert_telegram is False
-    assert save_settings(session, {"cycle_alert_telegram": True}).cycle_alert_telegram is True
-    with pytest.raises(ValueError, match="cycle_alert_telegram"):
-        save_settings(session, {"cycle_alert_telegram": "yes"})
+def test_removed_cycle_setting_left_in_db_is_ignored(session):
+    session.add(Setting(key="cycle_alert_telegram", value="true"))
+    session.commit()
+    assert not hasattr(load_settings(session), "cycle_alert_telegram")

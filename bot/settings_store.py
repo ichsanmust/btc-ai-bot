@@ -20,7 +20,6 @@ class BotSettings:
     max_leverage: int = 20
     llm_model: str = ""
     paper_start_equity: float = 1000.0
-    cycle_alert_telegram: bool = False   # Telegram alerts of the Cycle page signals (info only)
 
 
 _RANGES = {
@@ -35,7 +34,7 @@ _RANGES = {
     "max_leverage": (1, 100),
     "paper_start_equity": (100, 1_000_000),
 }
-_BOOL_FIELDS = {"bot_enabled", "cycle_alert_telegram"}
+_BOOL_FIELDS = {"bot_enabled"}
 _INT_FIELDS = {f.name for f in fields(BotSettings) if f.type in (int, "int")}
 
 
