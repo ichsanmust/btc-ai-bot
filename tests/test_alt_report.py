@@ -143,3 +143,43 @@ def test_write_with_zero_trades(tmp_path):
     assert "Tidak lolos" in (tmp_path / "ringkasan.md").read_text()
     assert read_json(tmp_path / "summary.json")["verdict"]["lolos"] is False
     assert (tmp_path / "trades.csv").read_text().startswith("variant,period,symbol,rank,")
+
+
+NEW_YEAR = ts(2024)
+
+
+def test_close_at_new_year_midnight_counts_as_previous_year():
+    at_midnight = [trade("C0USDT", 50.0, NEW_YEAR)]
+    other = [trade(f"C{i % 5}USDT", -0.1, ts(2023, 1 + i % 12, 2)) for i in range(100)]
+    # +50R milik 2023: tanpa tahun terbaik (2023) tinggal +1R dari 2024
+    ok, rows = ar.verdict(at_midnight + other, [trade("C1USDT", 1.0, ts(2024, 3))])
+    assert rows[4][1] is True and "tanpa 2023" in rows[4][2]
+
+
+def test_monthly_t_stat_midnight_belongs_to_previous_month():
+    trades = [trade("AUSDT", 1.0, ts(2023, 12, 5)), trade("AUSDT", 2.0, NEW_YEAR)]
+    assert ar.monthly_t_stat(trades) == 0.0  # satu bulan saja
+
+
+def test_write_year_table_uses_close_minus_one(tmp_path):
+    ar.write(tmp_path, results([trade("AUSDT", 1.0, NEW_YEAR)], []), set())
+    s = read_json(tmp_path / "summary.json")
+    assert s["periods"]["IS"]["ALT-SCAN"]["by_year"] == {"2023": 1.0}
+    assert "| Varian | 2023 |" in (tmp_path / "ringkasan.md").read_text()
+
+
+@pytest.mark.parametrize("r,warned", [(-1.5, True), (0.5, False)])
+def test_warning_when_2026_loses(tmp_path, r, warned):
+    res = results(GOOD_IS, GOOD_OOS)
+    res["Uji 2026"]["ALT-SCAN"].trades = [trade("AUSDT", r, ts(2026, 3))]
+    ar.write(tmp_path, res, set())
+    lines = [x for x in (tmp_path / "ringkasan.md").read_text().splitlines() if x]
+    warning = "Peringatan: ALT-SCAN rugi di Uji 2026 (-1.5 R). Akun paper alt tidak langsung diusulkan."
+    assert (warning in lines) is warned
+    if warned:
+        assert lines[lines.index(warning) - 1] in ("**Lolos**", "**Tidak lolos**")
+
+
+def test_write_lists_missing_months(tmp_path):
+    ar.write(tmp_path, results([], []), set(), [("AUSDT", "2020-05", "5m"), ("AUSDT", "2020-06", "5m")])
+    assert "| AUSDT | 5m | 2020-05, 2020-06 |" in (tmp_path / "ringkasan.md").read_text()

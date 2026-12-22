@@ -134,3 +134,60 @@ def test_alt_run_without_data_says_so(tmp_path, capsys):
     with pytest.raises(SystemExit):
         cli.main(["alt-run", "--data", str(tmp_path / "kosong"), "--out", str(tmp_path)])
     assert "alt-data" in capsys.readouterr().err
+
+
+def _alt_downloaded(tmp_path, monkeypatch):
+    data = tmp_path / "alt"
+    monkeypatch.setattr(cli, "_http", _fake_http(_archive(), []))
+    cli.main(["alt-data", "--data", str(data)])
+    return data
+
+
+def _alt_run_error(data, tmp_path, capsys):
+    capsys.readouterr()
+    with pytest.raises(SystemExit):
+        cli.main(["alt-run", "--data", str(data), "--out", str(tmp_path / "hasil")])
+    err = capsys.readouterr().err
+    assert "python -m bot.backtest alt-data" in err
+    return err
+
+
+def test_alt_data_writes_manifest_and_reports_holes(tmp_path, monkeypatch, capsys):
+    data = _alt_downloaded(tmp_path, monkeypatch)
+    out = capsys.readouterr().out
+    assert "AUSDT 5m: 2020-05" in out and "AUSDT 4h: 2020-05" in out
+    m = json.loads((data / "manifest.json").read_text())
+    assert m["universe"][str(_month(2020, 3))] == ["AUSDT"]
+    assert ["AUSDT", "2020-05", "5m"] in m["missing"]
+    for part in ("/1d/", "/4h/", "/5m/", "/fundingRate/"):
+        assert any(part in k for k in m["keys"])
+    run = cli.main(["alt-run", "--data", str(data), "--out", str(tmp_path / "hasil")])
+    assert "| AUSDT | 5m | 2020-05 |" in (run / "ringkasan.md").read_text()
+
+
+def test_alt_run_rejects_changed_universe(tmp_path, monkeypatch, capsys):
+    data = _alt_downloaded(tmp_path, monkeypatch)
+    monkeypatch.setattr("bot.backtest.alt_universe.EXCLUDE", frozenset({"BTCUSDT", "AUSDT"}))
+    assert "daftar koin" in _alt_run_error(data, tmp_path, capsys)
+
+
+def test_alt_data_list_invalidates_manifest(tmp_path, monkeypatch, capsys):
+    data = _alt_downloaded(tmp_path, monkeypatch)
+    cli.main(["alt-data", "--list", "--data", str(data)])
+    assert not (data / "manifest.json").exists()
+    assert "manifest.json" in _alt_run_error(data, tmp_path, capsys)
+
+
+def test_alt_run_rejects_deleted_zip(tmp_path, monkeypatch, capsys):
+    data = _alt_downloaded(tmp_path, monkeypatch)
+    keys = [f"{BASE}/klines/AUSDT/4h/AUSDT-4h-2020-0{m}.zip" for m in range(1, 5)]
+    for k in keys:
+        (data / k).unlink()
+    err = _alt_run_error(data, tmp_path, capsys)
+    assert "4 file" in err and all(k in err for k in keys[:3]) and keys[3] not in err
+
+
+def test_alt_run_requires_mexc_list(tmp_path, monkeypatch, capsys):
+    data = _alt_downloaded(tmp_path, monkeypatch)
+    (data / "mexc_symbols.json").unlink()
+    assert "mexc_symbols.json" in _alt_run_error(data, tmp_path, capsys)

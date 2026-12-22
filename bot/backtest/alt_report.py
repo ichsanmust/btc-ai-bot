@@ -33,8 +33,14 @@ def _utc(ts: int) -> datetime:
     return datetime.fromtimestamp(ts, timezone.utc)
 
 
+def _closed_at(a: AltTrade) -> datetime:
+    """Waktu tutup untuk pengelompokan bulan/tahun: tepat tengah malam milik hari sebelumnya."""
+    return _utc(a.trade.closed_ts - 1)
+
+
 def _stats(trades: list[AltTrade], start: int | None = None, end: int | None = None) -> dict:
-    return summarize([a.trade for a in trades], start, end)
+    by_year = {y: total for y, (_, total) in sorted(_group(trades, lambda a: _closed_at(a).year).items())}
+    return {**summarize([a.trade for a in trades], start, end), "by_year": by_year}
 
 
 def _group(trades: list[AltTrade], key) -> dict:
@@ -49,7 +55,7 @@ def _group(trades: list[AltTrade], key) -> dict:
 def monthly_t_stat(trades: list[AltTrade]) -> float:
     """Rata-rata R per bulan tutup / (stdev sampel / akar n bulan). Bulan tanpa trade di antaranya = 0R."""
     def month(a: AltTrade) -> int:
-        d = _utc(a.trade.closed_ts)
+        d = _closed_at(a)
         return d.year * 12 + d.month - 1
 
     by_month = _group(trades, month)
@@ -74,7 +80,7 @@ def verdict(is_: list[AltTrade], oos: list[AltTrade]) -> tuple[bool, list[tuple[
     """(lolos, lima kriteria spec §6 berurutan sebagai (nama, lolos, angka))."""
     s = _stats(oos)
     coin, rest_coin = _without_best(oos, lambda a: a.symbol)
-    year, rest_year = _without_best(is_ + oos, lambda a: _utc(a.trade.closed_ts).year)
+    year, rest_year = _without_best(is_ + oos, lambda a: _closed_at(a).year)
     rows = [
         (f"PF OOS >= {MIN_PF}", s["pf"] >= MIN_PF - EPS, f"PF {s['pf']:.3f}"),
         (f"Trade OOS >= {MIN_TRADES}", s["n"] >= MIN_TRADES, f"{s['n']} trade"),
@@ -120,7 +126,7 @@ def _counts(counts: dict) -> str:
     return ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "-"
 
 
-def _markdown(results: dict, data: dict, main: list[AltTrade], mexc: set[str]) -> str:
+def _markdown(results: dict, data: dict, main: list[AltTrade], mexc: set[str], missing: list) -> str:
     out = ["# Ringkasan backtest alt coin (T1-LONG multi-koin)", ""]
     head = ["Varian", "Trade", "Trade/bln", "Win %", "PF", "Rata R", "Total R", "Max DD R", "t bulanan",
             "Ekuitas akhir", "Biaya rata R"]
@@ -153,6 +159,10 @@ def _markdown(results: dict, data: dict, main: list[AltTrade], mexc: set[str]) -
     out += [f"{i}. {name}: {'lolos' if ok else 'gagal'} ({detail})"
             for i, (name, ok, detail) in enumerate(criteria, 1)]
     out += ["", f"**{'Lolos' if passed else 'Tidak lolos'}**", ""]
+    recent = data.get("Uji 2026", {}).get(MAIN)
+    if recent and recent["total_r"] < 0:
+        out += [f"Peringatan: {MAIN} rugi di Uji 2026 ({recent['total_r']:.1f} R). "
+                "Akun paper alt tidak langsung diusulkan.", ""]
 
     out += [f"## {MAIN} hanya koin yang sekarang ada di MEXC", ""]
     if not mexc:
@@ -169,6 +179,13 @@ def _markdown(results: dict, data: dict, main: list[AltTrade], mexc: set[str]) -
         out += [f"## {title}", ""]
         out += _table(["Periode", "Varian", "Jumlah"], [
             [period, name, _counts(data[period][name][key])] for period in results for name in names])
+
+    if missing:
+        holes: dict[tuple[str, str], list[str]] = {}
+        for symbol, month, interval in missing:
+            holes.setdefault((symbol, interval), []).append(month)
+        out += ["## Bulan terpilih tanpa file di arsip", ""]
+        out += _table(["Koin", "Candle", "Bulan"], [[c, iv, ", ".join(m)] for (c, iv), m in holes.items()])
     return "\n".join(out)
 
 
@@ -176,8 +193,9 @@ def _verdict(results: dict) -> tuple[bool, list[tuple[str, bool, str]]]:
     return verdict(results["IS"][MAIN].trades, results["OOS"][MAIN].trades)
 
 
-def write(out: Path, results: dict[str, dict[str, AltResult]], mexc: set[str]) -> None:
-    """Tulis summary.json, trades.csv, ringkasan.md. `results` = {periode: {varian: hasil}}."""
+def write(out: Path, results: dict[str, dict[str, AltResult]], mexc: set[str], missing: list = ()) -> None:
+    """Tulis summary.json, trades.csv, ringkasan.md. `results` = {periode: {varian: hasil}};
+    `missing` = [(koin, "YYYY-MM", "4h"/"5m")] bulan terpilih yang tidak ada di arsip."""
     out.mkdir(parents=True, exist_ok=True)
     data = {p: {v: _entry(v, r) for v, r in variants.items()} for p, variants in results.items()}
     passed, criteria = _verdict(results)
@@ -193,4 +211,4 @@ def write(out: Path, results: dict[str, dict[str, AltResult]], mexc: set[str]) -
                 w.writerows([name, period, a.symbol, a.rank, *(getattr(a.trade, c) for c in TRADE_COLS)]
                             for a in r.trades)
     main = [a for variants in results.values() for a in variants[MAIN].trades]
-    (out / "ringkasan.md").write_text(_markdown(results, data, main, mexc), encoding="utf-8")
+    (out / "ringkasan.md").write_text(_markdown(results, data, main, mexc, missing), encoding="utf-8")

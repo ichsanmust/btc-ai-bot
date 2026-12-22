@@ -147,7 +147,8 @@ def cmd_parity(a, p: argparse.ArgumentParser):
 
 BTC = "BTCUSDT"
 MEXC_URL = "https://contract.mexc.fm/api/v1/contract/detail"
-MEXC_FILE = "mexc_symbols.json"  # ditulis terakhir oleh alt-data: tanda unduhan lengkap
+MEXC_FILE = "mexc_symbols.json"
+MANIFEST = "manifest.json"  # ditulis terakhir oleh alt-data: tanda unduhan lengkap
 ALT_PERIODS = {"IS": ("2020-01-01", "2024-01-01"), "OOS": ("2024-01-01", "2025-12-01"),
                "Uji 2026": ("2025-12-01", "2026-12-01")}
 ALT_VARIANTS = ["ALT-SCAN", "ALT-SCAN slippage 2x", "ALT-ALL", "BTC T1-LONG"]
@@ -184,8 +185,22 @@ def _list_many(http: httpx.Client, jobs: list[tuple[str, str, str | None]]) -> l
         return list(pool.map(lambda j: alt_archive.list_files(http, *j), jobs))
 
 
+def _holes(universe: dict[int, list[str]], need: dict[str, list[tuple[str, int]]]) -> list[list[str]]:
+    """[koin, "YYYY-MM", "4h"/"5m"] yang terpilih (BTC: semua bulan) tetapi tidak ada di daftar arsip."""
+    have = {iv: {key for key, _ in need[iv]} for iv in ("4h", "5m")}
+    out = set()
+    for month in _alt_months():
+        label = _month_label(month)
+        for s in {BTC, *universe.get(month, [])}:
+            for iv, keys in have.items():
+                if f"{alt_archive.PREFIX}/klines/{s}/{iv}/{s}-{iv}-{label}.zip" not in keys:
+                    out.add((s, label, iv))
+    return [list(h) for h in sorted(out)]
+
+
 def cmd_alt_data(a, p: argparse.ArgumentParser) -> None:
     root = Path(a.data)
+    (root / MANIFEST).unlink(missing_ok=True)  # juga untuk --list: candle 1d bisa mengubah daftar koin
     with _http() as http:
         symbols = alt_archive.list_symbols(http)
         print(f"{len(symbols)} simbol; mengambil candle 1d...")
@@ -215,16 +230,27 @@ def cmd_alt_data(a, p: argparse.ArgumentParser) -> None:
         if a.list:
             return
 
-        marker = root / MEXC_FILE
-        marker.unlink(missing_ok=True)
+        missing = _holes(universe, need)
+        if missing:
+            print(f"{len(missing)} bulan terpilih tidak ada di arsip:")
+            grouped: dict[tuple[str, str], list[str]] = {}
+            for s, month, iv in missing:
+                grouped.setdefault((s, iv), []).append(month)
+            for (s, iv), months in grouped.items():
+                print(f"  {s} {iv}: {', '.join(months)}")
         for name, files in need.items():
             print(f"{name}: {alt_archive.download(http, [k for k, _ in files], root)} file baru")
         resp = http.get(MEXC_URL)
         resp.raise_for_status()
         mexc = sorted(c["symbol"] for c in resp.json()["data"]
                       if c.get("state") == 0 and c["symbol"].endswith("_USDT"))
-        marker.write_text(json.dumps(mexc))
-        print(f"MEXC: {len(mexc)} kontrak -> {marker}")
+        (root / MEXC_FILE).write_text(json.dumps(mexc))
+        print(f"MEXC: {len(mexc)} kontrak")
+        keys = sorted({*daily, *(k for files in need.values() for k, _ in files)})
+        part = root / f"{MANIFEST}.part"
+        part.write_text(json.dumps({"universe": universe, "keys": keys, "missing": missing}))
+        part.replace(root / MANIFEST)
+        print(f"unduhan lengkap -> {root / MANIFEST}")
 
 
 def _alt_config(variant: str) -> AltConfig:
@@ -244,14 +270,29 @@ def _alt_job(job: tuple[str, str, str, dict[int, list[str]], int, int]) -> AltRe
     return run_alt(alt_archive.AltStore(Path(root)), universe, _alt_config(variant), lo, hi)
 
 
-def cmd_alt_run(a, p: argparse.ArgumentParser) -> Path:
-    root = Path(a.data)
-    btc = root / alt_archive.PREFIX / "klines" / BTC
-    if not (root / MEXC_FILE).exists() or not all(any((btc / iv).glob("*.zip")) for iv in ("4h", "5m")):
-        p.error(f"data alt belum lengkap di {root}; jalankan dulu: python -m bot.backtest alt-data")
-    mexc = set(json.loads((root / MEXC_FILE).read_text()))
+def _check_alt_data(root: Path, p: argparse.ArgumentParser) -> tuple[dict[int, list[str]], list]:
+    """(daftar koin per bulan, bulan bolong) bila data sama lengkapnya dengan saat alt-data selesai."""
+    def stop(why: str) -> None:
+        p.error(f"data alt belum lengkap di {root}: {why}. Jalankan dulu: python -m bot.backtest alt-data")
+
+    for name in (MANIFEST, MEXC_FILE):
+        if not (root / name).exists():
+            stop(f"{name} tidak ada")
+    manifest = json.loads((root / MANIFEST).read_text())
+    gone = [k for k in manifest["keys"] if not (root / k).exists()]
+    if gone:
+        stop(f"{len(gone)} file hilang, antara lain {', '.join(gone[:3])}")
     print("memilih koin per bulan...")
     universe = _universe(alt_archive.AltStore(root))
+    if universe != {int(month): coins for month, coins in manifest["universe"].items()}:
+        stop("daftar koin per bulan berubah sejak diunduh")
+    return universe, manifest["missing"]
+
+
+def cmd_alt_run(a, p: argparse.ArgumentParser) -> Path:
+    root = Path(a.data)
+    universe, missing = _check_alt_data(root, p)
+    mexc = set(json.loads((root / MEXC_FILE).read_text()))
     btc_universe = {month: [BTC] for month in _alt_months()}
     jobs = [(str(root), period, variant, btc_universe if variant == "BTC T1-LONG" else universe,
              _date(lo), _date(hi))
@@ -262,7 +303,7 @@ def cmd_alt_run(a, p: argparse.ArgumentParser) -> Path:
             results[job[1]][job[2]] = result
             print(f"selesai: {job[1]} {job[2]}: {len(result.trades)} trade")
     out = _new_dir(Path(a.out), "alt")
-    alt_report.write(out, results, mexc)
+    alt_report.write(out, results, mexc, missing)
     print(out)
     return out
 
