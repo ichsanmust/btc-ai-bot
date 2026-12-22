@@ -1,19 +1,28 @@
-"""CLI backtest: run, sweep, report, parity (spec §7)."""
+"""CLI backtest: run, sweep, report, parity (spec §7); alt-data, alt-run (spec 2026-12-22)."""
 from __future__ import annotations
 
 import argparse
 import csv
 import json
+import os
 import sys
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import asdict, fields, replace
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 
+import httpx
+
+from bot.backtest import alt_archive, alt_report
+from bot.backtest.alt_engine import ALT_ALL, ALT_SCAN, AltConfig, AltResult, api_fees, run_alt
+from bot.backtest.alt_universe import month_starts, monthly_universe
 from bot.backtest.data import IS_END, IS_START, load_data
 from bot.backtest.engine import run
 from bot.backtest.metrics import summarize
 from bot.backtest.report import render, trades_from_rows
 from bot.backtest.rules import R1_DEFAULT, R1NY_DEFAULT, Params
+from bot.broker import FeeConfig
 
 OUT = Path(__file__).resolve().parent.parent.parent / "data" / "backtest"
 CSV_COLS = ["period", "strategy", "side", "filled_ts", "closed_ts", "fill_price", "sl_initial", "exit_price",
@@ -136,6 +145,128 @@ def cmd_parity(a, p: argparse.ArgumentParser):
     return parity_main(a)
 
 
+BTC = "BTCUSDT"
+MEXC_URL = "https://contract.mexc.fm/api/v1/contract/detail"
+MEXC_FILE = "mexc_symbols.json"  # ditulis terakhir oleh alt-data: tanda unduhan lengkap
+ALT_PERIODS = {"IS": ("2020-01-01", "2024-01-01"), "OOS": ("2024-01-01", "2025-12-01"),
+               "Uji 2026": ("2025-12-01", "2026-12-01")}
+ALT_VARIANTS = ["ALT-SCAN", "ALT-SCAN slippage 2x", "ALT-ALL", "BTC T1-LONG"]
+LIST_WORKERS = 16
+
+
+def _http() -> httpx.Client:
+    return httpx.Client(timeout=60)
+
+
+def _alt_months() -> list[int]:
+    return month_starts(_date("2020-01-01"), _date("2026-12-01"))
+
+
+def _universe(store: alt_archive.AltStore) -> dict[int, list[str]]:
+    folder = store.root / alt_archive.PREFIX / "klines"
+    daily = {d.name: store.bars(d.name, "1d") for d in sorted(folder.iterdir()) if (d / "1d").is_dir()}
+    return monthly_universe(daily, _alt_months())
+
+
+def _key_month(key: str) -> str:
+    """"YYYY-MM" dari nama file arsip."""
+    return key.removesuffix(".zip")[-7:]
+
+
+def _month_label(ts: int, shift: int = 0) -> str:
+    d = datetime.fromtimestamp(ts, timezone.utc)
+    i = d.year * 12 + d.month - 1 + shift
+    return f"{i // 12}-{i % 12 + 1:02d}"
+
+
+def _list_many(http: httpx.Client, jobs: list[tuple[str, str, str | None]]) -> list[list[tuple[str, int]]]:
+    with ThreadPoolExecutor(LIST_WORKERS) as pool:
+        return list(pool.map(lambda j: alt_archive.list_files(http, *j), jobs))
+
+
+def cmd_alt_data(a, p: argparse.ArgumentParser) -> None:
+    root = Path(a.data)
+    with _http() as http:
+        symbols = alt_archive.list_symbols(http)
+        print(f"{len(symbols)} simbol; mengambil candle 1d...")
+        daily = [k for files in _list_many(http, [("klines", s, "1d") for s in symbols]) for k, _ in files]
+        print(f"1d: {alt_archive.download(http, daily, root)} file baru")
+
+        universe = _universe(alt_archive.AltStore(root))
+        wanted: dict[str, set[str]] = {}  # koin -> bulan 5m: bulan terpilih dan bulan sesudahnya
+        for month, selected in universe.items():
+            for s in selected:
+                wanted.setdefault(s, set()).update((_month_label(month), _month_label(month, 1)))
+        chosen = sorted(wanted)
+        coins = sorted({*chosen, BTC})
+        jobs = [(kind, s, iv) for s in coins
+                for kind, iv in (("klines", "4h"), ("klines", "5m"), ("fundingRate", None))]
+        need: dict[str, list[tuple[str, int]]] = {"4h": [], "5m": [], "funding": []}
+        for (_, s, iv), files in zip(jobs, _list_many(http, jobs)):
+            if iv == "5m":
+                files = [(k, n) for k, n in files
+                         if (_key_month(k) >= "2020-01" if s == BTC else _key_month(k) in wanted[s])]
+            need[iv or "funding"] += files
+
+        print(f"{len(chosen)} koin pernah terpilih: {', '.join(chosen)}")
+        for name, files in need.items():
+            todo = [size for k, size in files if not (root / k).exists()]
+            print(f"{name}: {len(todo)} file, {sum(todo) / 1e6:.1f} MB belum diunduh")
+        if a.list:
+            return
+
+        marker = root / MEXC_FILE
+        marker.unlink(missing_ok=True)
+        for name, files in need.items():
+            print(f"{name}: {alt_archive.download(http, [k for k, _ in files], root)} file baru")
+        resp = http.get(MEXC_URL)
+        resp.raise_for_status()
+        mexc = sorted(c["symbol"] for c in resp.json()["data"]
+                      if c.get("state") == 0 and c["symbol"].endswith("_USDT"))
+        marker.write_text(json.dumps(mexc))
+        print(f"MEXC: {len(mexc)} kontrak -> {marker}")
+
+
+def _alt_config(variant: str) -> AltConfig:
+    """Dibuat di proses pekerja: AltConfig memuat fungsi fee."""
+    if variant == "ALT-SCAN":
+        return ALT_SCAN
+    if variant == "ALT-SCAN slippage 2x":
+        return replace(ALT_SCAN, name=variant, fees=partial(api_fees, slip_mult=2.0))
+    if variant == "ALT-ALL":
+        return ALT_ALL
+    fees = FeeConfig(0.08, 0.06, 0.02)
+    return AltConfig("BTC T1-LONG", False, None, 1, 1.0, lambda rank: fees, 0.004)
+
+
+def _alt_job(job: tuple[str, str, str, dict[int, list[str]], int, int]) -> AltResult:
+    root, _, variant, universe, lo, hi = job
+    return run_alt(alt_archive.AltStore(Path(root)), universe, _alt_config(variant), lo, hi)
+
+
+def cmd_alt_run(a, p: argparse.ArgumentParser) -> Path:
+    root = Path(a.data)
+    btc = root / alt_archive.PREFIX / "klines" / BTC
+    if not (root / MEXC_FILE).exists() or not all(any((btc / iv).glob("*.zip")) for iv in ("4h", "5m")):
+        p.error(f"data alt belum lengkap di {root}; jalankan dulu: python -m bot.backtest alt-data")
+    mexc = set(json.loads((root / MEXC_FILE).read_text()))
+    print("memilih koin per bulan...")
+    universe = _universe(alt_archive.AltStore(root))
+    btc_universe = {month: [BTC] for month in _alt_months()}
+    jobs = [(str(root), period, variant, btc_universe if variant == "BTC T1-LONG" else universe,
+             _date(lo), _date(hi))
+            for period, (lo, hi) in ALT_PERIODS.items() for variant in ALT_VARIANTS]
+    results: dict[str, dict[str, AltResult]] = {period: {} for period in ALT_PERIODS}
+    with ProcessPoolExecutor(max_workers=max(1, min(4, (os.cpu_count() or 1) - 2))) as pool:
+        for job, result in zip(jobs, pool.map(_alt_job, jobs)):
+            results[job[1]][job[2]] = result
+            print(f"selesai: {job[1]} {job[2]}: {len(result.trades)} trade")
+    out = _new_dir(Path(a.out), "alt")
+    alt_report.write(out, results, mexc)
+    print(out)
+    return out
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m bot.backtest", description="Backtest strategi tanpa AI")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -156,13 +287,21 @@ def build_parser() -> argparse.ArgumentParser:
     pa = sub.add_parser("parity", help="cek paritas R1 lewat replay driver")
     pa.add_argument("--params")
     pa.add_argument("--out", default=str(OUT))
+    ad = sub.add_parser("alt-data", help="unduh arsip Binance untuk backtest alt coin")
+    ad.add_argument("--list", action="store_true", help="hanya 1d; tampilkan koin dan ukuran unduhan sisanya")
+    ad.add_argument("--data", default=str(alt_archive.ALT_DIR))
+    al = sub.add_parser("alt-run", help="backtest alt coin (IS, OOS, Uji 2026)")
+    al.add_argument("--data", default=str(alt_archive.ALT_DIR))
+    al.add_argument("--out", default=str(OUT))
     return p
 
 
 def main(argv: list[str] | None = None):
     p = build_parser()
     a = p.parse_args(argv)
-    return {"run": cmd_run, "sweep": cmd_sweep, "report": cmd_report, "parity": cmd_parity}[a.cmd](a, p)
+    commands = {"run": cmd_run, "sweep": cmd_sweep, "report": cmd_report, "parity": cmd_parity,
+                "alt-data": cmd_alt_data, "alt-run": cmd_alt_run}
+    return commands[a.cmd](a, p)
 
 
 if __name__ == "__main__":
