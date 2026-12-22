@@ -14,14 +14,14 @@ from bot.market.indicators import atr_simple
 from bot.market.types import Candle, Funding, Ticker
 from bot.models import OISnapshot, Trade
 from bot.position_sizer import SizedOrder
-from bot.settings_store import get_state, set_state
+from bot.settings_store import get_state, set_state, save_settings
 from tests.conftest import NOW
 from tests.test_ai_runner import FakeAgent, FakeMarket, FakePM, RecHub, RecNotifier, until
 
 T0 = NOW + 3600
 PRICE = 100_000.0
 FEES = FeeConfig(0.02, 0.0, 0.02)
-STEP = {"Min1": 60, "Min5": 300, "Min60": 3600, "Hour4": 14400, "Day1": 86400}
+STEP = {"Min1": 60, "Min5": 300, "Min15": 900, "Min60": 3600, "Hour4": 14400, "Day1": 86400}
 
 
 def order(side="LONG", order_type="MARKET", entry=PRICE, sl=99_500.0, tp=101_000.0):
@@ -71,6 +71,9 @@ class RecAI:
 
     async def on_5m_close(self, c5, now, price):
         self.calls.append(("5m", c5, now, price))
+
+    async def on_15m_close(self, c15, c1h, now, price):
+        self.calls.append(("15m", c15, c1h, now, price))
 
     async def drain(self):
         pass
@@ -379,3 +382,71 @@ async def test_t1_long_account_runs_beside_t1(session_factory):
     await r.on_price(lo - 10, T0 + 1)  # tembus bawah: T1 short, T1-LONG diam
     assert r.t1_broker.active_trade().side == "SHORT"
     assert r.t1l_broker.active_trade() is None and r.t1l.armed() is not None
+
+
+async def test_quarter_step_calls_ai_with_closed_candles(session_factory):
+    r, feed, _, _ = make_runner(session_factory)
+    with session_factory() as s:
+        save_settings(s, {"breakout_enabled": True})
+    b = T0 // 900 * 900
+    now = b + 8
+    feed.candles["Min15"] = flat("Min15", b - 150 * 900, b + 1800)  # termasuk candle yang masih berjalan
+    feed.candles["Min60"] = flat("Min60", b // 3600 * 3600 - 40 * 3600, b + 7200)
+    await r._quarter_step(now)  # harga belum ada: dilewati
+    assert feed.requests == []
+    r.price = PRICE
+    await r._quarter_step(now)
+    await r._drain_tasks()
+    (_, c15, c1h, at, price), = [c for c in r.ai.calls if c[0] == "15m"]
+    assert len(c15) >= 100 and c15[-1].time == b - 900
+    assert len(c1h) >= 16 and all(c.time + 3600 <= now for c in c1h)
+    assert (at, price) == (now, PRICE)
+
+
+async def test_quarter_step_disabled_fetches_nothing(session_factory):
+    r, feed, _, _ = make_runner(session_factory)
+    r.price = PRICE
+    await r._quarter_step(T0)
+    assert feed.requests == [] and r.ai.calls == []
+
+
+async def test_quarter_loop_scheduled_after_hour_loop(session_factory, monkeypatch):
+    r, *_ = make_runner(session_factory)
+    specs = {}
+
+    async def every(name, step, fn, delay=5):
+        specs[name] = (step, fn, delay)
+
+    async def no_stream():
+        return None
+
+    monkeypatch.setattr(r, "_every", every)
+    monkeypatch.setattr(r.stream, "run", no_stream)
+    await r.start()
+    await asyncio.sleep(0)
+    await r.stop()
+    assert specs["15m"] == (900, r._quarter_step, 8) and specs["15m"][2] > specs["1h"][2]
+
+
+async def test_quarter_step_feed_error_keeps_loop_alive(session_factory, monkeypatch):
+    r, feed, _, _ = make_runner(session_factory)
+    with session_factory() as s:
+        save_settings(s, {"breakout_enabled": True})
+    r.price = PRICE
+    clock, calls = {"t": T0}, []
+
+    async def fake_sleep(s):
+        clock["t"] += s
+        await asyncio.sleep(0)
+
+    async def broken(interval, start, end):
+        calls.append(interval)
+        raise RuntimeError("MEXC down")
+
+    monkeypatch.setattr(runner_mod, "_now", lambda: clock["t"])
+    monkeypatch.setattr(runner_mod, "_sleep", fake_sleep)
+    monkeypatch.setattr(feed, "klines", broken)
+    task = asyncio.create_task(r._every("15m", 900, r._quarter_step, 8))
+    await until(lambda: len(calls) >= 2)
+    task.cancel()
+    assert r.ai.calls == []

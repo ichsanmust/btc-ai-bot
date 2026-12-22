@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from bot.broker import BrokerEvent, PaperBroker
 from bot.engine.ai_runner import CLOSE_KINDS, AIRunner
+from bot.engine.breakout import N_15M
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub, activity
 from bot.market.context import build_market_context
@@ -21,7 +22,7 @@ from bot.market.types import Candle, Funding
 from bot.models import Account, EquitySnapshot, OISnapshot, Trade
 from bot.notifier import Notifier, fmt_closed, fmt_error, fmt_expired, fmt_filled
 from bot.performance import resolve_counterfactuals
-from bot.settings_store import get_state, set_state
+from bot.settings_store import get_state, load_settings, set_state
 from bot.timeutil import next_boundary
 
 log = logging.getLogger(__name__)
@@ -143,6 +144,8 @@ class BotRunner:
         except Exception:
             log.exception("initial T1 arm failed")
         specs = [("1h", H, self._hour_step, 5), ("4h", 4 * H, self._four_hour_step, 5),
+                 # setelah jam tutup (5 detik), supaya entry per jam mengambil giliran AI lebih dulu
+                 ("15m", 900, self._quarter_step, 8),
                  ("5m", 300, self._five_min_step, 5), ("funding", 60, self._funding_step, 1),
                  ("feed", 5, self._feed_step, 0), ("oi", OI_EVERY, self._oi_step, 5),
                  ("equity", H, self._equity_step, 10), ("counterfactual", H, self._counterfactual_step, 60)]
@@ -291,6 +294,17 @@ class BotRunner:
             return
         c5 = closed_only(await self.feed.klines("Min5", now - N_5M * 300, now), 300, now)
         self._spawn(self.ai.on_5m_close(c5, now, self.price), "AI 5m close")
+
+    async def _quarter_step(self, now: int) -> None:
+        """Jalur breakout: candle 15m dan 1h tertutup untuk mendeteksi lonjakan."""
+        if self.price is None:
+            return
+        with self.session_factory() as s:
+            if not load_settings(s).breakout_enabled:
+                return
+        c15 = closed_only(await self.feed.klines("Min15", now - (N_15M + 2) * 900, now), 900, now)
+        c1h = closed_only(await self.feed.klines("Min60", now - N_ATR * H, now), H, now)
+        self._spawn(self.ai.on_15m_close(c15, c1h, now, self.price), "AI 15m close")
 
     async def _funding_step(self, now: int) -> None:
         """Apply funding once per settlement (remembered in bot_state), then load the next schedule."""
