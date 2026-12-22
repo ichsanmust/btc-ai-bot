@@ -25,6 +25,16 @@ git log --oneline -- bot/risk_guard.py
 
 ---
 
+## 2026-12-22
+
+### Fitur
+
+- `3d789af..006f6c3` `python -m bot.backtest alt-data` dan `alt-run`: backtest **T1-LONG di 30 alt teratas** (hanya kripto yang belum delisting, maks 3 posisi, fee API MEXC). Hasil: **tidak lolos** (OOS 319 trade, PF 0,90, −0,076R/trade), jadi modul alt tidak dilanjutkan dengan strategi ini. Temuan sampingan: T1-LONG BTC rugi −6,9R di Des 2025–Nov 2026. Detail: [spec](superpowers/specs/2026-12-22-backtest-alt-design.md). Deploy: alat riset saja, bot live tidak berubah
+
+### Dokumen
+
+- Spec dan plan backtest alt coin tanpa AI (T1-LONG di 30 alt teratas, fee API MEXC). Keputusan sumber data: MEXC untuk semua yang live, Binance hanya untuk candle historis backtest. Detail: [spec](superpowers/specs/2026-12-22-backtest-alt-design.md), [plan](superpowers/plans/2026-12-22-backtest-alt.md)
+
 ## 2026-12-21
 
 ### Fitur
