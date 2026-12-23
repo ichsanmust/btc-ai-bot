@@ -29,7 +29,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
-- `952e8cd..e02d852` **Jalur breakout** untuk Entry Agent: setiap 15 menit kode mengecek lonjakan (> 3× ATR dalam 1 jam dan menembus high/low 24 jam), lalu memanggil AI dengan prompt khusus tanpa menunggu tren 4h/1d. **Default mati** (Setting → Entry breakout); tanpa dinyalakan, bot tidak berubah. Replay mendapat 22 jendela bulanan (`--window-set bulanan`), statistik AI per jalur, dan pembanding tanpa AI (`breakout-ref`). Detail: [spec](superpowers/specs/2026-12-23-ai-breakout-design.md). Deploy: belum (menunggu replay)
+- `952e8cd..e02d852` **Jalur breakout** untuk Entry Agent: setiap 15 menit kode mengecek lonjakan (> 3× ATR dalam 1 jam dan menembus high/low 24 jam), lalu memanggil AI dengan prompt khusus tanpa menunggu tren 4h/1d. **Default mati** (Setting → Entry breakout); tanpa dinyalakan, bot tidak berubah. Replay mendapat 22 jendela bulanan (`--window-set bulanan`), statistik AI per jalur, dan pembanding tanpa AI (`breakout-ref`). Detail: [spec](superpowers/specs/2026-12-23-ai-breakout-design.md). **Tidak lolos replay**: 97 trade, −0,046R per trade, drawdown 13,6R (tanpa AI +0,061R), jadi tidak dinyalakan. Deploy: belum
 
 ### Dokumen
 

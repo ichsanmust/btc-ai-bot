@@ -1,6 +1,6 @@
 # Jalur breakout untuk Entry Agent — desain
 
-Status: Disetujui (2026-12-23; kode selesai di branch `feat/ai-breakout`, replay belum dijalankan)
+Status: Selesai (2026-12-23, `952e8cd..e02d852`; tidak lolos replay: −0,046R per trade, di bawah aturan tanpa AI +0,061R; tetap mati)
 
 ## 1. Maksud
 
@@ -77,3 +77,32 @@ Batas uji: simpangan ±1,65R per trade, jadi dengan 60–100 trade ketidakpastia
 ## 9. Diserahkan ke pelaksana
 
 Susunan fungsi, teks persis prompt di luar poin §5, dan tata letak laporan.
+
+## 10. Hasil replay (2026-12-23)
+
+Uji A seed 1, commit `1b82fa4`, model `qwen/qwen3.5-397b-a17b`, 22 jendela bulanan, dibagi 3 proses paralel dengan seed yang sama (`data/replay/20261223-061524-breakout-a-s1-p1..p3`, tidak masuk git). 767 panggilan, 5,5 juta token prompt, 43 menit, tanpa kegagalan LLM.
+
+| | AI breakout | Aturan tanpa AI |
+|---|---|---|
+| Trade | 97 | 107 |
+| Rata-rata R | **−0,046** (±0,10) | +0,061 |
+| Total R | −4,5 | +6,6 |
+| Drawdown | 13,6R | 13,8R |
+
+| Kriteria | Hasil |
+|---|---|
+| A: rata-rata R > 0 dan lebih baik dari tanpa AI | **Gagal** |
+| A: minimal 30 trade | Lolos (97) |
+| A: drawdown ≤ 10R | **Gagal** (13,6R) |
+
+Seed kedua dan uji B tidak dijalankan, sesuai §8.
+
+**Sebabnya:**
+
+- **AI tidak memilah.** Dari 107 lonjakan, AI mencoba masuk di 98 (1 ditolak Risk Guard) dan menolak 9. Yang diambil bernilai +0,073R dengan aturan tetap, yang dilewati −0,056R; hanya 10 lonjakan, jadi bukan bukti kemampuan memilah.
+- **Posisi ditutup terlalu cepat.** Position Manager menutup 63 dari 97 trade dengan CLOSE_NOW: total −37,2R, sedangkan bila dibiarkan −30,3R. Seluruh campur tangannya berselisih −8,7R dari hold. Tanpa itu pun rata-ratanya hanya sekitar +0,04R, masih di bawah aturan tanpa AI.
+- LONG −0,141R (56 trade), SHORT +0,084R (41 trade); terlalu sedikit untuk memilih satu arah.
+
+Selisih AI dengan aturan tetap di 97 trade yang sama: −0,12R dengan ketidakpastian ±0,11R. Jadi belum terbukti AI lebih buruk, tetapi tidak ada tanda AI menambah nilai.
+
+**Keputusan:** jalur ini tidak dinyalakan.

@@ -1,6 +1,6 @@
 # Jalur Breakout Entry Agent Implementation Plan
 
-Status: Sedang dikerjakan (Task 1–5 selesai 2026-12-23; Task 6 replay menunggu oke pemilik)
+Status: Selesai (2026-12-23, `952e8cd..e02d852`; replay seed 1 tidak lolos, seed 2 dan uji B tidak dijalankan)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -134,11 +134,11 @@ Tingkat: gampang · Model: haiku
 
 Tingkat: sulit · Model: opus (sesi utama)
 
-- [ ] **Step 1:** Suite penuh PASS, semua ter-commit, dan pohon kerja bersih (`--resume` butuh commit yang sama).
-- [ ] **Step 2:** Beri tahu pemilik perkiraan panggilan, token, dan waktu, lalu tunggu oke. Replay dan bot live memakai kuota NanoGPT yang sama.
-- [ ] **Step 3:** Uji A seed 1: `run --label breakout-a-s1 --window-set bulanan --settings <json>` dengan `{"breakout_enabled": true, "trend_entry_enabled": false}`. Terputus → `--resume`.
-- [ ] **Step 4:** Bandingkan dengan `breakout-ref` dan spec §8. Gagal → berhenti dan laporkan. Lolos → A seed 2, lalu B (4 jendela standar, 2 seed, `{"breakout_enabled": true}`).
-- [ ] **Step 5:** Tulis hasil di spec §10. Perbarui status, `docs/superpowers/README.md`, changelog, dan `docs/ringkasan-bot.md` (§2, §6, §7). Commit, push, minta persetujuan merge. Menyalakan `breakout_enabled` di live adalah keputusan pemilik.
+- [x] **Step 1:** Suite penuh PASS, semua ter-commit, dan pohon kerja bersih (`--resume` butuh commit yang sama).
+- [x] **Step 2:** Beri tahu pemilik perkiraan panggilan, token, dan waktu, lalu tunggu oke. Replay dan bot live memakai kuota NanoGPT yang sama.
+- [x] **Step 3:** Uji A seed 1: `run --label breakout-a-s1 --window-set bulanan --settings <json>` dengan `{"breakout_enabled": true, "trend_entry_enabled": false}`. Terputus → `--resume`.
+- [x] **Step 4:** Bandingkan dengan `breakout-ref` dan spec §8. Gagal → berhenti dan laporkan. Lolos → A seed 2, lalu B (4 jendela standar, 2 seed, `{"breakout_enabled": true}`).
+- [x] **Step 5:** Tulis hasil di spec §10. Perbarui status, `docs/superpowers/README.md`, changelog, dan `docs/ringkasan-bot.md` (§2, §6, §7). Commit, push, minta persetujuan merge. Menyalakan `breakout_enabled` di live adalah keputusan pemilik.
 
 ## Urutan
 
