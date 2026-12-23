@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-22 (backtest alt tanpa AI tidak lolos; halaman Cycle dihapus, data live hanya dari MEXC)
+Terakhir diperbarui: 2026-12-23 (jalur breakout untuk AI tidak lolos replay, tidak dipakai)
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -95,6 +95,7 @@ Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/e
 | Paper test | Jalan lagi sejak 21 Des 10:58 WIB (sempat berhenti 17 Des 21:00 karena kuota NanoGPT habis) |
 | Saldo paper (21 Des) | AI $1.010,68 · T1 $989,69 · T1-LONG $1.000 (mulai 21 Des 20:23 WIB) |
 | Replay versi hemat (2 seed, 56 hari) | 20–21 trade, rata-rata +0,015R/trade, drawdown 3–4R, token −60% vs versi sebelumnya |
+| Replay jalur breakout AI (23 Des) | Tidak lolos: 97 trade, −0,046R per trade; AI ikut di hampir semua lonjakan. [Detail](superpowers/specs/2026-12-23-ai-breakout-design.md) |
 | T1 di replay | +0,385R/trade |
 | Perkiraan frekuensi | ±0,4 trade per hari |
 | Backtest VBO tanpa AI (21 Des) | Tidak lolos: PF 1,95 IS / 1,24 OOS, 90 trade OOS, +0,080R/trade (T1 +0,142), hold ±9 jam; dibatasi 5 jam edge hilang. [Detail](superpowers/specs/2026-12-21-backtest-vbo-design.md) |
@@ -112,6 +113,7 @@ Kesimpulan saat ini: AI masih di sekitar impas dan belum mengalahkan T1. Fokus: 
 | 2026-12-17 | entry-tighten (selektif tren 4h+1d, TIGHTEN_SL ≥ +1R) | −0,035 / +0,027R, DD 8,4 / 6,9R | Diganti |
 | 2026-12-17 | filter tren di kode, AI disuruh tidak menilai ulang | −0,254 / −0,232R, DD 24R | Tidak lolos |
 | 2026-12-21 | versi hemat (filter kode hanya melewati jam, prompt entry-tighten utuh) | +0,103 / −0,070R, DD 3,0 / 3,8R | **Aktif** |
+| 2026-12-23 | tambahan jalur breakout (22 jendela bulanan, 1 seed) | −0,046R, DD 13,6R (tanpa AI +0,061R) | Tidak lolos, tidak di-merge |
 
 ## 8. Rencana berikutnya
 

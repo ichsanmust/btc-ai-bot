@@ -25,6 +25,12 @@ git log --oneline -- bot/risk_guard.py
 
 ---
 
+## 2026-12-23
+
+### Dokumen
+
+- Jalur breakout untuk Entry Agent (AI dipanggil saat harga melonjak > 3× ATR) dibuat dan diuji, tetapi **tidak lolos replay**: 97 trade, −0,046R per trade, drawdown 13,6R (aturan sama tanpa AI +0,061R). Kode, termasuk alat replay 22 jendela bulanan, tetap di branch `feat/ai-breakout` (`952e8cd..e02d852`) dan tidak di-merge; bot tidak berubah. Detail: [spec](superpowers/specs/2026-12-23-ai-breakout-design.md), [plan](superpowers/plans/2026-12-23-ai-breakout.md)
+
 ## 2026-12-22
 
 ### Fitur
