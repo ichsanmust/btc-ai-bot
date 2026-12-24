@@ -64,6 +64,7 @@ Bug fix:
 | 2026-12-21 | Akun paper ketiga T1-LONG (T1 tanpa short) di bot live | [design](specs/2026-12-21-paper-t1-long-design.md) | — | Selesai (2026-12-21; aktif di lokal sejak 21 Des 20:23 WIB) | `e817515` |
 | 2026-12-22 | Backtest alt coin tanpa AI (T1-LONG di 30 alt, scanner, maks 3 posisi, fee API MEXC) | [design](specs/2026-12-22-backtest-alt-design.md) | [plan](plans/2026-12-22-backtest-alt.md) | Selesai (2026-12-22; tidak lolos: PF OOS 0,90, −0,076R per trade) | `3d789af..006f6c3` |
 | 2026-12-23 | Jalur breakout untuk Entry Agent (AI dipanggil saat harga melonjak > 3× ATR) | [design](specs/2026-12-23-ai-breakout-design.md) | [plan](plans/2026-12-23-ai-breakout.md) | Selesai (2026-12-23; tidak lolos replay: −0,046R per trade vs tanpa AI +0,061R; kode hanya di branch `feat/ai-breakout`, tidak di-merge) | `952e8cd..e02d852` |
+| 2026-12-24 | Cek level dasar SL yang disebut Entry Agent | [design](specs/2026-12-24-cek-level-sl-design.md) | — | Selesai (2026-12-24; tidak lolos replay: −0,348R per trade vs patokan +0,014R; kode hanya di branch `feat/cek-level-sl`, tidak di-merge) | `9014b01` |
 
 ## Daftar bug fix
 
