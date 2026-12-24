@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy.orm import Session
 
+from bot.db import make_engine, make_session_factory
 from bot.models import Setting
 
 log = logging.getLogger(__name__)
@@ -86,6 +87,16 @@ def init_from_env(session: Session, env) -> None:
     save(session, new)
     for key, value in (have | new).items():
         setattr(env, key, value)
+
+
+def with_trading_from_db(env):
+    """Salinan `env` dengan biaya, buffer likuidasi, dan MMR dari database bot (untuk replay; hanya membaca)."""
+    engine = make_engine(env.database_url)
+    try:
+        with make_session_factory(engine)() as s:
+            return env.model_copy(update={k: v for k, v in stored(s).items() if k in RANGES})
+    finally:
+        engine.dispose()
 
 
 def public(session: Session, env) -> dict:

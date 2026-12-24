@@ -6,7 +6,7 @@ from sqlalchemy.exc import OperationalError
 
 from bot import env_settings as es
 from bot.config import Env
-from bot.db import make_engine, make_session_factory
+from bot.db import Base, make_engine, make_session_factory
 from bot.models import Setting
 from bot.settings_store import load_settings
 
@@ -80,3 +80,15 @@ def test_database_errors_hide_the_token():
     with pytest.raises(OperationalError) as e, make_session_factory(engine)() as s:
         s.execute(insert(Setting).values(key="telegram_bot_token", value=TOKEN))
     assert TOKEN not in str(e.value)
+
+
+def test_replay_reads_only_trading_values_from_the_bot_database(tmp_path):
+    url = f"sqlite:///{tmp_path}/bot.db"
+    engine = make_engine(url)
+    Base.metadata.create_all(engine)
+    with make_session_factory(engine)() as s:
+        es.save(s, es.validate({"taker_fee_pct": 0.08, "mmr_fallback": 0.005, "telegram_bot_token": TOKEN}))
+    before = env(database_url=url, slippage_pct=0.03)
+    e = es.with_trading_from_db(before)
+    assert (e.taker_fee_pct, e.mmr_fallback, e.slippage_pct) == (0.08, 0.005, 0.03)  # belum tersimpan = tetap
+    assert e.telegram_bot_token == "" and before.taker_fee_pct == 0.02

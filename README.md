@@ -29,12 +29,8 @@ cp .env.example .env     # lalu isi
    CREATE USER 'btc_user'@'127.0.0.1' IDENTIFIED BY 'password_anda';
    GRANT ALL PRIVILEGES ON btc_ai_bot.* TO 'btc_user'@'127.0.0.1';
    ```
-2. **`.env`:** isi `NANOGPT_API_KEY` dan `LLM_MODEL` (tanpa itu feed, chart, dan T1 Baseline tetap jalan, AI tidak). Telegram opsional. Rahasia jangan di-commit. Telegram, alamat MEXC, biaya simulasi, buffer likuidasi, dan MMR cadangan disalin dari `.env` ke database saat start pertama; sesudah itu ubah di halaman **Setting**, bukan di `.env`.
-3. **Jika `contract.mexc.com` diblokir ISP** (TLS handshake gagal, umum di Indonesia), pakai mirror di `.env` sebelum start pertama (sesudahnya: Setting → Koneksi, lalu restart):
-   ```env
-   MEXC_BASE_URL=https://contract.mexc.fm
-   MEXC_WS_URL=wss://contract.mexc.fm/edge
-   ```
+2. **`.env`:** isi `NANOGPT_API_KEY` dan `LLM_MODEL` (tanpa itu feed, chart, dan T1 Baseline tetap jalan, AI tidak). Rahasia jangan di-commit. Telegram, alamat MEXC, biaya simulasi, buffer likuidasi, dan MMR cadangan diisi di halaman **Setting**.
+3. **Jika `contract.mexc.com` diblokir ISP** (TLS handshake gagal, umum di Indonesia), isi mirror di Setting → Koneksi, lalu restart bot: REST `https://contract.mexc.fm`, WebSocket `wss://contract.mexc.fm/edge`.
    Di VPS Singapura/Tokyo/HK, default `.com` seharusnya bekerja. Sertifikat TLS WebSocket memakai `certifi`, jadi macOS tidak butuh langkah tambahan.
 4. **Akun login:**
    ```bash
@@ -68,7 +64,7 @@ Prinsip hemat token tanpa mengubah informasi untuk AI (format ringkas, urutan pr
 
 ## Replay historis
 
-Menjalankan Entry Agent + Position Manager dengan mesin bot asli di data candle Binance (`data/binance/`) untuk 4 jendela tetap 14 hari (naik, turun, sideways, volatil), lalu membuat laporan HTML AI vs T1. Tidak menyentuh database live, Telegram, atau web. LLM yang dipakai sama dengan bot (NanoGPT, model dari `LLM_MODEL` di `.env` atau `--model`).
+Menjalankan Entry Agent + Position Manager dengan mesin bot asli di data candle Binance (`data/binance/`) untuk 4 jendela tetap 14 hari (naik, turun, sideways, volatil), lalu membuat laporan HTML AI vs T1. Biaya simulasi, buffer likuidasi, dan MMR cadangan dibaca dari Setting di database bot (MySQL harus jalan); database live tidak ditulisi, Telegram dan web tidak disentuh. LLM yang dipakai sama dengan bot (NanoGPT, model dari `LLM_MODEL` di `.env` atau `--model`).
 
 ```bash
 .venv/bin/python -m bot.replay windows

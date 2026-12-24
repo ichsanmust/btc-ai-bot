@@ -264,3 +264,40 @@ def test_llm_unavailable_stops_run_cleanly(monkeypatch, tmp_path):
     meta = json.loads((run_dir / "meta.json").read_text())
     assert [w["name"] for w in meta["windows"]] == ["w1"]
     assert meta["windows"][0]["stopped"] == "llm_unavailable"
+
+
+def _db_with_fee(tmp_path, fee):
+    from bot import env_settings
+    from bot.db import Base, make_engine, make_session_factory
+    url = f"sqlite:///{tmp_path}/bot.db"
+    engine = make_engine(url)
+    Base.metadata.create_all(engine)
+    with make_session_factory(engine)() as s:
+        env_settings.save(s, {"taker_fee_pct": fee})
+    return url
+
+
+def test_run_uses_fees_from_the_bot_database_and_resume_keeps_them(monkeypatch, tmp_path):
+    url = _db_with_fee(tmp_path, 0.08)
+    _setup(monkeypatch, ("w1", "w2"))
+    monkeypatch.setattr(cli, "get_env", lambda: env(database_url=url))
+    seen, real = [], cli.run_window
+
+    async def spy(*a, **k):
+        seen.append(a[-1].taker_fee_pct)
+        return await real(*a, **k)
+    monkeypatch.setattr(cli, "run_window", spy)
+    assert cli.main(_args(tmp_path, "--yes", "--max-calls", "1"), llm_factory=lambda e: ScriptedLLM()) == 0
+    run_dir = next((tmp_path / "out").iterdir())
+    assert json.loads((run_dir / "meta.json").read_text())["env"]["taker_fee_pct"] == 0.08
+    _db_with_fee(tmp_path, 0.01)  # Setting diubah di tengah jalan
+    assert cli.main(["run", "--resume", str(run_dir), "--yes", "--data-dir", str(tmp_path / "bin")],
+                    llm_factory=lambda e: ScriptedLLM()) == 0
+    assert set(seen) == {0.08} and len(seen) >= 3
+
+
+def test_run_stops_when_the_bot_database_is_unreadable(monkeypatch, tmp_path, capsys):
+    _setup(monkeypatch)
+    monkeypatch.setattr(cli, "get_env", lambda: env(database_url=f"sqlite:///{tmp_path}/kosong.db"))
+    assert cli.main(_args(tmp_path, "--yes"), llm_factory=boom_factory) == 2
+    assert "tidak bisa dibaca" in capsys.readouterr().out

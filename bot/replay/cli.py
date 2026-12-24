@@ -1,4 +1,5 @@
-"""CLI replay: `python -m bot.replay windows|run|compare|report`. Tidak pernah menyentuh MySQL live."""
+"""CLI replay: `python -m bot.replay windows|run|compare|report`. Biaya simulasi dibaca dari Setting
+di database bot; selain itu database live tidak disentuh, dan tidak pernah ditulisi."""
 from __future__ import annotations
 
 import argparse
@@ -12,6 +13,9 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
+from sqlalchemy.exc import SQLAlchemyError
+
+from bot import env_settings
 from bot.config import get_env
 from bot.replay.data import DataMissing, Mask, load_series
 from bot.replay.driver import run_window
@@ -109,6 +113,8 @@ def _cmd_run(args, env, factory) -> int:
         old = resume["meta"]
         names, model, settings, seed = old["requested_windows"], old["model"], old["settings"], old["seed"]
         masked, label = old["masked"], old["label"]
+        # biaya run lama, supaya semua jendela dihitung sama walau Setting sudah berubah
+        env = env.model_copy(update={k: v for k, v in (old.get("env") or {}).items() if k in ENV_KEYS and v is not None})
     else:
         if not args.label:
             print("--label wajib diisi (kecuali dengan --resume).")
@@ -185,6 +191,7 @@ def _cmd_run(args, env, factory) -> int:
     t0 = time.time()
     wins_meta, loaded = list(done), {}
     trading_env = {k: getattr(env, k, None) for k in ENV_KEYS}
+    print("Biaya simulasi: " + ", ".join(f"{k}={v}" for k, v in trading_env.items()))
 
     def write_meta() -> dict:
         meta = {"label": label, "run_id": run_id, "commit": _git("rev-parse", "HEAD") or "?",
@@ -308,4 +315,12 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None, *, llm_factory=None, env=None) -> int:
     args = _parser().parse_args(argv)
-    return args.fn(args, env if env is not None else get_env(), llm_factory or _default_llm_factory)
+    if env is None:
+        env = get_env()
+        if args.cmd == "run" and not args.resume:
+            try:
+                env = env_settings.with_trading_from_db(env)
+            except SQLAlchemyError as e:
+                print(f"Setting di database bot tidak bisa dibaca ({type(e).__name__}). Pastikan MySQL jalan.")
+                return 2
+    return args.fn(args, env, llm_factory or _default_llm_factory)
