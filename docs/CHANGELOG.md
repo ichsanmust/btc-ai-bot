@@ -33,6 +33,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Dokumen
 
+- Ide Position Manager AI di posisi T1 dipindah dari "ditunda" ke **dilewati** (keputusan pemilik) di [`ringkasan-bot.md` §9.5](ringkasan-bot.md#95-dilewati-tidak-dikerjakan), beserta alasannya.
 - Daftar lengkap strategi yang dipakai, gagal, dianalisa, dan ditunda di [`ringkasan-bot.md` §9](ringkasan-bot.md#9-daftar-strategi-dipakai-gagal-dan-ditunda), termasuk analisa 24 Des tentang frekuensi trade, posisi SL, dan penutupan dini oleh AI (tidak ada yang diubah).
 - Cek level dasar SL (Entry Agent wajib menyebut level SL dan kode menolak yang salah) dibuat dan diuji, tetapi **tidak lolos replay**: 21 trade, −0,348R per trade (patokan 41 trade, +0,014R), drawdown 4,9/5,5R. Kode tetap di branch `feat/cek-level-sl` (`9014b01`) dan tidak di-merge; perilaku bot tidak berubah. Detail: [spec](superpowers/specs/2026-12-24-cek-level-sl-design.md)
 - Setting live yang diubah pemilik lewat halaman Setting dicatat di [`ringkasan-bot.md` §3](ringkasan-bot.md#3-aturan-keras-di-kode): risiko per trade 1% → **3%** dan batas rugi harian 10% → **20%**. Risiko 3% terpakai mulai trade AI #14 (24 Des 14:00 WIB); default di kode tidak berubah.

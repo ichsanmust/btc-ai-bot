@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-24 (setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
+Terakhir diperbarui: 2026-12-24 (setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -196,11 +196,16 @@ Uji cepat (skrip sementara, bukan uji resmi `bot.backtest`), semuanya tidak lolo
 | Ide | Alasan ditunda |
 |---|---|
 | Mode scalp dengan aturan lain | SWEEP dan PULLBACK sudah gagal (§9.2). Pada SL 0,3%, biaya ±0,13R untuk fee simulasi saja, ±0,67R dengan fee API MEXC dan slippage |
-| Position Manager AI di posisi T1 | Merusak T1 sebagai pembanding tanpa AI; perlu akun terpisah |
 | Bot alt coin dengan AI ([§8](#8-rencana-berikutnya)) | Menunggu AI di BTC profit dan ide alt lain yang lolos backtest |
 | Ganti model ke Claude API | Ditunda pemilik 19 Des; lihat [efisiensi-llm.md](efisiensi-llm.md) |
 
-### 9.5 Aturan untuk ide berikutnya
+### 9.5 Dilewati, tidak dikerjakan
+
+| Tanggal | Ide | Alasan |
+|---|---|---|
+| 24 Des | Position Manager AI di posisi T1 (keputusan pemilik; belum pernah diuji) | Merusak T1 sebagai pembanding tanpa AI. T1 hidup dari sedikit profit besar (TP 5R, hold ±80 jam), sedangkan Position Manager bisa memotongnya sejak +1R. Belum ada bukti AI menambah hasil lewat penutupan dini (§9.3). Mahal diuji: ±80 panggilan AI per trade, dan T1 hanya 4–5 trade per bulan |
+
+### 9.6 Aturan untuk ide berikutnya
 
 - Cek daftar ini dulu. Ide yang gagal tidak disetel ulang di data yang sama.
 - Ide tanpa AI diuji dulu lewat `bot.backtest`; perubahan AI lewat replay, satu perubahan per replay, 2 seed.
