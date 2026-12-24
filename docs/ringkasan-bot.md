@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-24 (setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
+Terakhir diperbarui: 2026-12-25 (notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -83,7 +83,7 @@ Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/e
   - Performa: AI vs T1, Position Manager vs hold (counterfactual).
   - Setting: aturan risiko, model AI, tes koneksi Telegram dan AI.
 - **Sumber data:** semua yang live (harga, chart, candle, funding) dari MEXC. Binance hanya untuk backtest dan replay; dijaga oleh tes.
-- **Telegram:** notifikasi entry, keluar, Daily Brake, dan error.
+- **Telegram:** notifikasi entry, keluar, Daily Brake, dan error. Juga lonjakan harga: dicek tiap candle 15m tutup, dikirim bila gerak 1 jam terakhir > 3× ATR 1h dan close menembus high/low 24 jam, maksimal satu per arah tiap 4 jam ([`bot/engine/spike.py`](../bot/engine/spike.py)). Hanya info: tidak ada order dan AI tidak dipanggil.
 - **Pemulihan saat start:** candle 1m yang terlewat diputar ulang.
 - **Alat riset (tidak dipakai bot live):**
   - `python -m bot.replay`: menguji AI di 4 jendela historis 14 hari (naik, turun, sideways, volatil) dengan mesin bot asli. Bisa pause/lanjut: `run --resume data/replay/<run_id> --yes`. Lihat [README](../README.md#replay-historis).
