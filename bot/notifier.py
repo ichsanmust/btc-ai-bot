@@ -212,5 +212,15 @@ def fmt_brakes(reason: str, detail: dict | None = None) -> str:
     return _p("Daily Brake", f"aktif — {_explain_reason(reason, detail)}")
 
 
+def fmt_spike(spike) -> str:
+    up = spike.side == "UP"
+    word, edge = ("naik", "high") if up else ("turun", "low")
+    return "\n".join([
+        f"[INFO] Lonjakan harga: BTC {word} {spike.move_atr:.1f}× ATR dalam 1 jam",
+        f"Harga: {_px(spike.close)} | menembus {edge} 24 jam {_px(spike.level)}",
+        "Hanya info, bukan sinyal entry. Bot tidak membuka posisi dari notifikasi ini.",
+    ])
+
+
 def fmt_error(text: str) -> str:
     return _p("Error", text)

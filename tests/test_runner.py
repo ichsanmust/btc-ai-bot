@@ -21,7 +21,7 @@ from tests.test_ai_runner import FakeAgent, FakeMarket, FakePM, RecHub, RecNotif
 T0 = NOW + 3600
 PRICE = 100_000.0
 FEES = FeeConfig(0.02, 0.0, 0.02)
-STEP = {"Min1": 60, "Min5": 300, "Min60": 3600, "Hour4": 14400, "Day1": 86400}
+STEP = {"Min1": 60, "Min5": 300, "Min15": 900, "Min60": 3600, "Hour4": 14400, "Day1": 86400}
 
 
 def order(side="LONG", order_type="MARKET", entry=PRICE, sl=99_500.0, tp=101_000.0):
@@ -379,3 +379,40 @@ async def test_t1_long_account_runs_beside_t1(session_factory):
     await r.on_price(lo - 10, T0 + 1)  # tembus bawah: T1 short, T1-LONG diam
     assert r.t1_broker.active_trade().side == "SHORT"
     assert r.t1l_broker.active_trade() is None and r.t1l.armed() is not None
+
+
+def spike_feed(feed, at, close):
+    feed.candles["Min15"] = flat("Min15", at - 100 * 900, at + 900)  # termasuk candle yang masih berjalan
+    feed.candles["Min15"][-2] = Candle(at - 900, PRICE, max(PRICE, close), min(PRICE, close), close, 1.0)
+    feed.candles["Min60"] = [Candle(t, PRICE, PRICE + 200, PRICE - 200, PRICE, 1.0)
+                             for t in range(at - 30 * 3600, at, 3600)]
+
+
+async def test_spike_notifies_once_per_side_without_trading(session_factory):
+    r, feed, notifier, hub = make_runner(session_factory)
+    at = T0 // 3600 * 3600
+    spike_feed(feed, at, PRICE + 1500)
+    await r._spike_step(at + 10)
+    assert len(notifier.sent) == 1 and "naik 3.8× ATR" in notifier.sent[0]
+    assert "101,500.0" in notifier.sent[0] and "bukan sinyal entry" in notifier.sent[0]
+    r2, feed2, notifier2, _ = make_runner(session_factory)  # setelah restart, jeda tetap diingat
+    spike_feed(feed2, at + 900, PRICE + 1500)
+    await r2._spike_step(at + 910)
+    assert notifier2.sent == []
+    spike_feed(feed2, at + 1800, PRICE - 1500)              # arah lain tetap dikirim
+    await r2._spike_step(at + 1810)
+    assert len(notifier2.sent) == 1 and "turun" in notifier2.sent[0]
+    spike_feed(feed2, at + 4 * 3600, PRICE + 1500)
+    await r2._spike_step(at + 4 * 3600 + 10)                # jeda 4 jam lewat
+    assert len(notifier2.sent) == 2
+    with session_factory() as s:
+        assert s.query(Trade).count() == 0
+    assert r.ai.calls == [] and r2.ai.calls == []
+
+
+async def test_spike_quiet_market_sends_nothing(session_factory):
+    r, feed, notifier, _ = make_runner(session_factory)
+    at = T0 // 3600 * 3600
+    spike_feed(feed, at, PRICE + 100)
+    await r._spike_step(at + 10)
+    assert notifier.sent == []
