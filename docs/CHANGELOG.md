@@ -25,6 +25,13 @@ git log --oneline -- bot/risk_guard.py
 
 ---
 
+## 2026-12-24
+
+### Dokumen
+
+- Cek level dasar SL (Entry Agent wajib menyebut level SL dan kode menolak yang salah) dibuat dan diuji, tetapi **tidak lolos replay**: 21 trade, −0,348R per trade (patokan 41 trade, +0,014R), drawdown 4,9/5,5R. Kode tetap di branch `feat/cek-level-sl` (`9014b01`) dan tidak di-merge; perilaku bot tidak berubah. Detail: [spec](superpowers/specs/2026-12-24-cek-level-sl-design.md)
+- Setting live yang diubah pemilik lewat halaman Setting dicatat di [`ringkasan-bot.md` §3](ringkasan-bot.md#3-aturan-keras-di-kode): risiko per trade 1% → **3%** dan batas rugi harian 10% → **20%**. Risiko 3% terpakai mulai trade AI #14 (24 Des 14:00 WIB); default di kode tidak berubah.
+
 ## 2026-12-23
 
 ### Dokumen

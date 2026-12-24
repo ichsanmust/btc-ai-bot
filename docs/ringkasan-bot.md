@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-23 (jalur breakout untuk AI tidak lolos replay, tidak dipakai)
+Terakhir diperbarui: 2026-12-24 (setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay)
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -51,19 +51,21 @@ TP tidak bisa diubah selain lewat RELEASE_TP.
 
 ## 3. Aturan keras di kode
 
-AI tidak bisa melewati aturan ini; jawaban yang melanggar dibuang. Nilai di bawah adalah setting live per 2026-12-21 (bisa diubah di halaman Setting tanpa restart; default ada di [`bot/settings_store.py`](../bot/settings_store.py)).
+AI tidak bisa melewati aturan ini; jawaban yang melanggar dibuang. Nilai di bawah adalah setting live per 2026-12-24 (bisa diubah di halaman Setting tanpa restart; default ada di [`bot/settings_store.py`](../bot/settings_store.py)).
 
 | Aturan | Nilai live | Default |
 |---|---|---|
-| Risiko per trade | 1% saldo | 1% |
+| Risiko per trade | 3% saldo (sebelumnya 1%) | 1% |
 | Jarak SL | 0,5–3× ATR14 1h | — |
 | R:R minimal | 1,5 | 1,5 |
 | Leverage | terkecil yang cukup untuk ukuran posisi, maks 50×, likuidasi harus di luar SL | maks 20× |
 | Entry per hari | maks 10 | 5 |
 | Rugi berturut-turut | berhenti setelah 3 | 3 |
-| Rugi harian | berhenti di 10% | 5% |
+| Rugi harian | berhenti di 20% (sebelumnya 10%) | 5% |
 | Jeda setelah SL | 120 menit (kecuali lewat re-entry) | 120 |
 | Lama posisi | maks 24 jam | 24 |
+
+Risiko 3% berlaku mulai trade AI #14 (24 Des 14:00 WIB); trade AI sebelumnya memakai 1%, jadi hasil lama dan baru dibandingkan dengan R, bukan USDT. Tiga SL berturut-turut sekarang berarti rugi sekitar 10% saldo.
 
 Hari dihitung per hari WIB. Biaya simulasi: taker 0,02%, slippage 0,02%, funding dihitung.
 
@@ -96,6 +98,7 @@ Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/e
 | Saldo paper (21 Des) | AI $1.010,68 · T1 $989,69 · T1-LONG $1.000 (mulai 21 Des 20:23 WIB) |
 | Replay versi hemat (2 seed, 56 hari) | 20–21 trade, rata-rata +0,015R/trade, drawdown 3–4R, token −60% vs versi sebelumnya |
 | Replay jalur breakout AI (23 Des) | Tidak lolos: 97 trade, −0,046R per trade; AI ikut di hampir semua lonjakan. [Detail](superpowers/specs/2026-12-23-ai-breakout-design.md) |
+| Replay cek level SL (24 Des) | Tidak lolos: 21 trade, −0,348R per trade vs patokan +0,014R. [Detail](superpowers/specs/2026-12-24-cek-level-sl-design.md) |
 | T1 di replay | +0,385R/trade |
 | Perkiraan frekuensi | ±0,4 trade per hari |
 | Backtest VBO tanpa AI (21 Des) | Tidak lolos: PF 1,95 IS / 1,24 OOS, 90 trade OOS, +0,080R/trade (T1 +0,142), hold ±9 jam; dibatasi 5 jam edge hilang. [Detail](superpowers/specs/2026-12-21-backtest-vbo-design.md) |
@@ -114,6 +117,7 @@ Kesimpulan saat ini: AI masih di sekitar impas dan belum mengalahkan T1. Fokus: 
 | 2026-12-17 | filter tren di kode, AI disuruh tidak menilai ulang | −0,254 / −0,232R, DD 24R | Tidak lolos |
 | 2026-12-21 | versi hemat (filter kode hanya melewati jam, prompt entry-tighten utuh) | +0,103 / −0,070R, DD 3,0 / 3,8R | **Aktif** |
 | 2026-12-23 | tambahan jalur breakout (22 jendela bulanan, 1 seed) | −0,046R, DD 13,6R (tanpa AI +0,061R) | Tidak lolos, tidak di-merge |
+| 2026-12-24 | cek level dasar SL (AI menyebut level, kode memeriksa) | −0,320 / −0,365R, DD 4,9 / 5,5R | Tidak lolos, tidak di-merge |
 
 ## 8. Rencana berikutnya
 
