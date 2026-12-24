@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-24 (setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay)
+Terakhir diperbarui: 2026-12-24 (setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -146,3 +146,59 @@ Scanner (kode) → 1–3 kandidat alt terbaik → Entry Agent → Position Manag
 - Biaya alt lebih besar: spread lebar, wick panjang, funding bisa ekstrem.
 
 **Urutan uji:** (1) ide alt diuji tanpa AI dulu dengan `bot.backtest` (filter tren BTC + kekuatan relatif alt), (2) bila ada edge, brainstorm dan spec, (3) baru tambah scanner dan AI, diuji lewat replay.
+
+## 9. Daftar strategi: dipakai, gagal, dan ditunda
+
+Satu tempat untuk mengecek apakah sebuah ide sudah pernah diuji. Setiap ide baru yang selesai diuji ditambahkan di sini, termasuk yang gagal. R = hasil dibagi risiko awal trade. PF = total untung dibagi total rugi. IS = data untuk mencari parameter (2020–2023), OOS = data uji (2024–2025).
+
+### 9.1 Dipakai sekarang
+
+| Strategi | Akun | Bukti | Catatan |
+|---|---|---|---|
+| Entry selektif + filter tren hemat + Position Manager ([§2](#2-alur-keputusan-ai)) | AI | Replay 41 trade, +0,015R per trade | Masih sekitar impas, belum mengalahkan T1 |
+| T1: breakout Donchian 55 candle 4h ([§4](#4-pembanding-t1-baseline)) | T1 | PF 1,18 IS / 1,21 OOS | Pembanding |
+| T1-LONG: T1 tanpa short ([§4](#4-pembanding-t1-baseline)) | T1L | PF 1,49 IS / 1,48 OOS | Hanya 59 trade OOS; rugi −6,9R di data Des 2025–Nov 2026 |
+
+### 9.2 Gagal atau tidak diterima
+
+| Tanggal | Ide | Cara uji | Hasil | Pelajaran |
+|---|---|---|---|---|
+| 17 Des | Prompt awal, AI bebas entry (prompt-v1) | Replay 2 seed | −0,154 / −0,067R per trade | ±4 trade per hari terlalu banyak; kualitas entry masalah utama |
+| 17 Des | Filter tren di kode, AI disuruh tidak menilai ulang tren | Replay 2 seed | −0,254 / −0,232R, DD 24R | AI menganggap arah yang diizinkan sebagai ajakan masuk |
+| 19 Des | R1: aturan Entry Agent dijadikan kode, tanpa AI | Backtest | PF 0,94 IS / 0,93 OOS | Aturan entry-nya sendiri tidak punya edge |
+| 19 Des | R1-NY: hanya sesi New York, maks 5 jam | Backtest | PF 0,90 IS / 0,64 OOS | Hold pendek kalah oleh biaya |
+| 21 Des | VBO: volatility breakout harian | Backtest | PF 1,95 IS / 1,24 OOS, 90 trade OOS, +0,080R | R per trade di bawah T1; dibatasi 5 jam edge hilang |
+| 22 Des | T1-LONG di 30 alt coin | Backtest | OOS 319 trade, PF 0,90, −0,076R | Bukan masalah biaya; idenya tidak jalan di alt |
+| 23 Des | Breakout AI: AI dipanggil saat harga melonjak > 3× ATR | Replay 1 seed, 22 jendela | −0,046R (tanpa AI +0,061R) | AI ikut di hampir semua lonjakan, tidak memilih |
+| 24 Des | Cek level SL: AI wajib menyebut level SL yang benar | Replay 2 seed | −0,320 / −0,365R | Alasan yang benar tidak membuat entry lebih baik |
+
+Uji cepat (skrip sementara, bukan uji resmi `bot.backtest`), semuanya tidak lolos:
+
+| Tanggal | Ide | Hasil |
+|---|---|---|
+| 19 Des | Teori cycle (DCL/WCL) untuk arah intraday, scalp di DCL, dan filter T1 | Tidak ada edge intraday; sebagai filter T1 tidak menambah apa pun selain membuang short |
+| 21 Des | Momentum intraday, premium index ekstrem, RSI(2) 1h, musiman jam | PF OOS di bawah 1 |
+| 21 Des | Opening range breakout New York | PF OOS 1,20 dengan fee MEXC simulasi, ±1,0 dengan fee Binance |
+
+### 9.3 Dianalisa, tidak diubah
+
+| Tanggal | Pertanyaan | Temuan | Keputusan |
+|---|---|---|---|
+| 24 Des | Apakah filter perlu dilonggarkan supaya trade lebih sering? | Jam yang dilewati AI, bila dimasuki (SL 1× ATR, TP 1,7×), rata-rata −0,11 sampai −0,13R di replay dan −0,95R di live 21–24 Des (19 jam) | Tidak dilonggarkan |
+| 24 Des | Apakah SL lebih baik di luar swing 6, 12, atau 24 jam? | Tidak lebih baik secara konsisten | SL tidak dipindah |
+| 24 Des | Apakah AI menutup posisi terlalu cepat? | 406 penutupan di 11 run. Dekat SL: +0,01R (netral). Gerak tajam melawan posisi: −0,27R dari 105 trade, tetapi 87% dari satu jendela (`naik-1`) dan rentang kemungkinannya mencakup nol. Empat penutupan live menghemat 0,80R | Position Manager tidak diubah |
+
+### 9.4 Ditunda, belum diuji
+
+| Ide | Alasan ditunda |
+|---|---|
+| Mode scalp | Biaya ±0,13R per trade pada SL 0,3%, AI lambat menjawab, belum ada bukti edge |
+| Position Manager AI di posisi T1 | Merusak T1 sebagai pembanding tanpa AI; perlu akun terpisah |
+| Bot alt coin dengan AI ([§8](#8-rencana-berikutnya)) | Menunggu AI di BTC profit dan ide alt lain yang lolos backtest |
+| Ganti model ke Claude API | Ditunda pemilik 19 Des; lihat [efisiensi-llm.md](efisiensi-llm.md) |
+
+### 9.5 Aturan untuk ide berikutnya
+
+- Cek daftar ini dulu. Ide yang gagal tidak disetel ulang di data yang sama.
+- Ide tanpa AI diuji dulu lewat `bot.backtest`; perubahan AI lewat replay, satu perubahan per replay, 2 seed.
+- Utamakan jendela pasar yang belum pernah dipakai. Empat jendela replay sekarang sudah dipakai berkali-kali.
