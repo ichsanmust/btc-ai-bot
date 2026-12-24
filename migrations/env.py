@@ -2,7 +2,7 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 import bot.models  # noqa: F401
-from bot.config import get_env
+from bot.config import get_env, require_mysql
 from bot.db import Base
 
 config = context.config
@@ -10,7 +10,7 @@ target_metadata = Base.metadata
 
 
 def _url() -> str:
-    return config.get_main_option("sqlalchemy.url") or get_env().database_url
+    return config.get_main_option("sqlalchemy.url") or require_mysql(get_env().database_url)
 
 
 def run_migrations_offline() -> None:

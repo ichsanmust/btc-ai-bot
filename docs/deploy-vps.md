@@ -148,7 +148,7 @@ Token dan chat ID Telegram (opsional) diisi pemilik di halaman Setting → Konek
 
 Tanpa `NANOGPT_API_KEY` bot tetap menjalankan feed, chart, dan T1 Baseline; AI tidak.
 
-> **`scripts/seed_demo.py` hanya untuk demo lokal dengan database terpisah. Jangan pernah dijalankan terhadap database VPS.** Folder `data/binance/` hanya untuk tes paritas T1 dan tidak perlu disalin ke VPS.
+> Folder `data/binance/` hanya untuk tes paritas T1 dan tidak perlu disalin ke VPS.
 
 ---
 

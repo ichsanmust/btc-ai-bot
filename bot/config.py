@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Env(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    database_url: str = "sqlite:///data/bot.db"
+    database_url: str = ""  # wajib MySQL, lihat require_mysql
     nanogpt_api_key: str = ""
     llm_base_url: str = "https://nano-gpt.com/api/v1/chat/completions"
     llm_model: str = ""
@@ -22,6 +22,13 @@ class Env(BaseSettings):
     app_host: str = "127.0.0.1"
     app_port: int = 8001
     cookie_secure: bool = False
+
+
+def require_mysql(url: str) -> str:
+    """Database bot selalu MySQL. (Replay dan tes membuat SQLite sementaranya sendiri.)"""
+    if not url.startswith("mysql"):
+        raise SystemExit("DATABASE_URL di .env harus MySQL: mysql+pymysql://user:password@host:3306/btc_ai_bot")
+    return url
 
 
 @lru_cache

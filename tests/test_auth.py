@@ -221,6 +221,7 @@ def test_cli_set_password(monkeypatch, tmp_path, capsys):
     from bot import cli
     url = f"sqlite:///{tmp_path}/cli.db"
     monkeypatch.setattr(cli, "get_env", lambda: type("E", (), {"database_url": url})())
+    monkeypatch.setattr(cli, "require_mysql", lambda u: u)  # tes memakai SQLite sementara
     pws = iter([PW, PW])
     monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": next(pws))
     assert cli.main(["set-password", "--username", "owner"]) == 0

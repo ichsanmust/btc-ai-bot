@@ -17,7 +17,7 @@ Padanan lokal dari [`deploy-vps.md`](deploy-vps.md): launchd menggantikan system
 2. **Langkah yang dijalankan pemilik** (butuh password yang diketik): Tahap 4 (`scripts/local.sh db`, password root MySQL) dan Tahap 5 (`set-password`). Agent menyiapkan perintahnya, misalnya di tab terminal, lalu menunggu pemilik selesai; setelah itu agent memverifikasi.
 3. **Jangan memakai perintah yang tidak pernah selesai** (`scripts/local.sh logs`, `tail -f`) untuk dirimu sendiri; pakai `tail -n 50 data/logs/bot.log`.
 4. Memasang layanan launchd (Tahap 6B) menulis file di `~/Library/LaunchAgents` dan menjalankan bot otomatis setiap login: **tanyakan pemilik dulu** apakah ingin cara A (manual) atau B (layanan).
-5. Hanya **satu** bot yang boleh jalan (port 8001). Jangan menjalankan `scripts/seed_demo.py` ke database asli.
+5. Hanya **satu** bot yang boleh jalan (port 8001).
 6. **Paper saja:** tidak ada API key MEXC di mana pun.
 
 **Tanyakan ke pemilik:** cara jalan A atau B (Tahap 6), username login (default `admin`), dan apakah `contract.mexc.com` bisa diakses dari jaringannya (Tahap 0 mengecek ini).
