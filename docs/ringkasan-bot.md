@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-25 (notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
+Terakhir diperbarui: 2026-12-25 (biaya, Telegram, dan alamat MEXC diatur di halaman Setting; notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -67,7 +67,7 @@ AI tidak bisa melewati aturan ini; jawaban yang melanggar dibuang. Nilai di bawa
 
 Risiko 3% berlaku mulai trade AI #14 (24 Des 14:00 WIB); trade AI sebelumnya memakai 1%, jadi hasil lama dan baru dibandingkan dengan R, bukan USDT. Tiga SL berturut-turut sekarang berarti rugi sekitar 10% saldo.
 
-Hari dihitung per hari WIB. Biaya simulasi: taker 0,02%, slippage 0,02%, funding dihitung.
+Hari dihitung per hari WIB. Biaya simulasi default: taker 0,02%, maker 0%, slippage 0,02%, funding dihitung. Biaya bisa diubah di Setting dan langsung dipakai ketiga akun, termasuk saat menutup posisi yang sudah terbuka, jadi catat tanggalnya kalau diubah di tengah paper test. Replay baru juga memakai biaya, buffer likuidasi, dan MMR cadangan dari Setting (tercatat di `meta.json`); bandingkan dua replay hanya kalau biayanya sama.
 
 ## 4. Pembanding: T1 Baseline
 
@@ -81,7 +81,7 @@ Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/e
   - Dashboard: chart, status sistem, posisi, aktivitas AI.
   - Audit: setiap keputusan AI dengan prompt, jawaban, dan alasan penolakan Risk Guard.
   - Performa: AI vs T1, Position Manager vs hold (counterfactual).
-  - Setting: aturan risiko, model AI, tes koneksi Telegram dan AI.
+  - Setting: dikelompokkan dan terlipat (Risiko, Waktu, Simulasi paper, Koneksi), plus tes koneksi Telegram dan AI. Biaya simulasi, buffer likuidasi, MMR cadangan, Telegram, dan alamat MEXC disimpan di database ([`bot/env_settings.py`](../bot/env_settings.py)): nilai `.env` disalin sekali saat start pertama, sesudah itu Setting yang berlaku. Alamat MEXC dan MMR cadangan butuh restart. Token dan chat ID Telegram tidak pernah ditampilkan lagi setelah disimpan.
 - **Sumber data:** semua yang live (harga, chart, candle, funding) dari MEXC. Binance hanya untuk backtest dan replay; dijaga oleh tes.
 - **Telegram:** notifikasi entry, keluar, Daily Brake, dan error. Juga lonjakan harga: dicek tiap candle 15m tutup, dikirim bila gerak 1 jam terakhir > 3× ATR 1h dan close menembus high/low 24 jam, maksimal satu per arah tiap 4 jam ([`bot/engine/spike.py`](../bot/engine/spike.py)). Hanya info: tidak ada order dan AI tidak dipanggil.
 - **Pemulihan saat start:** candle 1m yang terlewat diputar ulang.

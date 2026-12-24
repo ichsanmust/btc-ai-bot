@@ -23,9 +23,12 @@ _ACTION_LABEL = {
 
 class Notifier:
     def __init__(self, token: str, chat_id: str, http: httpx.AsyncClient | None = None):
+        self.configure(token, chat_id)
+        self._http = http
+
+    def configure(self, token: str, chat_id: str) -> None:
         self._token = token
         self._chat_id = chat_id
-        self._http = http
 
     async def send(self, text: str) -> None:
         if not self._token or not self._chat_id:

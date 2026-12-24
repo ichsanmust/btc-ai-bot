@@ -45,7 +45,7 @@ def _provider_message(resp: httpx.Response) -> str:
 
 async def check_telegram(token: str, chat_id: str, http: httpx.AsyncClient | None = None) -> dict:
     if not token or not chat_id:
-        return {"ok": False, "detail": "TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID belum diisi di .env (restart bot setelah mengisi)."}
+        return {"ok": False, "detail": "Token bot atau chat ID Telegram belum diisi di Setting."}
     try:
         resp = await _post(http, f"{TELEGRAM_API}/bot{token}/sendMessage", data={"chat_id": chat_id, "text": TEST_TEXT})
     except httpx.HTTPError as e:

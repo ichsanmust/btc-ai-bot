@@ -86,6 +86,9 @@ class RecNotifier:
     def __init__(self):
         self.sent: list[str] = []
 
+    def configure(self, token, chat_id):
+        self.configured = (token, chat_id)
+
     async def send(self, text):
         self.sent.append(text)
 

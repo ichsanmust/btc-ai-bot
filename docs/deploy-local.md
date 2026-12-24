@@ -26,7 +26,7 @@ Padanan lokal dari [`deploy-vps.md`](deploy-vps.md): launchd menggantikan system
 
 ## Aturan (sama dengan VPS)
 
-- Rahasia (key NanoGPT, token Telegram, password DB) **hanya di `.env`** (chmod 600, tidak di-commit).
+- Rahasia (key NanoGPT, password DB) **hanya di `.env`** (chmod 600, tidak di-commit). Token Telegram diisi pemilik di halaman Setting dan tersimpan di database.
 - Satu proses, satu worker, bind `127.0.0.1:8001`. Jangan ubah `APP_HOST` ke `0.0.0.0` (dashboard jadi bisa diakses dari jaringan Wi-Fi).
 - `COOKIE_SECURE=false` di lokal (HTTP). `true` hanya di VPS dengan HTTPS.
 
@@ -72,7 +72,6 @@ scripts/local.sh env
 Membuat `.env` dari `.env.example` (**tidak menimpa** `.env` yang sudah ada) dengan:
 
 - `DATABASE_URL` ke `btc_user@127.0.0.1/btc_ai_bot` dengan **password acak** (huruf+angka, tidak dienkripsi; dilindungi `chmod 600`);
-- mirror MEXC `contract.mexc.fm` (domain `contract.mexc.com` diblokir sebagian ISP Indonesia). Bila Tahap 0 menunjukkan `.com` bisa diakses, mirror tetap boleh dipakai;
 - `chmod 600`.
 
 ---
@@ -84,14 +83,14 @@ Pemilik membuka `.env` di editor dan mengisi sendiri:
 ```env
 NANOGPT_API_KEY=...        # tanpa ini feed, chart, dan T1 Baseline tetap jalan, AI tidak
 LLM_MODEL=...              # nama model NanoGPT, mis. DeepSeek / Qwen
-TELEGRAM_BOT_TOKEN=...     # opsional
-TELEGRAM_CHAT_ID=...       # opsional
 ```
+
+Setelah bot jalan (Tahap 6), pemilik mengisi token dan chat ID Telegram (opsional) di Setting → Koneksi. Bila Tahap 0 menunjukkan `contract.mexc.com` gagal, isi juga mirror `https://contract.mexc.fm` dan `wss://contract.mexc.fm/edge` di sana, lalu restart bot; sebelum itu status feed wajar belum tersambung.
 
 Agent mengecek tanpa membuka nilai:
 
 ```bash
-for k in DATABASE_URL NANOGPT_API_KEY LLM_MODEL TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID MEXC_BASE_URL; do
+for k in DATABASE_URL NANOGPT_API_KEY LLM_MODEL; do
   v=$(grep "^$k=" .env | cut -d= -f2-); [ -n "$v" ] && echo "$k terisi" || echo "$k kosong"; done
 ```
 
@@ -185,7 +184,7 @@ Peringatan yang normal di log bila belum diisi: `NANOGPT_API_KEY kosong`, `LLM_M
 | `scripts/local.sh rotate` | potong log bila > 50 MB (simpan 1 cadangan `bot.log.1`) |
 | `scripts/local.sh uninstall` | hapus layanan sepenuhnya |
 
-Setting bot (risk, rem harian, model LLM) diubah dari halaman **Setting** dan berlaku tanpa restart. Hanya perubahan `.env` yang butuh restart.
+Setting bot (risk, rem harian, model LLM, biaya simulasi, Telegram) diubah dari halaman **Setting** dan berlaku tanpa restart. Alamat MEXC dan MMR cadangan juga di sana, tetapi butuh restart. Perubahan `.env` butuh restart.
 
 ---
 
@@ -242,7 +241,7 @@ Restore: `gunzip -c file.sql.gz | mysql -u root -p btc_ai_bot`.
 
 | Gejala | Penyebab / solusi |
 |---|---|
-| Header **Feed putus**, log `TLS handshake` / `SSL` ke `contract.mexc.com` | ISP memblokir: pakai mirror `.fm` di `.env`, lalu restart |
+| Header **Feed putus**, log `TLS handshake` / `SSL` ke `contract.mexc.com` | ISP memblokir: pakai mirror `.fm` di Setting → Koneksi, lalu restart |
 | `scripts/local.sh venv`: "Butuh Python 3.11+" | pasang Python dari python.org / `brew install python@3.12` |
 | `status` menunjukkan `last exit code` ≠ 0 dan bot terus restart (cara B) | `tail -n 100 data/logs/bot.log`; biasanya MySQL mati atau `DATABASE_URL` salah |
 | `Can't connect to MySQL server on '127.0.0.1'` | start MySQL (Tahap 0), lalu restart bot |

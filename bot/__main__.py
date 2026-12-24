@@ -5,6 +5,7 @@ import uvicorn
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
+from bot import env_settings
 from bot.ai.agents import EntryAgent, PositionManager
 from bot.ai.llm import LLMClient
 from bot.broker import FeeConfig, PaperBroker
@@ -39,6 +40,7 @@ def build_app(env: Env) -> FastAPI:
     run_migrations(env.database_url)
     sf = make_session_factory(make_engine(env.database_url))
     with sf() as s:
+        env_settings.init_from_env(s, env)  # sebelum komponen dibuat: semuanya membaca `env`
         for msg in startup_warnings(env, s):
             log.warning(msg)
     hub = EventHub()

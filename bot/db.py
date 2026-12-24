@@ -9,7 +9,7 @@ class Base(DeclarativeBase):
 
 
 def make_engine(url: str, **kwargs):
-    return create_engine(url, future=True, pool_pre_ping=not url.startswith("sqlite"), **kwargs)
+    return create_engine(url, hide_parameters=True, future=True, pool_pre_ping=not url.startswith("sqlite"), **kwargs)
 
 
 def make_session_factory(engine) -> sessionmaker[Session]:

@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import or_, text
 
-from bot import auth, diagnostics
+from bot import auth, diagnostics, env_settings
 from bot.auth import LoginFailed, LoginLocked, check_origin, require_user
 from bot.broker import ACTIVE
 from bot.daily_brake import load_day_state, reset_brakes
@@ -410,16 +410,22 @@ async def post_brakes_reset(request: Request):
 @router.get("/settings", dependencies=authed)
 async def get_settings(request: Request):
     with request.app.state.session_factory() as s:
-        return asdict(load_settings(s))
+        return asdict(load_settings(s)) | env_settings.public(s, request.app.state.env)
 
 
 @router.post("/settings", dependencies=mutating)
 async def post_settings(request: Request, changes: dict):
-    with request.app.state.session_factory() as s:
-        try:
-            return asdict(save_settings(s, changes))
+    st = request.app.state
+    with st.session_factory() as s:
+        try:  # keduanya divalidasi sebelum ada yang disimpan
+            infra = env_settings.validate({k: v for k, v in changes.items() if k in env_settings.KEYS})
+            saved = save_settings(s, {k: v for k, v in changes.items() if k not in env_settings.KEYS})
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
+        if infra:
+            env_settings.save(s, infra)
+            st.runner.apply_env_settings(infra)
+        return asdict(saved) | env_settings.public(s, st.env)
 
 
 # ---- connection tests (Setting page) ----------------------------------------

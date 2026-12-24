@@ -34,16 +34,14 @@ cmd_venv() {
   echo "venv siap: $PY"
 }
 
-# Buat .env dari .env.example: mirror MEXC + password DB acak. Tidak menimpa .env yang sudah ada.
+# Buat .env dari .env.example dengan password DB acak. Tidak menimpa .env yang sudah ada.
 cmd_env() {
   if [ -f "$ROOT/.env" ]; then echo ".env sudah ada, tidak diubah."; return; fi
   local pw; pw="$(openssl rand -hex 16)"
   sed -e "s#^DATABASE_URL=.*#DATABASE_URL=mysql+pymysql://btc_user:${pw}@127.0.0.1:3306/btc_ai_bot#" \
-      -e "s#^MEXC_BASE_URL=.*#MEXC_BASE_URL=https://contract.mexc.fm#" \
-      -e "s#^MEXC_WS_URL=.*#MEXC_WS_URL=wss://contract.mexc.fm/edge#" \
       "$ROOT/.env.example" > "$ROOT/.env"
   chmod 600 "$ROOT/.env"
-  echo ".env dibuat (chmod 600). Isi NANOGPT_API_KEY, LLM_MODEL, TELEGRAM_* sendiri di file itu."
+  echo ".env dibuat (chmod 600). Isi NANOGPT_API_KEY, dan LLM_MODEL sendiri di file itu. Telegram dan mirror MEXC: halaman Setting."
 }
 
 # Buat database + user MySQL sesuai DATABASE_URL di .env. Meminta password root MySQL (diketik di terminal).
@@ -127,7 +125,7 @@ cmd_rotate() {
 cmd_help() {
   cat <<'H'
 scripts/local.sh venv       buat .venv + install requirements
-scripts/local.sh env        buat .env (mirror MEXC + password DB acak), tidak menimpa
+scripts/local.sh env        buat .env (password DB acak), tidak menimpa
 scripts/local.sh db         buat database+user MySQL (minta password root) lalu migrasi
 scripts/local.sh install    pasang layanan launchd (auto-start saat login, auto-restart, caffeinate)
 scripts/local.sh uninstall  hapus layanan
