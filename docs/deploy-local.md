@@ -185,7 +185,7 @@ Peringatan yang normal di log bila belum diisi: `NANOGPT_API_KEY kosong`, `LLM_M
 | `scripts/local.sh rotate` | potong log bila > 50 MB (simpan 1 cadangan `bot.log.1`) |
 | `scripts/local.sh uninstall` | hapus layanan sepenuhnya |
 
-Setting bot (risk, rem harian, model LLM) diubah dari halaman **Setting** dan berlaku tanpa restart. Hanya perubahan `.env` yang butuh restart.
+Setting bot (risk, rem harian, model LLM, biaya simulasi, Telegram) diubah dari halaman **Setting** dan berlaku tanpa restart. Alamat MEXC dan MMR cadangan juga di sana, tetapi butuh restart. Baris yang sama di `.env` hanya dipakai saat start pertama. Perubahan `.env` lainnya butuh restart.
 
 ---
 
@@ -242,7 +242,7 @@ Restore: `gunzip -c file.sql.gz | mysql -u root -p btc_ai_bot`.
 
 | Gejala | Penyebab / solusi |
 |---|---|
-| Header **Feed putus**, log `TLS handshake` / `SSL` ke `contract.mexc.com` | ISP memblokir: pakai mirror `.fm` di `.env`, lalu restart |
+| Header **Feed putus**, log `TLS handshake` / `SSL` ke `contract.mexc.com` | ISP memblokir: pakai mirror `.fm` di Setting → Koneksi, lalu restart |
 | `scripts/local.sh venv`: "Butuh Python 3.11+" | pasang Python dari python.org / `brew install python@3.12` |
 | `status` menunjukkan `last exit code` ≠ 0 dan bot terus restart (cara B) | `tail -n 100 data/logs/bot.log`; biasanya MySQL mati atau `DATABASE_URL` salah |
 | `Can't connect to MySQL server on '127.0.0.1'` | start MySQL (Tahap 0), lalu restart bot |

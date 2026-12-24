@@ -29,8 +29,8 @@ cp .env.example .env     # lalu isi
    CREATE USER 'btc_user'@'127.0.0.1' IDENTIFIED BY 'password_anda';
    GRANT ALL PRIVILEGES ON btc_ai_bot.* TO 'btc_user'@'127.0.0.1';
    ```
-2. **`.env`:** isi `NANOGPT_API_KEY` dan `LLM_MODEL` (tanpa itu feed, chart, dan T1 Baseline tetap jalan, AI tidak). Telegram opsional. Rahasia hanya di `.env`, jangan di-commit.
-3. **Jika `contract.mexc.com` diblokir ISP** (TLS handshake gagal, umum di Indonesia), pakai mirror di `.env`:
+2. **`.env`:** isi `NANOGPT_API_KEY` dan `LLM_MODEL` (tanpa itu feed, chart, dan T1 Baseline tetap jalan, AI tidak). Telegram opsional. Rahasia jangan di-commit. Telegram, alamat MEXC, biaya simulasi, buffer likuidasi, dan MMR cadangan disalin dari `.env` ke database saat start pertama; sesudah itu ubah di halaman **Setting**, bukan di `.env`.
+3. **Jika `contract.mexc.com` diblokir ISP** (TLS handshake gagal, umum di Indonesia), pakai mirror di `.env` sebelum start pertama (sesudahnya: Setting → Koneksi, lalu restart):
    ```env
    MEXC_BASE_URL=https://contract.mexc.fm
    MEXC_WS_URL=wss://contract.mexc.fm/edge

@@ -27,8 +27,13 @@ git log --oneline -- bot/risk_guard.py
 
 ## 2026-12-25
 
+### Perbaikan bug
+
+- `0ff108c` Halaman Setting di HP: bar Simpan tidak lagi menutupi baris terakhir form (hanya tampilan, perilaku bot tidak berubah). Deploy: belum
+
 ### Fitur
 
+- `0ff108c` Biaya simulasi (taker, maker, slippage), buffer likuidasi, MMR cadangan, token dan chat ID Telegram, serta alamat MEXC pindah dari `.env` ke halaman Setting. Nilai `.env` disalin otomatis saat start pertama. Alamat MEXC dan MMR cadangan butuh restart, sisanya langsung berlaku. Form Setting dikelompokkan dan terlipat dengan ringkasan nilai. Detail: [`bot/env_settings.py`](../bot/env_settings.py). Deploy: belum
 - `77b0c0c` Notifikasi Telegram saat harga melonjak: gerak 1 jam > 3× ATR 1h dan close 15m menembus high/low 24 jam, maksimal satu per arah tiap 4 jam (di data 2024–Nov 2025 sekitar 2 notifikasi per minggu). Hanya info: tidak membuka posisi, tidak memanggil AI. Detail: [`bot/engine/spike.py`](../bot/engine/spike.py). Deploy: belum
 
 ## 2026-12-24
