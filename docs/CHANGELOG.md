@@ -33,7 +33,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
-- `9a92c58` Bot hanya menerima MySQL: default SQLite di `bot/config.py` dihapus, dan bot berhenti dengan pesan jelas bila `DATABASE_URL` kosong atau bukan MySQL. Skrip `seed_demo.py` dan catatan diskusi SQLite dihapus. Replay, uji paritas, dan tes tetap memakai file SQLite sementara. Deploy: belum (ikut restart berikutnya, tidak mendesak)
+- `9a92c58..b1831cc` Bot hanya menerima MySQL: default SQLite di `bot/config.py` dihapus, dan bot berhenti dengan pesan jelas bila `DATABASE_URL` kosong atau bukan MySQL. Skrip `seed_demo.py` dan catatan diskusi SQLite dihapus. Replay, uji paritas, dan tes tetap memakai file SQLite sementara. Deploy: belum (ikut restart berikutnya, tidak mendesak)
 - `0ff108c` Biaya simulasi (taker, maker, slippage), buffer likuidasi, MMR cadangan, token dan chat ID Telegram, serta alamat MEXC pindah dari `.env` ke halaman Setting. Nilai `.env` disalin otomatis saat start pertama. Replay juga membaca biaya, buffer, dan MMR dari Setting. Alamat MEXC dan MMR cadangan butuh restart, sisanya langsung berlaku. Form Setting dikelompokkan dan terlipat dengan ringkasan nilai. Detail: [`bot/env_settings.py`](../bot/env_settings.py). Deploy: lokal sejak 25 Des 06:02 (`.env` lokal sudah dibersihkan)
 - `77b0c0c` Notifikasi Telegram saat harga melonjak: gerak 1 jam > 3× ATR 1h dan close 15m menembus high/low 24 jam, maksimal satu per arah tiap 4 jam (di data 2024–Nov 2025 sekitar 2 notifikasi per minggu). Hanya info: tidak membuka posisi, tidak memanggil AI. Detail: [`bot/engine/spike.py`](../bot/engine/spike.py). Deploy: lokal sejak 25 Des 06:02
 
