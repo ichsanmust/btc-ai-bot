@@ -25,6 +25,12 @@ git log --oneline -- bot/risk_guard.py
 
 ---
 
+## 2026-12-24
+
+### Dokumen
+
+- Setting live yang diubah pemilik lewat halaman Setting dicatat di [`ringkasan-bot.md` §3](ringkasan-bot.md#3-aturan-keras-di-kode): risiko per trade 1% → **3%** dan batas rugi harian 10% → **20%**. Risiko 3% terpakai mulai trade AI #14 (24 Des 14:00 WIB); default di kode tidak berubah.
+
 ## 2026-12-23
 
 ### Dokumen

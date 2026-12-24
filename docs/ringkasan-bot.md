@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-23 (jalur breakout untuk AI tidak lolos replay, tidak dipakai)
+Terakhir diperbarui: 2026-12-24 (setting live: risiko per trade 3%, batas rugi harian 20%)
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -51,19 +51,21 @@ TP tidak bisa diubah selain lewat RELEASE_TP.
 
 ## 3. Aturan keras di kode
 
-AI tidak bisa melewati aturan ini; jawaban yang melanggar dibuang. Nilai di bawah adalah setting live per 2026-12-21 (bisa diubah di halaman Setting tanpa restart; default ada di [`bot/settings_store.py`](../bot/settings_store.py)).
+AI tidak bisa melewati aturan ini; jawaban yang melanggar dibuang. Nilai di bawah adalah setting live per 2026-12-24 (bisa diubah di halaman Setting tanpa restart; default ada di [`bot/settings_store.py`](../bot/settings_store.py)).
 
 | Aturan | Nilai live | Default |
 |---|---|---|
-| Risiko per trade | 1% saldo | 1% |
+| Risiko per trade | 3% saldo (sebelumnya 1%) | 1% |
 | Jarak SL | 0,5–3× ATR14 1h | — |
 | R:R minimal | 1,5 | 1,5 |
 | Leverage | terkecil yang cukup untuk ukuran posisi, maks 50×, likuidasi harus di luar SL | maks 20× |
 | Entry per hari | maks 10 | 5 |
 | Rugi berturut-turut | berhenti setelah 3 | 3 |
-| Rugi harian | berhenti di 10% | 5% |
+| Rugi harian | berhenti di 20% (sebelumnya 10%) | 5% |
 | Jeda setelah SL | 120 menit (kecuali lewat re-entry) | 120 |
 | Lama posisi | maks 24 jam | 24 |
+
+Risiko 3% berlaku mulai trade AI #14 (24 Des 14:00 WIB); trade AI sebelumnya memakai 1%, jadi hasil lama dan baru dibandingkan dengan R, bukan USDT. Tiga SL berturut-turut sekarang berarti rugi sekitar 10% saldo.
 
 Hari dihitung per hari WIB. Biaya simulasi: taker 0,02%, slippage 0,02%, funding dihitung.
 
