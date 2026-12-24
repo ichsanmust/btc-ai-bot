@@ -1,4 +1,4 @@
-"""CLI backtest: run, sweep, report, parity (spec §7); alt-data, alt-run (spec 2026-12-22)."""
+"""CLI backtest: run, sweep, report, parity (spec §7); alt-data, alt-run (spec 2026-12-22); scalp (spec 2026-12-24)."""
 from __future__ import annotations
 
 import argparse
@@ -308,6 +308,21 @@ def cmd_alt_run(a, p: argparse.ArgumentParser) -> Path:
     return out
 
 
+def cmd_scalp(a, p: argparse.ArgumentParser) -> Path:
+    from bot.backtest.scalp import evaluate
+    out = _new_dir(Path(a.out), "scalp")
+    for name, r in evaluate(out)["strategies"].items():
+        print(f"{name} {'LOLOS' if r['passed'] else 'TIDAK LOLOS'} {r['picked']}")
+        for label in ("IS", "OOS"):
+            s = r[label]
+            print(f"  {label}: {s['n']} trade, win {s['win_rate']:.1f}%, PF {s['pf']:.2f}, {s['avg_r']:+.3f}R "
+                  f"(tanpa biaya {s['avg_r_no_cost']:+.3f}R), DD {s['max_dd_r']:.1f}R")
+        for w in r["why"]:
+            print(f"  - {w}")
+    print(out)
+    return out
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m bot.backtest", description="Backtest strategi tanpa AI")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -334,6 +349,8 @@ def build_parser() -> argparse.ArgumentParser:
     al = sub.add_parser("alt-run", help="backtest alt coin (IS, OOS, Uji 2026)")
     al.add_argument("--data", default=str(alt_archive.ALT_DIR))
     al.add_argument("--out", default=str(OUT))
+    sc = sub.add_parser("scalp", help="uji scalp SWEEP dan PULLBACK (sweep IS, lalu OOS sekali)")
+    sc.add_argument("--out", default=str(OUT))
     return p
 
 
@@ -341,7 +358,7 @@ def main(argv: list[str] | None = None):
     p = build_parser()
     a = p.parse_args(argv)
     commands = {"run": cmd_run, "sweep": cmd_sweep, "report": cmd_report, "parity": cmd_parity,
-                "alt-data": cmd_alt_data, "alt-run": cmd_alt_run}
+                "alt-data": cmd_alt_data, "alt-run": cmd_alt_run, "scalp": cmd_scalp}
     return commands[a.cmd](a, p)
 
 

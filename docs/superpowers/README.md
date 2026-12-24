@@ -65,6 +65,7 @@ Bug fix:
 | 2026-12-22 | Backtest alt coin tanpa AI (T1-LONG di 30 alt, scanner, maks 3 posisi, fee API MEXC) | [design](specs/2026-12-22-backtest-alt-design.md) | [plan](plans/2026-12-22-backtest-alt.md) | Selesai (2026-12-22; tidak lolos: PF OOS 0,90, −0,076R per trade) | `3d789af..006f6c3` |
 | 2026-12-23 | Jalur breakout untuk Entry Agent (AI dipanggil saat harga melonjak > 3× ATR) | [design](specs/2026-12-23-ai-breakout-design.md) | [plan](plans/2026-12-23-ai-breakout.md) | Selesai (2026-12-23; tidak lolos replay: −0,046R per trade vs tanpa AI +0,061R; kode hanya di branch `feat/ai-breakout`, tidak di-merge) | `952e8cd..e02d852` |
 | 2026-12-24 | Cek level dasar SL yang disebut Entry Agent | [design](specs/2026-12-24-cek-level-sl-design.md) | — | Selesai (2026-12-24; tidak lolos replay: −0,348R per trade vs patokan +0,014R; kode hanya di branch `feat/cek-level-sl`, tidak di-merge) | `9014b01` |
+| 2026-12-24 | Backtest scalp tanpa AI (SWEEP dan PULLBACK) | [design](specs/2026-12-24-backtest-scalp-design.md) | — | Selesai (2026-12-24; tidak lolos: PF OOS 0,54 dan 0,60) | `b368aaf` |
 
 ## Daftar bug fix
 
