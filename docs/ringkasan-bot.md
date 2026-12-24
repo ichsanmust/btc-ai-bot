@@ -67,7 +67,7 @@ AI tidak bisa melewati aturan ini; jawaban yang melanggar dibuang. Nilai di bawa
 
 Risiko 3% berlaku mulai trade AI #14 (24 Des 14:00 WIB); trade AI sebelumnya memakai 1%, jadi hasil lama dan baru dibandingkan dengan R, bukan USDT. Tiga SL berturut-turut sekarang berarti rugi sekitar 10% saldo.
 
-Hari dihitung per hari WIB. Biaya simulasi default: taker 0,02%, maker 0%, slippage 0,02%, funding dihitung. Biaya bisa diubah di Setting dan langsung dipakai ketiga akun, termasuk saat menutup posisi yang sudah terbuka, jadi catat tanggalnya kalau diubah di tengah paper test. Replay tetap memakai biaya dari `.env` atau default, bukan dari Setting.
+Hari dihitung per hari WIB. Biaya simulasi default: taker 0,02%, maker 0%, slippage 0,02%, funding dihitung. Biaya bisa diubah di Setting dan langsung dipakai ketiga akun, termasuk saat menutup posisi yang sudah terbuka, jadi catat tanggalnya kalau diubah di tengah paper test. Replay tetap memakai biaya, buffer likuidasi, dan MMR cadangan dari `.env` atau default, bukan dari Setting.
 
 ## 4. Pembanding: T1 Baseline
 

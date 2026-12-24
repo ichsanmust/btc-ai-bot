@@ -1,9 +1,12 @@
 import json
 
 import pytest
+from sqlalchemy import insert
+from sqlalchemy.exc import OperationalError
 
 from bot import env_settings as es
 from bot.config import Env
+from bot.db import make_engine, make_session_factory
 from bot.models import Setting
 from bot.settings_store import load_settings
 
@@ -70,3 +73,10 @@ def test_other_settings_ignore_these_rows(session):
     es.init_from_env(session, env())
     assert session.get(Setting, "taker_fee_pct") is not None
     assert not hasattr(load_settings(session), "taker_fee_pct")
+
+
+def test_database_errors_hide_the_token():
+    engine = make_engine("sqlite://")  # tabel settings tidak ada, jadi INSERT gagal
+    with pytest.raises(OperationalError) as e, make_session_factory(engine)() as s:
+        s.execute(insert(Setting).values(key="telegram_bot_token", value=TOKEN))
+    assert TOKEN not in str(e.value)
