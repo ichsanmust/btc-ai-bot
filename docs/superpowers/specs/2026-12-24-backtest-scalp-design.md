@@ -1,6 +1,6 @@
 # Backtest scalp tanpa AI: SWEEP dan PULLBACK
 
-Status: Sedang dikerjakan (2026-12-24; aturan dan grid dikunci sebelum backtest dijalankan)
+Status: Selesai (2026-12-24, `b368aaf`; SWEEP dan PULLBACK tidak lolos)
 
 ## 1. Maksud
 
@@ -33,3 +33,27 @@ Mode scalp ditunda sejak 16 Des karena biaya dan belum ada bukti edge. Pemilik m
 - Parameter dicari di IS 2020–2023 dengan `pick` yang sudah ada (median PF kombinasi dan tetangganya), minimal 200 trade IS. OOS 2024–2025-11 dijalankan sekali untuk satu kombinasi terpilih per strategi.
 - Lolos bila semua terpenuhi (`metrics.passes`): PF > 1,2 di IS dan OOS, minimal 100 trade OOS, drawdown OOS ≤ 15R, R per trade OOS lebih baik dari T1 dengan fee yang sama, minimal 4 tahun positif.
 - Kalau gagal: dicatat di `docs/ringkasan-bot.md` §9 dan tidak disetel ulang di data ini.
+
+## 6. Hasil (2026-12-24)
+
+Aturan dan grid di-commit (`b368aaf`) sebelum backtest dijalankan. Tidak satu pun dari 72 kombinasi punya PF di atas 1 di IS (terbaik 0,75 untuk SWEEP dan 0,60 untuk PULLBACK).
+
+| | SWEEP IS | SWEEP OOS | PULLBACK IS | PULLBACK OOS | T1 OOS (fee sama) |
+|---|---|---|---|---|---|
+| Trade | 575 | 328 | 2.976 | 1.592 | 107 |
+| Win rate | 44,0% | 39,0% | 33,6% | 36,6% | — |
+| PF | 0,75 | 0,54 | 0,59 | 0,60 | 1,12 |
+| R per trade | −0,120 | −0,225 | −0,206 | −0,182 | +0,088 |
+| R per trade tanpa fee dan slippage | +0,068 | −0,033 | −0,019 | +0,007 | — |
+| Drawdown | 70R | 74R | 620R | 290R | — |
+
+Terpilih: SWEEP `entry` close, `min_sl` 0,8, `tp_r` 1,5, searah tren 4h. PULLBACK `entry` close, `min_sl` 0,8, `tp_r` 1,5, `swing` 12.
+
+- **Win rate tinggi tidak menolong.** Kombinasi dengan win rate tertinggi (SWEEP 53,8%, TP 0,7R) punya PF 0,41 dan −0,338R per trade.
+- **Biaya sekitar 0,17R per trade, sedangkan keunggulan sebelum biaya mendekati nol** dan tidak bertahan di OOS.
+- **Bukan akibat anggapan terburuk.** Dengan pengisian order paling menguntungkan, PF terbaik di grid tetap 0,81 (SWEEP) dan 0,63 (PULLBACK). Tanpa fee dan slippage pun, keduanya tidak melewati PF 1,2 di kedua periode.
+- Review terpisah tidak menemukan bug yang mengubah hasil.
+
+Kesimpulan: mode scalp dengan dua aturan ini ditutup dan tidak disetel ulang di data ini. Bot tidak diubah.
+
+Mengulang: `.venv/bin/python -m bot.backtest scalp`. Folder hasil: `data/backtest/20261224-174702-scalp` (tidak masuk git).

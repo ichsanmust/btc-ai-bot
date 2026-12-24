@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-24 (setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
+Terakhir diperbarui: 2026-12-24 (setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -88,6 +88,7 @@ Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/e
 - **Alat riset (tidak dipakai bot live):**
   - `python -m bot.replay`: menguji AI di 4 jendela historis 14 hari (naik, turun, sideways, volatil) dengan mesin bot asli. Bisa pause/lanjut: `run --resume data/replay/<run_id> --yes`. Lihat [README](../README.md#replay-historis).
   - `python -m bot.backtest`: menguji strategi tanpa AI di data 2020–2025 dalam hitungan detik.
+  - `python -m bot.backtest scalp`: menguji scalp SWEEP dan PULLBACK dengan fee API MEXC.
   - `python -m bot.backtest alt-data` lalu `alt-run`: menguji T1-LONG di banyak alt sekaligus (data ±1,2 GB di `data/alt/`).
 
 ## 6. Status dan hasil terakhir
@@ -170,6 +171,8 @@ Satu tempat untuk mengecek apakah sebuah ide sudah pernah diuji. Setiap ide baru
 | 21 Des | VBO: volatility breakout harian | Backtest | PF 1,95 IS / 1,24 OOS, 90 trade OOS, +0,080R | R per trade di bawah T1; dibatasi 5 jam edge hilang |
 | 22 Des | T1-LONG di 30 alt coin | Backtest | OOS 319 trade, PF 0,90, −0,076R | Bukan masalah biaya; idenya tidak jalan di alt |
 | 23 Des | Breakout AI: AI dipanggil saat harga melonjak > 3× ATR | Replay 1 seed, 22 jendela | −0,046R (tanpa AI +0,061R) | AI ikut di hampir semua lonjakan, tidak memilih |
+| 24 Des | Scalp SWEEP: level sesi/kemarin ditembus lalu harga balik (15m) | Backtest, fee API MEXC | PF 0,75 IS / 0,54 OOS, −0,225R OOS | Win rate sampai 54% pun tetap rugi; biaya ±0,17R per trade. [Detail](superpowers/specs/2026-12-24-backtest-scalp-design.md) |
+| 24 Des | Scalp PULLBACK: mundur ke EMA20 15m searah tren | Backtest, fee API MEXC | PF 0,59 IS / 0,60 OOS, −0,182R OOS | Hampir tidak ada edge bahkan sebelum biaya |
 | 24 Des | Cek level SL: AI wajib menyebut level SL yang benar | Replay 2 seed | −0,320 / −0,365R | Alasan yang benar tidak membuat entry lebih baik |
 
 Uji cepat (skrip sementara, bukan uji resmi `bot.backtest`), semuanya tidak lolos:
@@ -192,7 +195,7 @@ Uji cepat (skrip sementara, bukan uji resmi `bot.backtest`), semuanya tidak lolo
 
 | Ide | Alasan ditunda |
 |---|---|
-| Mode scalp | Biaya ±0,13R per trade pada SL 0,3%, AI lambat menjawab, belum ada bukti edge |
+| Mode scalp dengan aturan lain | SWEEP dan PULLBACK sudah gagal (§9.2). Pada SL 0,3%, biaya ±0,13R untuk fee simulasi saja, ±0,67R dengan fee API MEXC dan slippage |
 | Position Manager AI di posisi T1 | Merusak T1 sebagai pembanding tanpa AI; perlu akun terpisah |
 | Bot alt coin dengan AI ([§8](#8-rencana-berikutnya)) | Menunggu AI di BTC profit dan ide alt lain yang lolos backtest |
 | Ganti model ke Claude API | Ditunda pemilik 19 Des; lihat [efisiensi-llm.md](efisiensi-llm.md) |

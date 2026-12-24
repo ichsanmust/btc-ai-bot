@@ -27,6 +27,10 @@ git log --oneline -- bot/risk_guard.py
 
 ## 2026-12-24
 
+### Fitur
+
+- `b368aaf` `python -m bot.backtest scalp`: backtest dua aturan scalp tanpa AI (SWEEP dan PULLBACK, order limit, fee API MEXC). Hasil: **tidak lolos** (PF OOS 0,54 dan 0,60; tidak satu pun dari 72 kombinasi untung di IS). Detail: [spec](superpowers/specs/2026-12-24-backtest-scalp-design.md). Deploy: tidak perlu (alat riset, bot live tidak berubah)
+
 ### Dokumen
 
 - Daftar lengkap strategi yang dipakai, gagal, dianalisa, dan ditunda di [`ringkasan-bot.md` §9](ringkasan-bot.md#9-daftar-strategi-dipakai-gagal-dan-ditunda), termasuk analisa 24 Des tentang frekuensi trade, posisi SL, dan penutupan dini oleh AI (tidak ada yang diubah).
