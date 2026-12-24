@@ -27,6 +27,10 @@ git log --oneline -- bot/risk_guard.py
 
 ## 2026-12-24
 
+### Fitur
+
+- `9014b01` Entry Agent wajib menyebut level dasar SL (`sl_level`, `sl_level_price`), dan kode menolak entry (`sl_level_invalid`) bila levelnya tidak ada, harganya tidak cocok, atau SL tidak di luar level itu. Sebabnya: 62 dari 82 alasan entry yang menyebut level sesi di replay salah. Detail: [spec](superpowers/specs/2026-12-24-cek-level-sl-design.md). Deploy: belum (branch `feat/cek-level-sl`, menunggu replay)
+
 ### Dokumen
 
 - Setting live yang diubah pemilik lewat halaman Setting dicatat di [`ringkasan-bot.md` §3](ringkasan-bot.md#3-aturan-keras-di-kode): risiko per trade 1% → **3%** dan batas rugi harian 10% → **20%**. Risiko 3% terpakai mulai trade AI #14 (24 Des 14:00 WIB); default di kode tidak berubah.
