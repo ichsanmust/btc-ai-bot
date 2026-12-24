@@ -9,7 +9,7 @@ from bot import env_settings
 from bot.ai.agents import EntryAgent, PositionManager
 from bot.ai.llm import LLMClient
 from bot.broker import FeeConfig, PaperBroker
-from bot.config import Env, get_env
+from bot.config import Env, get_env, require_mysql
 from bot.db import make_engine, make_session_factory, run_migrations
 from bot.engine.ai_runner import AIRunner
 from bot.engine.runner import BotRunner, LiveMarketView
@@ -61,6 +61,7 @@ def build_app(env: Env) -> FastAPI:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     env = get_env()
+    require_mysql(env.database_url)
     app = build_app(env)
     uvicorn.run(app, host=env.app_host, port=env.app_port, workers=1, proxy_headers=True,
                 forwarded_allow_ips="127.0.0.1")

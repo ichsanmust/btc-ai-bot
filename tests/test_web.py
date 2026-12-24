@@ -386,6 +386,7 @@ def test_main_runs_uvicorn_single_worker(monkeypatch, tmp_path, caplog):
 
     assert Env(_env_file=None).app_host == "127.0.0.1"
     env = Env(_env_file=None, database_url=f"sqlite:///{tmp_path}/m.db", app_port=8123)
+    monkeypatch.setattr("bot.__main__.require_mysql", lambda u: u)  # tes memakai SQLite sementara
     seen = {}
     monkeypatch.setattr(main_mod, "get_env", lambda: env)
     monkeypatch.setattr(main_mod.uvicorn, "run", lambda app, **kw: seen.update(app=app, **kw))

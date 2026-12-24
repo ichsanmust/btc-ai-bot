@@ -56,8 +56,6 @@ Buka `http://127.0.0.1:8001`, login. Migrasi database jalan otomatis. Cek keseha
 
 Uji paritas T1 butuh `data/binance/`; tanpa data itu tes memberi pesan jelas.
 
-`scripts/seed_demo.py` hanya untuk demo UI dengan database terpisah (mis. `sqlite:///data/demo.db`). **Jangan pernah dijalankan ke database asli.**
-
 ## Efisiensi token LLM
 
 Prinsip hemat token tanpa mengubah informasi untuk AI (format ringkas, urutan prompt untuk cache), kondisi NanoGPT sekarang, dan catatan prompt caching kalau nanti pindah ke Claude API: [`docs/efisiensi-llm.md`](docs/efisiensi-llm.md).
