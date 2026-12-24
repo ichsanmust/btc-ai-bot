@@ -25,6 +25,12 @@ git log --oneline -- bot/risk_guard.py
 
 ---
 
+## 2026-12-25
+
+### Fitur
+
+- `77b0c0c` Notifikasi Telegram saat harga melonjak: gerak 1 jam > 3× ATR 1h dan close 15m menembus high/low 24 jam, maksimal satu per arah tiap 4 jam (di data 2024–Nov 2025 sekitar 2 notifikasi per minggu). Hanya info: tidak membuka posisi, tidak memanggil AI. Detail: [`bot/engine/spike.py`](../bot/engine/spike.py). Deploy: belum
+
 ## 2026-12-24
 
 ### Fitur

@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from bot.broker import BrokerEvent, PaperBroker
 from bot.engine.ai_runner import CLOSE_KINDS, AIRunner
+from bot.engine.spike import COOLDOWN_S, N_15M, spike_signal
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub, activity
 from bot.market.context import build_market_context
@@ -19,7 +20,7 @@ from bot.market.feed import STEP, TF, FeedStream, MarketFeed, closed_only
 from bot.market.indicators import atr_simple
 from bot.market.types import Candle, Funding
 from bot.models import Account, EquitySnapshot, OISnapshot, Trade
-from bot.notifier import Notifier, fmt_closed, fmt_error, fmt_expired, fmt_filled
+from bot.notifier import Notifier, fmt_closed, fmt_error, fmt_expired, fmt_filled, fmt_spike
 from bot.performance import resolve_counterfactuals
 from bot.settings_store import get_state, set_state
 from bot.timeutil import next_boundary
@@ -143,7 +144,8 @@ class BotRunner:
         except Exception:
             log.exception("initial T1 arm failed")
         specs = [("1h", H, self._hour_step, 5), ("4h", 4 * H, self._four_hour_step, 5),
-                 ("5m", 300, self._five_min_step, 5), ("funding", 60, self._funding_step, 1),
+                 ("5m", 300, self._five_min_step, 5), ("spike", 900, self._spike_step, 10),
+                 ("funding", 60, self._funding_step, 1),
                  ("feed", 5, self._feed_step, 0), ("oi", OI_EVERY, self._oi_step, 5),
                  ("equity", H, self._equity_step, 10), ("counterfactual", H, self._counterfactual_step, 60)]
         self._loops = [asyncio.create_task(self.stream.run())]
@@ -291,6 +293,22 @@ class BotRunner:
             return
         c5 = closed_only(await self.feed.klines("Min5", now - N_5M * 300, now), 300, now)
         self._spawn(self.ai.on_5m_close(c5, now, self.price), "AI 5m close")
+
+    async def _spike_step(self, now: int) -> None:
+        """Notifikasi lonjakan harga di candle 15m tutup, maksimal satu per arah tiap COOLDOWN_S. Tidak ada order."""
+        c15 = closed_only(await self.feed.klines("Min15", now - (N_15M + 2) * 900, now), 900, now)
+        c1h = closed_only(await self.feed.klines("Min60", now - N_ATR * H, now), H, now)
+        spike = spike_signal(c15, c1h, now)
+        if spike is None:
+            return
+        with self.session_factory() as s:
+            sent = get_state(s, "spike_alerts") or {}
+            if now - sent.get(spike.side, 0) < COOLDOWN_S:
+                return
+            set_state(s, "spike_alerts", sent | {spike.side: now})
+        msg = fmt_spike(spike)
+        self.hub.publish("activity", activity("Market Feed", msg, now))
+        await self.notifier.send(msg)
 
     async def _funding_step(self, now: int) -> None:
         """Apply funding once per settlement (remembered in bot_state), then load the next schedule."""
