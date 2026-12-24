@@ -10,7 +10,8 @@ from dataclasses import asdict
 
 from sqlalchemy import text
 
-from bot.broker import BrokerEvent, PaperBroker
+from bot import env_settings
+from bot.broker import BrokerEvent, FeeConfig, PaperBroker
 from bot.engine.ai_runner import CLOSE_KINDS, AIRunner
 from bot.engine.spike import COOLDOWN_S, N_15M, spike_signal
 from bot.engine.t1_baseline import T1Baseline
@@ -121,6 +122,16 @@ class BotRunner:
         self._state_ts = 0
         self._pub_ts = 0
         self._stopping = False
+
+    def apply_env_settings(self, changes: dict) -> None:
+        """Pakai perubahan dari halaman Setting tanpa restart. Kunci di env_settings.RESTART menunggu start berikutnya."""
+        env = self.env
+        for key, value in changes.items():
+            if key not in env_settings.RESTART:
+                setattr(env, key, value)
+        for broker in (self.ai_broker, *(eng.broker for eng in self._t1_engines())):
+            broker.fees = FeeConfig(env.taker_fee_pct, env.maker_fee_pct, env.slippage_pct)
+        self.notifier.configure(env.telegram_bot_token, env.telegram_chat_id)
 
     # ---- lifecycle -------------------------------------------------------
     async def start(self) -> None:

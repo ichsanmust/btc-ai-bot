@@ -556,6 +556,25 @@ tr.sel td.muted, tr.sel td .muted, tr.pick:hover td.muted, tr.pick:hover td .mut
 }
 .chart-sm { height: 340px; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 16px; }
+.set-group { border-top: 1px solid var(--line); }
+.set-group summary {
+  display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; list-style: none;
+}
+.set-group summary::-webkit-details-marker { display: none; }
+.set-group summary::after {
+  content: ""; width: 12px; height: 12px; flex: none;
+  background: url("/static/chevron.svg") center / contain no-repeat;
+  transition: transform 150ms var(--ease);
+}
+.set-group[open] summary::after { transform: rotate(180deg); }
+.set-title { font-weight: 600; white-space: nowrap; }
+.set-sum {
+  flex: 1; min-width: 0; text-align: right; color: var(--muted); font-size: var(--fs-xs);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.set-group[open] .set-sum { visibility: hidden; }
+.set-body { padding: 4px 0 6px; }
+.set-body .note { margin: 0 0 12px; }
 .check { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
 .actions + .actions { margin-top: 10px; }
@@ -1081,6 +1100,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.74); }
   .section-head .aside { flex: 0 1 auto; margin-left: auto; min-width: 0; text-align: right; }
   .section-head .period { flex: 0 1 auto; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
   .settings .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .settings .section { overflow: clip; }  /* hidden membuat kartu jadi area scroll, sticky lalu menutupi baris terakhir */
   .settings .save-bar {
     position: sticky; bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom));
     z-index: 5; background: rgba(10, 12, 15, 0.96);

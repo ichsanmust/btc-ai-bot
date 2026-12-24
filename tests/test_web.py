@@ -253,6 +253,29 @@ def test_settings_roundtrip_and_validation(rig):
     assert rig.client.get("/api/settings").json()["risk_per_trade_pct"] == 2.0
 
 
+def test_env_settings_apply_without_restart(rig, sf):
+    login(rig.client)
+    rig.client.post("/api/settings", json={"taker_fee_pct": 0.08, "liq_buffer_pct": 0.5, "min_rr": 2,
+                                           "mexc_base_url": "https://contract.mexc.fm", "mmr_fallback": 0.01,
+                                           "telegram_bot_token": "777:TOKEN-BARU-RAHASIA"}, headers=ORIGIN)
+    assert rig.ai_broker.fees.taker_pct == rig.t1_broker.fees.taker_pct == 0.08
+    assert FEES.taker_pct == 0.02 and rig.env.liq_buffer_pct == 0.5
+    assert rig.runner.notifier.configured == ("777:TOKEN-BARU-RAHASIA", SECRETS["telegram_chat_id"])
+    assert rig.env.mexc_base_url == "https://contract.mexc.com" and rig.env.mmr_fallback == 0.004  # menunggu restart
+    r = rig.client.get("/api/settings")
+    s = r.json()
+    assert s["mexc_base_url"] == "https://contract.mexc.fm" and s["mmr_fallback"] == 0.01 and s["min_rr"] == 2
+    assert s["telegram_bot_token_set"] is True and "RAHASIA" not in r.text
+
+
+def test_env_settings_rejected_together(rig):
+    login(rig.client)
+    for bad in ({"min_rr": 2, "taker_fee_pct": 5}, {"min_rr": 99, "taker_fee_pct": 0.08}):
+        assert rig.client.post("/api/settings", json=bad, headers=ORIGIN).status_code == 422
+    s = rig.client.get("/api/settings").json()
+    assert s["min_rr"] == 1.5 and s["taker_fee_pct"] == 0.02 and rig.ai_broker.fees.taker_pct == 0.02
+
+
 def test_new_period_conflict(rig, sf):
     login(rig.client)
     t = rig.t1_broker.open(order(), "T1", 168, NOW + 100, price=100_000.0)
