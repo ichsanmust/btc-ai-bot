@@ -50,6 +50,8 @@ DETAILS = {
     "bep_zone": dict(lock_r=0.1, min_r=0.5),
     "r_too_low": dict(r_now=0.6, min_r=1.0),
     "trend_mismatch": dict(action="SHORT", allowed="LONG", trend_4h="UP", trend_1d="UP"),
+    "sl_level_invalid": dict(problem="side", side="LONG", level="asia_low", level_price=46883.6, actual=46883.6,
+                             stop_loss=47740, entry=48066.3),
     "not_enough_profit": dict(profit_r=1.1, need_r=1.5),
     "max_entries": dict(entries=5, max=5),
     "losing_streak": dict(streak=3, max=3),
@@ -130,3 +132,16 @@ def test_none_detail_values_fall_back():
 def test_trend_mismatch_format():
     t = explain_guard_reason("trend_mismatch", DETAILS["trend_mismatch"])
     assert t.startswith("AI memilih SHORT, filter tren hanya mengizinkan LONG (tren 4h UP, 1d UP)")
+
+
+def test_sl_level_formats():
+    d = DETAILS["sl_level_invalid"]
+    t = lambda **kw: explain_guard_reason("sl_level_invalid", dict(d, **kw))
+    assert t().startswith("SL 47,740 tidak di luar asia_low 46,883.6")
+    assert "SL < level < entry" in t() and "entry < level < SL" in t(side="SHORT")
+    assert t(problem="price", level_price=47785.6).startswith("AI menulis asia_low 47,785.6, sebenarnya 46,883.6")
+    assert t(problem="unknown", level="ny_low").startswith("level ny_low tidak dikenal")
+    assert t(problem="missing", level=None).startswith("nama atau harga level dasar SL tidak disebut AI")
+    assert t(level="today_high", actual=48274.2).startswith("today_high 48,274.2 tidak di bawah entry 48,066.3")
+    assert t(side="SHORT", stop_loss=48300, actual=47785.6, level="london_low").startswith(
+        "london_low 47,785.6 tidak di atas entry 48,066.3")

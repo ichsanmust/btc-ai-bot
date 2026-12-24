@@ -33,6 +33,8 @@ LONG_OK = {"trend_4h": "UP", "trend_1d": "UP", "allowed": "LONG"}
 def trend_allows_long(monkeypatch):
     """Seri sintetis tidak dirancang untuk filter tren; uji mesin replay dengan arah LONG diizinkan."""
     monkeypatch.setattr("bot.market.context.trend_filter", lambda *a: dict(LONG_OK))
+    # jawaban skrip tidak menyebut level SL; ceknya diuji di test_levels, test_ai_runner, dan paritas R1
+    monkeypatch.setattr("bot.engine.ai_runner.check_sl_level", lambda *a: None)
 
 
 @dataclass(frozen=True)

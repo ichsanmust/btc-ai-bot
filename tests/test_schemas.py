@@ -56,3 +56,21 @@ def test_manage_rejects_non_finite_in_reverse():
     rev = {"action": "SHORT", "entry": 100, "stop_loss": float("nan"), "take_profit": 98, "reason": "r"}
     with pytest.raises(ValidationError):
         ManageDecision.model_validate({"action": "CLOSE_NOW", "reverse": rev, "reason": "x"})
+
+
+def test_sl_level_cleaned_and_optional():
+    base = {"action": "LONG", "entry": 100, "stop_loss": 90, "take_profit": 120}
+    assert EntryDecision.model_validate(base).sl_level is None  # ditolak dan dicatat kode, bukan gagal parse
+    d = EntryDecision.model_validate(base | {"sl_level": " Asia_Low ", "sl_level_price": "46,883.6"})
+    assert (d.sl_level, d.sl_level_price) == ("asia_low", 46883.6)
+
+
+@pytest.mark.parametrize("junk", ["-", "N/A", "46883.6 (asia)", float("nan"), ["x"], {}])
+def test_junk_sl_level_never_fails_the_answer(junk):
+    bad = {"sl_level": 1, "sl_level_price": junk}
+    d = EntryDecision.model_validate({"action": "NO_TRADE"} | bad)
+    assert (d.sl_level, d.sl_level_price) == (None, None)
+    rev = {"action": "SHORT", "entry": 100, "stop_loss": 101, "take_profit": 98} | bad
+    assert EntryDecision.model_validate(rev).sl_level_price is None
+    m = ManageDecision.model_validate({"action": "CLOSE_NOW", "reverse": rev, "reason": "x"})
+    assert m.action == "CLOSE_NOW" and m.reverse.action == "SHORT"

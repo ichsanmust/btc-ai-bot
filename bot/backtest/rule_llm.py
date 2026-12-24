@@ -7,6 +7,7 @@ import json
 from bot.ai.llm import LLMResult
 from bot.backtest.rules import (LOCK_R, SWING_LOOKBACK, Params, pick_level, proposal_from, swing_levels,
                                 trend_1d_from, trend_4h_from)
+from bot.market.levels import LEVEL_NAMES, level_prices
 from bot.risk_guard import RELEASE_MIN_R
 
 NO_TRADE = {"action": "NO_TRADE", "entry": None, "stop_loss": None, "take_profit": None, "reason": "aturan R1"}
@@ -41,8 +42,9 @@ def entry_decision(ctx: dict, p: Params) -> dict:
     prop = None if level is None else proposal_from(side, level, price, atr, p)
     if prop is None:
         return NO_TRADE
+    name = next((n for n in LEVEL_NAMES if level in level_prices(ctx, n, side)), None)
     return {"action": side, "entry": prop.entry, "stop_loss": round(prop.stop_loss, 1),
-            "take_profit": round(prop.take_profit, 1), "reason": "aturan R1"}
+            "take_profit": round(prop.take_profit, 1), "sl_level": name, "sl_level_price": level, "reason": "aturan R1"}
 
 
 def manage_decision(pos: dict, trigger: str, p: Params) -> dict:

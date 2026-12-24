@@ -14,6 +14,7 @@ from bot.engine.trigger_watcher import (
     adverse_move, emergency_allowed, near_sl, stop_hunt, volume_spike,
 )
 from bot.events import EventHub, activity
+from bot.market.levels import check_sl_level
 from bot.market.types import Candle
 from bot.models import Account, Counterfactual, Trade
 from bot.notifier import (
@@ -202,6 +203,12 @@ class AIRunner:
                       "trend_1d": tf["trend_1d"]}
             self.entry_agent.mark(did, "REJECTED", "trend_mismatch", detail)
             await self._rejected("Entry Agent", d, "trend_mismatch", now, detail=detail)
+            return
+        detail = check_sl_level(d.action, d.entry, d.stop_loss, d.sl_level, d.sl_level_price, context,
+                                context["indicators"]["atr14_1h"] or 0.0)
+        if detail is not None:
+            self.entry_agent.mark(did, "REJECTED", "sl_level_invalid", detail)
+            await self._rejected("Entry Agent", d, "sl_level_invalid", now, detail=detail)
             return
         trade, reason, detail = await self._open(d, category, did, price, now)
         if trade is None:

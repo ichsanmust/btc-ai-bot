@@ -1,6 +1,8 @@
 import json
 from typing import Literal
 
+from bot.market.levels import LEVEL_NAMES
+
 _COMMON = (
     "Kamu bekerja di bot paper trading BTC_USDT intraday. Jawab HANYA dengan satu objek JSON, "
     "tanpa teks lain. Field `reason` ditulis dalam Bahasa Indonesia, maksimal 3 kalimat. "
@@ -38,9 +40,18 @@ ENTRY_SYSTEM = (
     "(3) Ada level jelas sebagai dasar entry dan SL (`levels`, swing high/low, atau EMA). "
     "Sasaran 1–2 trade per hari; lebih baik melewatkan setup yang meragukan daripada masuk. "
     "Syarat ini juga berlaku di mode REENTRY.\n"
+    "Level dasar SL: isi `sl_level` dengan satu nama level dan `sl_level_price` dengan harga level itu, disalin "
+    "persis dari data. Nama yang boleh: " + ", ".join(LEVEL_NAMES) + ". "
+    "`asia_low` berarti `levels.sessions.asia.low`, begitu juga sesi dan sisi lainnya (tulis namanya, bukan path-nya); `swing_1h` adalah low (LONG) "
+    "atau high (SHORT) satu candle di `candles_1h` yang lebih rendah/tinggi dari candle sebelum dan sesudahnya. "
+    "Kode mengecek urutannya: untuk LONG `stop_loss` < `sl_level_price` < `entry`; untuk SHORT "
+    "`entry` < `sl_level_price` < `stop_loss`. Bila tidak cocok, jawaban dibuang. "
+    "Bila tidak ada level di daftar ini yang memenuhi urutan itu, jawab NO_TRADE. "
+    "`reason` harus menyebut level yang sama dengan `sl_level`.\n"
     "Format jawaban persis:\n"
-    '{"action": "LONG|SHORT|NO_TRADE", "entry": 0, "stop_loss": 0, "take_profit": 0, "reason": "..."}\n'
-    "Bila NO_TRADE, entry/stop_loss/take_profit boleh null. entry adalah harga order limit "
+    '{"action": "LONG|SHORT|NO_TRADE", "entry": 0, "stop_loss": 0, "take_profit": 0, '
+    '"sl_level": "nama_level", "sl_level_price": 0, "reason": "..."}\n'
+    "Bila NO_TRADE, semua field selain action dan reason boleh null. entry adalah harga order limit "
     "(atau harga sekarang untuk masuk langsung)."
 )
 

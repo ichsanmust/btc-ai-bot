@@ -6,6 +6,7 @@ import pytest
 from bot.ai.prompts import build_entry_prompt, build_manage_prompt
 from bot.backtest.data import load_data
 from bot.backtest.rule_llm import RuleLLM
+from bot.market.levels import check_sl_level
 from bot.backtest.rules import R1_DEFAULT, build_proposal
 from bot.engine.runner import N_1D, N_1H, N_4H
 from bot.market.context import build_market_context
@@ -51,6 +52,9 @@ async def test_rule_llm_entry_matches_simulator(data):
     assert ans["entry"] == pytest.approx(prop.entry, abs=0.2)
     assert ans["stop_loss"] == pytest.approx(prop.stop_loss, abs=1.0)
     assert ans["take_profit"] == pytest.approx(prop.take_profit, abs=3.0)
+    ctx = _context(data, now, price)  # tanpa level yang sah, semua entry R1 di replay akan ditolak
+    assert check_sl_level(ans["action"], ans["entry"], ans["stop_loss"], ans["sl_level"], ans["sl_level_price"],
+                          ctx, ctx["indicators"]["atr14_1h"]) is None
 
 
 async def test_rule_llm_reentry_is_no_trade(data):

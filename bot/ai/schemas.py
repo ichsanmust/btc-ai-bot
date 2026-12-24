@@ -1,4 +1,5 @@
 import json
+import math
 import re
 from typing import Literal
 
@@ -68,6 +69,9 @@ class EntryDecision(BaseModel):
     entry: float | None = None
     stop_loss: float | None = None
     take_profit: float | None = None
+    # Level dasar SL. Tidak wajib di sini: yang kosong atau salah ditolak dan dicatat kode (sl_level_invalid).
+    sl_level: str | None = None
+    sl_level_price: float | None = None
     reason: str = ""
 
     @field_validator("action", mode="before")
@@ -75,10 +79,25 @@ class EntryDecision(BaseModel):
     def _upper(cls, v):
         return v.strip().upper() if isinstance(v, str) else v
 
+    @field_validator("sl_level", mode="before")
+    @classmethod
+    def _level_name(cls, v):
+        return v.strip().lower() or None if isinstance(v, str) else None
+
     @field_validator("entry", "stop_loss", "take_profit", mode="before")
     @classmethod
     def _clean(cls, v):
         return _num(v)
+
+    @field_validator("sl_level_price", mode="before")
+    @classmethod
+    def _level_price(cls, v):
+        """Isi yang bukan angka jadi None: NO_TRADE dan CLOSE_NOW + reverse tidak boleh gagal karena field ini."""
+        try:
+            x = float(_num(v))
+        except (TypeError, ValueError):
+            return None
+        return x if math.isfinite(x) else None
 
     @model_validator(mode="after")
     def _levels(self):

@@ -110,3 +110,10 @@ def test_trend_filter_not_shown_to_ai():
     _, user = build_manage_prompt(ctx, STATUS, POS, "HOUR_CLOSE")
     assert "trend_filter" not in user
     assert "trend_filter" not in ENTRY_SYSTEM
+
+
+def test_entry_prompt_asks_for_checked_sl_level():
+    from bot.market.levels import LEVEL_NAMES
+    assert '"sl_level"' in ENTRY_SYSTEM and '"sl_level_price"' in ENTRY_SYSTEM
+    assert all(n in ENTRY_SYSTEM for n in LEVEL_NAMES)
+    assert "sl_level" not in MANAGE_SYSTEM  # reverse Position Manager tidak ikut berubah

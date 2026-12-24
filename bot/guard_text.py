@@ -26,6 +26,7 @@ GUARD_REASON_ID = {
     "atr_unavailable": "data ATR 1h belum tersedia",
     "trade_active": "masih ada posisi atau order aktif",
     "trend_mismatch": "arah entry tidak sesuai filter tren 4h+1d",
+    "sl_level_invalid": "level dasar SL yang disebut AI tidak cocok dengan data",
 }
 
 
@@ -149,6 +150,30 @@ def _trend(d):
             f"(tren 4h {d['trend_4h']}, 1d {d['trend_1d']})"), None, None
 
 
+def _sl_level(d):
+    if not _need(d, "problem"):
+        return None
+    problem = d["problem"]
+    if problem == "missing":
+        return "nama atau harga level dasar SL tidak disebut AI", None, None
+    if not _need(d, "level", "level_price"):
+        return None
+    if problem == "unknown":
+        return f"level {d['level']} tidak dikenal atau belum ada di data", None, None
+    if not _need(d, "actual", "side", "stop_loss", "entry"):
+        return None
+    if problem == "price":
+        return f"AI menulis {d['level']} {_n(d['level_price'])}, sebenarnya {_n(d['actual'])}", None, None
+    long = d["side"] == "LONG"
+    order = "SL < level < entry" if long else "entry < level < SL"
+    level = f"{d['level']} {_n(d['actual'])}"
+    if (d["actual"] >= d["entry"]) if long else (d["actual"] <= d["entry"]):
+        return (f"{level} tidak di {'bawah' if long else 'atas'} entry {_n(d['entry'])}",
+                f"SL {_n(d['stop_loss'])}, urutan {d['side']} harus {order}", None)
+    return (f"SL {_n(d['stop_loss'])} tidak di luar {level}",
+            f"entry {_n(d['entry'])}, urutan {d['side']} harus {order}", None)
+
+
 def _profit(d):
     if not _need(d, "profit_r", "need_r"):
         return None
@@ -194,6 +219,7 @@ _BUILDERS = {
     "bep_zone": _bep,
     "r_too_low": _r_low,
     "trend_mismatch": _trend,
+    "sl_level_invalid": _sl_level,
     "not_enough_profit": _profit,
     "max_entries": _entries,
     "losing_streak": _streak,

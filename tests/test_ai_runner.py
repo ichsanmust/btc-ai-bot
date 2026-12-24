@@ -17,8 +17,9 @@ PRICE = 100_000.0
 ATR = 500.0
 
 
-def long_entry(entry=PRICE, sl=99_300.0, tp=101_400.0):
-    return EntryDecision(action="LONG", entry=entry, stop_loss=sl, take_profit=tp, reason="tren naik")
+def long_entry(entry=PRICE, sl=99_300.0, tp=101_400.0, level="today_low", level_price=99_400.0):
+    return EntryDecision(action="LONG", entry=entry, stop_loss=sl, take_profit=tp, sl_level=level,
+                         sl_level_price=level_price, reason="tren naik")
 
 
 def state(runner, key):
@@ -76,7 +77,9 @@ class FakeMarket:
         self.trend = {"trend_4h": "UP", "trend_1d": "UP", "allowed": "LONG"}
 
     async def context(self, now):
-        return {"now": now, "trend_filter": dict(self.trend)}
+        return {"now": now, "trend_filter": dict(self.trend), "indicators": {"atr14_1h": self.atr},
+                "levels": {"today_low": 99_400.0, "today_high": 100_600.0,
+                           "prev_day_low": 99_950.0, "week_open": 98_900.0}}
 
     def atr1h(self):
         return self.atr
@@ -164,7 +167,7 @@ async def test_bot_disabled_skips_entry_but_manages(rig, session_factory):
 
 async def test_guard_rejection_logged_and_notified(rig):
     runner, broker, ea, pm, notifier, hub, market = rig
-    ea.answers.append(long_entry(sl=PRICE - 100))  # 0.2x ATR
+    ea.answers.append(long_entry(sl=PRICE - 100, level="prev_day_low", level_price=99_950.0))  # 0.2x ATR
     await runner.on_hour_close(T0, PRICE)
     assert broker.active_trade() is None
     assert ea.marks[1] == ("REJECTED", "sl_too_close")
@@ -263,7 +266,7 @@ async def test_stop_hunt_triggers_single_reentry(rig):
 
     await tick(runner, 99_280, T0 + 700)  # still below SL: no stop hunt
     assert len(ea.calls) == 1
-    ea.answers.append(long_entry(entry=99_400, sl=98_700, tp=100_800))
+    ea.answers.append(long_entry(99_400, 98_700, 100_800, "week_open", 98_900.0))
     await tick(runner, 99_400, T0 + 800)
     call = ea.calls[-1]
     assert (call["mode"], call["trigger"]) == ("REENTRY", "STOP_HUNT")
@@ -397,7 +400,7 @@ async def test_new_first_entry_uses_pending_reentry(rig, session_factory):
     assert state(runner, "pending_reentry")["used"] is False
     with session_factory() as s:
         save_settings(s, {"sl_cooldown_minutes": 0})
-    ea.answers.append(long_entry(entry=99_250, sl=98_550, tp=100_650))
+    ea.answers.append(long_entry(99_250, 98_550, 100_650, "week_open", 98_900.0))
     await runner.on_hour_close(T0 + 3600, 99_250)
     assert broker.active_trade().category == "FIRST"
     assert state(runner, "pending_reentry")["used"] is True
@@ -655,3 +658,26 @@ async def test_allowed_direction_opens(rig):
     ea.answers.append(long_entry())
     await runner.on_hour_close(T0, PRICE)
     assert broker.active_trade() is not None and ea.marks[1] == ("ACCEPTED", None)
+
+
+@pytest.mark.parametrize("level,price,problem", [
+    ("today_low", 99_200.0, "price"), ("today_high", 100_600.0, "side"), (None, None, "missing"),
+    ("asia_low", 99_400.0, "unknown")])
+async def test_wrong_sl_level_rejected(rig, level, price, problem):
+    runner, broker, ea, pm, notifier, hub, market = rig
+    ea.answers.append(long_entry(level=level, level_price=price))
+    await runner.on_hour_close(T0, PRICE)
+    assert broker.active_trade() is None
+    assert ea.marks[1] == ("REJECTED", "sl_level_invalid")
+    assert ea.details[1]["problem"] == problem
+
+
+async def test_reentry_with_wrong_sl_level_rejected_and_used(rig):
+    runner, broker, ea, *_ = rig
+    await open_long(runner, ea)
+    await runner.on_tick(99_250, T0 + 600)
+    ea.answers.append(long_entry(99_400, 98_700, 100_800, "today_low", 99_400.0))  # level = entry
+    await tick(runner, 99_400, T0 + 800)
+    assert ea.calls[-1]["mode"] == "REENTRY" and broker.active_trade() is None
+    assert ea.marks[2] == ("REJECTED", "sl_level_invalid")
+    assert state(runner, "pending_reentry")["used"] is True
