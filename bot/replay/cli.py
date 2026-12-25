@@ -121,22 +121,24 @@ def _cmd_run(args, env, factory) -> int:
         print(f"Jendela tidak dikenal: {', '.join(unknown)}. Lihat `python -m bot.replay windows`.")
         return 2
     connection = resume["meta"].get("connection") if resume else args.connection
-    thinking = client = conn_model = None
+    setup = client = conn_model = None
     if factory is None:  # koneksi dari database bot; belum ada panggilan LLM di sini
         try:
-            connection, conn_model, client = llm_connections.open_from_db(env.database_url, connection)
+            conn, client = llm_connections.open_from_db(env.database_url, connection)
         except llm_connections.NotReady as e:
             print(f"Koneksi LLM: {e}.")
             return 2
         except SQLAlchemyError as e:
             print(f"Koneksi LLM di database bot tidak bisa dibaca ({type(e).__name__}). Pastikan MySQL jalan.")
             return 2
-        thinking = client.thinking
-        if resume and (("connection" not in old and conn_model != model)
-                       or old.get("thinking", thinking) != thinking):
-            print(f"Setelan koneksi {connection} berbeda dari run lama (model {model}, berpikir "
-                  f"{old.get('thinking', 'auto')}); samakan dulu di Setting.")
-            return 2
+        connection, conn_model = conn.name, conn.model
+        setup = {"kind": conn.kind, "base_url": conn.base_url, "thinking": conn.thinking}
+        if resume:  # run sebelum fitur koneksi: tanpa setelan thinking
+            was = old.get("connection_setup") or {"thinking": "auto"}
+            if ("connection" not in old and conn_model != model) or any(setup[k] != v for k, v in was.items()):
+                print(f"Setelan koneksi {connection} berbeda dari run lama (model {model}, "
+                      + ", ".join(f"{k} {v}" for k, v in was.items()) + "); samakan dulu di Setting.")
+                return 2
     if resume is None:
         model = args.model or conn_model
         if not model:
@@ -208,7 +210,7 @@ def _cmd_run(args, env, factory) -> int:
     def write_meta() -> dict:
         meta = {"label": label, "run_id": run_id, "commit": _git("rev-parse", "HEAD") or "?",
                 "dirty": bool(_git("status", "--porcelain")), "model": model, "settings": settings,
-                "connection": connection, "thinking": thinking,
+                "connection": connection, "connection_setup": setup,
                 "env": trading_env, "windows": wins_meta, "duration_s": round(prior_s + time.time() - t0, 1),
                 "seed": seed, "masked": masked, "requested_windows": names, "resumed": resumed}
         (run_dir / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")

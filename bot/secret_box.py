@@ -15,21 +15,36 @@ class SecretUnreadable(Exception):
     pass
 
 
+def _new_key() -> bytes:
+    """Ditulis lengkap ke file sementara dulu, jadi data/llm.key tidak pernah setengah jadi."""
+    key = Fernet.generate_key()
+    tmp = KEY_FILE.with_name(f"{KEY_FILE.name}.{os.getpid()}.tmp")
+    try:
+        KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+            f.write(key + b"\n")
+        try:
+            os.link(tmp, KEY_FILE)  # gagal bila sudah ada: kunci lama tidak pernah tertimpa
+        finally:
+            os.unlink(tmp)
+    except OSError as e:
+        raise SecretUnreadable(f"file kunci enkripsi data/llm.key tidak bisa dibuat: {type(e).__name__}") from None
+    return key
+
+
 def _fernet(create: bool) -> Fernet:
     try:
         key = KEY_FILE.read_bytes().strip()
     except FileNotFoundError:
         if not create:
-            raise SecretUnreadable("file kunci enkripsi tidak ada") from None
-        KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
-        key = Fernet.generate_key()
-        fd = os.open(KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "wb") as f:
-            f.write(key + b"\n")
+            raise SecretUnreadable("file kunci enkripsi data/llm.key tidak ada") from None
+        key = _new_key()
+    except OSError as e:
+        raise SecretUnreadable(f"file kunci enkripsi data/llm.key tidak bisa dibaca: {type(e).__name__}") from None
     try:
         return Fernet(key)
     except ValueError:
-        raise SecretUnreadable("file kunci enkripsi rusak") from None
+        raise SecretUnreadable("file kunci enkripsi data/llm.key rusak; hapus file itu dulu") from None
 
 
 def encrypt(text: str) -> str:

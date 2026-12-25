@@ -137,3 +137,19 @@ async def test_anthropic_errors_do_not_leak_key_and_are_not_retried():
     with pytest.raises(LLMError) as ei:
         await _claude(down).chat("m", "s", "u")
     assert KEY not in str(ei.value) + ei.value.detail
+
+
+@pytest.mark.parametrize("resp", [
+    dict(text="<html>login</html>", headers={"content-type": "text/html"}),
+    dict(text="{rusak", headers={"content-type": "application/json"}),
+    dict(json={"content": [{"type": "text", "text": "x"}], "stop_reason": "end_turn"}),
+    dict(json={"content": None, "stop_reason": "end_turn", "usage": {"input_tokens": 1, "output_tokens": 1}})])
+async def test_malformed_anthropic_answers_become_llm_error(resp):
+    with pytest.raises(LLMError):
+        await _claude(lambda r: httpx2.Response(200, **resp)).chat("m", "s", "u")
+
+
+@pytest.mark.parametrize("cls", [LLMClient, AnthropicClient])
+async def test_unusable_url_becomes_llm_error(cls):
+    with pytest.raises(LLMError):
+        await cls("https://\u2603.com", KEY).chat("m", "s", "u")

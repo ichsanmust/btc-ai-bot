@@ -42,7 +42,19 @@ def _timeout(thinking: str) -> float:
     return THINKING_TIMEOUT_S if thinking == "on" else TIMEOUT_S
 
 
-class LLMClient:
+class _Client:
+    """`chat` hanya melempar LLMError: agen mengulang, mencatat FAILED, dan memberi alert dari situ."""
+
+    async def chat(self, model: str, system: str, user: str) -> LLMResult:
+        try:
+            return await self._chat(model, system, user)
+        except LLMError:
+            raise
+        except Exception as e:  # alamat aneh, jawaban bukan JSON, dsb.
+            raise LLMError(f"LLM request failed: {type(e).__name__}") from None
+
+
+class LLMClient(_Client):
     """OpenAI-compatible chat client. The API key only goes into the Authorization header."""
 
     def __init__(self, base_url: str, api_key: str, http: httpx.AsyncClient | None = None, thinking: str = "auto"):
@@ -55,7 +67,7 @@ class LLMClient:
     def __repr__(self) -> str:
         return f"LLMClient(base_url={self.base_url!r})"
 
-    async def chat(self, model: str, system: str, user: str) -> LLMResult:
+    async def _chat(self, model: str, system: str, user: str) -> LLMResult:
         payload = {
             "model": model,
             "temperature": 0.2,
@@ -91,7 +103,7 @@ class LLMClient:
                          int((time.monotonic() - t0) * 1000))
 
 
-class AnthropicClient:
+class AnthropicClient(_Client):
     """Claude API lewat SDK resmi. `temperature` tidak dikirim: model Claude terbaru menolaknya."""
 
     def __init__(self, base_url: str, api_key: str, http=None, thinking: str = "auto"):
@@ -104,7 +116,7 @@ class AnthropicClient:
     def __repr__(self) -> str:
         return f"AnthropicClient(base_url={self.base_url!r})"
 
-    async def chat(self, model: str, system: str, user: str) -> LLMResult:
+    async def _chat(self, model: str, system: str, user: str) -> LLMResult:
         extra = {} if self.thinking == "auto" else {
             "thinking": {"type": "adaptive" if self.thinking == "on" else "disabled"}}
         t0 = time.monotonic()

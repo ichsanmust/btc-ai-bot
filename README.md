@@ -62,7 +62,7 @@ Prinsip hemat token tanpa mengubah informasi untuk AI (format ringkas, urutan pr
 
 ## Replay historis
 
-Menjalankan Entry Agent + Position Manager dengan mesin bot asli di data candle Binance (`data/binance/`) untuk 4 jendela tetap 14 hari (naik, turun, sideways, volatil), lalu membuat laporan HTML AI vs T1. Biaya simulasi, buffer likuidasi, dan MMR cadangan dibaca dari Setting di database bot (MySQL harus jalan); database live tidak ditulisi, Telegram dan web tidak disentuh. LLM yang dipakai sama dengan bot: koneksi yang aktif di Setting, atau pilih dengan `--connection "<nama>"` (modelnya bisa diganti dengan `--model`).
+Menjalankan Entry Agent + Position Manager dengan mesin bot asli di data candle Binance (`data/binance/`) untuk 4 jendela tetap 14 hari (naik, turun, sideways, volatil), lalu membuat laporan HTML AI vs T1. Biaya simulasi, buffer likuidasi, dan MMR cadangan dibaca dari Setting di database bot (MySQL harus jalan); database live tidak ditulisi, Telegram dan web tidak disentuh. LLM yang dipakai sama dengan bot: koneksi yang aktif di Setting, atau pilih dengan `--connection "<nama>"` (modelnya bisa diganti dengan `--model`). Dari worktree lain, tautkan dulu kunci enkripsinya: `ln -s <folder bot>/data/llm.key data/llm.key`.
 
 ```bash
 .venv/bin/python -m bot.replay windows

@@ -83,7 +83,8 @@ async def run(out: Path, limit: int | None, concurrency: int) -> None:
         rows = [(r.id, r.role, r.action, r.prompt) for r in rows if replayable(r)]
     if limit:
         rows = rows[:limit]
-    _, model, llm = open_from_db(env.database_url)
+    conn, llm = open_from_db(env.database_url)
+    model = conn.model
     sem = asyncio.Semaphore(concurrency)
 
     async def one(did, role, action, stored):

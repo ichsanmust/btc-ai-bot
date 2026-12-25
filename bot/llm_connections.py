@@ -8,6 +8,7 @@ import logging
 import re
 from urllib.parse import urlsplit
 
+import httpx
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -43,9 +44,10 @@ def _url(kind: str, raw: str) -> str:
     """Alamat dasar maupun alamat lengkap diterima; disimpan dalam bentuk yang dipakai kliennya."""
     try:
         u = urlsplit(raw)
-        ok = u.scheme == "https" and "." in (u.hostname or "") and not (u.username or u.query or u.fragment)
+        ok = u.scheme == "https" and "." in (u.hostname or "") and not (u.username or u.password or u.query or u.fragment)
         _ = u.port
-    except ValueError:
+        httpx.URL(raw)  # menolak host yang tidak bisa dihubungi
+    except (ValueError, httpx.InvalidURL):
         ok = False
     if not ok or re.search(r"\s", raw):
         raise ValueError("base_url: harus alamat https://")
@@ -107,7 +109,10 @@ def save(s: Session, data: dict, conn_id: int | None = None) -> LLMConnection:
     for k, v in clean.items():
         setattr(c, k, v)
     if key:
-        c.api_key_enc = secret_box.encrypt(key)
+        try:
+            c.api_key_enc = secret_box.encrypt(key)
+        except secret_box.SecretUnreadable as e:
+            raise NotReady(f"API key tidak bisa dienkripsi: {e}") from None
     s.add(c)
     s.flush()
     if c.id == active_id(s):
@@ -171,12 +176,12 @@ def find(s: Session, name: str | None = None) -> LLMConnection:
 
 
 def open_from_db(database_url: str, name: str | None = None):
-    """(nama, model, klien) untuk replay dan skrip; hanya membaca database."""
+    """(koneksi, klien) untuk replay dan skrip; hanya membaca database."""
     engine = make_engine(database_url)
     try:
         with make_session_factory(engine)() as s:
             c = find(s, name)
-            return c.name, c.model, client_for(c)
+            return c, client_for(c)
     finally:
         engine.dispose()
 
@@ -212,7 +217,6 @@ def init_from_env(s: Session, env) -> None:
     try:
         c = save(s, {"name": f"{label} - {model.rsplit('/', 1)[-1]}"[:60], "kind": "openai", "base_url": env.llm_base_url,
                      "model": model, "thinking": "auto", "api_key": env.nanogpt_api_key})
-    except (ValueError, OSError) as e:  # OSError: file kunci enkripsi tidak bisa dibuat
+        activate(s, c.id)
+    except (ValueError, NotReady) as e:
         log.warning("setelan LLM di .env tidak bisa dijadikan koneksi: %s", e)
-        return
-    activate(s, c.id)

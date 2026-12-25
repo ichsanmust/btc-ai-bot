@@ -47,7 +47,8 @@ def test_client_type_and_urls(session):
 
 @pytest.mark.parametrize("field,value", [
     ("name", " "), ("name", "x" * 61), ("kind", "gemini"), ("base_url", "http://x.com/v1"), ("base_url", "https://u:p@x.com"),
-    ("base_url", "https://x.com/a b"), ("base_url", None), ("model", ""), ("thinking", True), ("api_key", ""), ("api_key", "ada spasi di sini")])
+    ("base_url", "https://x.com/a b"), ("base_url", "https://:p@x.com"), ("base_url", "https://\u2603.com"),
+    ("base_url", "https://[v1.a]"), ("base_url", "https://a\u200bb.com"), ("base_url", None), ("model", ""), ("thinking", True), ("api_key", ""), ("api_key", "ada spasi di sini")])
 def test_invalid_fields_name_the_field(session, field, value):
     with pytest.raises(ValueError, match=f"^{field}: ") as ei:
         lc.save(session, {**QWEN, field: value})
@@ -121,7 +122,27 @@ def test_open_from_db_by_name(session, tmp_path):
     with make_session_factory(engine)() as s:
         lc.activate(s, lc.save(s, QWEN).id)
         lc.save(s, CLAUDE)
-    assert lc.open_from_db(url)[:2] == ("NanoGPT - Qwen", "qwen/q")
-    assert lc.open_from_db(url, "claude")[:2] == ("Claude", "claude-haiku-5-5")
+    assert lc.open_from_db(url)[0].model == "qwen/q"
+    c, client = lc.open_from_db(url, "claude")
+    assert (c.name, c.model, type(client)) == ("Claude", "claude-haiku-5-5", AnthropicClient)
     with pytest.raises(lc.NotReady, match="tidak ada"):
         lc.open_from_db(url, "x")
+
+
+def test_broken_key_file_gives_a_message_not_a_crash(session, llm_key_file):
+    env = Env(_env_file=None, nanogpt_api_key=KEY, llm_model="m")
+    llm_key_file.parent.mkdir()
+    llm_key_file.write_bytes(b"")
+    lc.init_from_env(session, env)  # start bot tidak boleh gagal
+    assert lc.active_id(session) is None
+    with pytest.raises(lc.NotReady, match="rusak; hapus"):
+        lc.save(session, QWEN)
+    session.rollback()
+    llm_key_file.unlink()
+    llm_key_file.mkdir()  # tidak bisa dibaca sebagai file (OSError), seperti milik root
+    with pytest.raises(lc.NotReady, match="tidak bisa dibaca"):
+        lc.save(session, QWEN)
+    session.rollback()
+    llm_key_file.rmdir()
+    lc.init_from_env(session, env)
+    assert lc.public(session)[0]["active"] and [p.name for p in llm_key_file.parent.iterdir()] == ["llm.key"]
