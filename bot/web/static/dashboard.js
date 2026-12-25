@@ -1,7 +1,7 @@
 // Dashboard (spec 6.10): live chart, AI / T1 / Daily Brake cards, recent activity, period summary.
 import { bindDotsToggle, createCandleChart } from "/static/chart.js";
 import { onStatusMessage, startStatusCard } from "/static/status-card.js";
-import { api, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
+import { api, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, marginUsdt, PALETTE } from "/static/shell.js";
 
 const STEP = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
 const TF_KEY = "btcbot.tf";
@@ -226,7 +226,23 @@ function renderLiveR() {
     if (t && t.status === "OPEN" && !view.rBase[account] && view.price != null) refreshState();  // no base yet
     const slot = document.querySelector(`[data-live-r="${account}"]`);
     if (slot) slot.replaceChildren(fmtR(liveR(account)));
+    const live = document.querySelector(`[data-live-usdt="${account}"]`);  // hanya ada kalau TP dilepas
+    if (live && t) live.replaceChildren(resultSpan(resultAt(t, account, view.price)));
   }
+}
+
+/** Perkiraan hasil USDT kalau posisi ditutup di `price`: sudah termasuk bagian yang ditutup, fee, dan funding
+ *  sejauh ini; belum termasuk fee dan slippage saat keluar. Order yang belum terisi dihitung dari harga limit. */
+function resultAt(t, account, price) {
+  if (price == null) return null;
+  if (t.status === "PENDING") return (t.side === "LONG" ? 1 : -1) * (price - t.entry_price) * t.qty_open;
+  const b = view.rBase[account];
+  return b ? b.r0 * b.risk + b.dir * (price - b.p0) * b.qty : null;
+}
+
+function resultSpan(v) {
+  if (v == null) return "—";
+  return el("span", { class: v > 0 ? "up" : v < 0 ? "down" : "", text: `≈ ${usd(v, true)} USDT` });
 }
 
 function tradeRows(t, account) {
@@ -235,7 +251,11 @@ function tradeRows(t, account) {
     [pending ? `Entry (${t.order_type.toLowerCase()})` : "Entry", fmtPrice(pending ? t.entry_price : t.fill_price)],
     ["SL", t.sl_current !== t.sl_initial ? `${fmtPrice(t.sl_current)} / awal ${fmtPrice(t.sl_initial)}` : fmtPrice(t.sl_current)],
     ["TP", t.tp == null ? (t.tp_initial != null ? `trailing / awal ${fmtPrice(t.tp_initial)}` : "trailing") : fmtPrice(t.tp)],
-    ["Size · Lev", `${fmtNum(t.qty_open, 4)} · ${t.leverage}x`],
+    ["Size · Lev", `${fmtNum(t.qty_open, 4)} BTC · ${t.leverage}x`],
+    ["Margin", `${fmtNum(marginUsdt(t, t.qty_open), 2)} USDT`],
+    ["Hasil di SL", resultSpan(resultAt(t, account, t.sl_current))],
+    t.tp == null ? ["Hasil di harga live", el("span", { "data-live-usdt": account })]
+      : ["Hasil di TP", resultSpan(resultAt(t, account, t.tp))],
   ];
   if (pending) {
     rows.push(["Kedaluwarsa", t.expires_ts ? fmtWib(t.expires_ts, true) : "—"]);

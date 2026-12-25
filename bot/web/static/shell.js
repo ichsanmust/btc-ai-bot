@@ -48,6 +48,12 @@ export function fmtR(v, suffix = "R") {
   return el("span", { class: `num ${n > 0 ? "up" : n < 0 ? "down" : ""}`, text: sign + fmtNum(n, 2) + suffix });
 }
 
+/** Margin yang dipakai untuk `qty` BTC, dari harga fill (atau harga limit selama menunggu fill). */
+export function marginUsdt(t, qty) {
+  const price = t.fill_price ?? t.entry_price;
+  return t.leverage && price != null ? (qty * price) / t.leverage : null;
+}
+
 /** Unix seconds (UTC) to WIB text: "HH:MM" (or "HH:MM:SS"), optionally prefixed with "13 Des ". */
 export function fmtWib(ts, withDate = false, withSeconds = false) {
   if (ts == null) return "—";
