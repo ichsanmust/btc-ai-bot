@@ -18,11 +18,44 @@ Untuk VPS kosong, pakai [`deploy-vps.md`](deploy-vps.md).
 
 ---
 
+## Peta aplikasi di VPS: saling melindungi
+
+Tiga aplikasi berbagi satu VPS. Bagian ini sama di ketiga repo.
+
+| App | Port | Folder | User Linux | Service | Database |
+|---|---|---|---|---|---|
+| BTC AI Bot | 8001 | `/opt/btc-ai-bot` | `btcbot` | `btc-ai-bot` | `btc_ai_bot` |
+| BTC Crypto Trade and Investment | 8002 | `/opt/btc-trade-investment` | `btcti` | `btc-trade-investment` | `btc_trade_investment` |
+| Cashflow | 8003 | `/opt/cashflow` | `cashflow` | `cashflow` | `cashflow` |
+
+Aturan saat memasang, meng-update, atau melepas salah satunya:
+
+1. Kerjakan hanya milik app itu. Folder, user, service, database, `.env`, kunci enkripsi, blok Caddy, baris cron, dan backup dua app lain tidak diubah dan tidak dibaca.
+2. Restart hanya service app itu. MySQL dan Caddy dipakai bersama: jangan di-restart; Caddy cukup `reload` setelah `validate` berhasil.
+3. Jangan mengembalikan backup Caddyfile lama bila sesudahnya ada blok app lain yang ditambahkan, karena blok itu ikut hilang. Hapus atau perbaiki blok app ini saja.
+4. Jalankan **cek kesehatan semua app** di bawah sebelum dan sesudah pekerjaan, lalu bandingkan.
+
+```bash
+for s in btc-ai-bot btc-trade-investment cashflow; do
+  if ! systemctl cat "$s" >/dev/null 2>&1; then echo "$s: tidak terpasang"; continue; fi
+  pid="$(systemctl show -p MainPID --value "$s")"
+  port="$(sudo ss -ltnp | grep "pid=$pid," | grep -oE '127\.0\.0\.1:[0-9]+' | head -1 | cut -d: -f2)"
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "http://127.0.0.1:${port:-0}/api/health")"
+  echo "$s: $(systemctl is-active "$s"), port ${port:--}, health $code"
+done
+```
+
+- `tidak terpasang` itu wajar, bukan masalah.
+- **STOP sebelum mulai** bila app lain terpasang tetapi tidak `active` atau health-nya bukan `200`. Laporkan ke pemilik; memperbaikinya bukan bagian tugas ini.
+- **STOP sesudahnya** bila app lain yang tadinya sehat berubah. Laporkan ke pemilik dan jangan melanjutkan.
+
+---
+
 ## Instruksi untuk AI Agent (Claude CLI di VPS) — baca dulu
 
 **Aturan keras (jangan dilanggar):**
 
-1. **Jangan mengubah apa pun milik aplikasi lain** di VPS: folder, user Linux, service, database, `.env`, dan blok Caddy-nya. Jangan membaca atau mencetak `.env` aplikasi lain.
+1. **Jangan mengubah apa pun milik aplikasi lain** di VPS (lihat Peta aplikasi di atas): folder, user Linux, service, database, `.env`, dan blok Caddy-nya. Jangan membaca atau mencetak `.env` aplikasi lain.
 2. **Jangan menimpa `/etc/caddy/Caddyfile`.** Backup dulu, lalu hanya **menambahkan** blok baru. Selalu `caddy validate` sebelum `reload`. Pakai `reload`, **jangan** `restart`.
 3. **Jangan** `apt upgrade` penuh, **jangan** restart MySQL atau Caddy, **jangan** mengubah UFW (port 80/443 sudah terbuka). Pasang paket hanya yang dibutuhkan.
 4. **Rahasia:** password DB dibuat acak dan langsung ditulis ke `.env`; jangan dicetak ke terminal atau ke chat. Koneksi AI (termasuk API key) serta token dan chat ID Telegram diisi pemilik sendiri di halaman Setting. Password login dashboard diketik pemilik sendiri (Tahap 4).
@@ -58,8 +91,11 @@ id btcbot 2>/dev/null; ls -d /opt/btc-ai-bot 2>/dev/null
 sudo mysql -e "SHOW DATABASES LIKE 'btc_ai_bot'; SELECT user,host FROM mysql.user WHERE user='btc_user';"
 ```
 
+Jalankan juga **cek kesehatan semua app** dari [Peta aplikasi di VPS](#peta-aplikasi-di-vps-saling-melindungi) dan simpan hasilnya untuk dibandingkan di Tahap 6.
+
 **STOP dan tanyakan pemilik bila:**
 
+- App lain di peta terpasang tetapi tidak sehat.
 - `python3 --version` < 3.11 (mis. Ubuntu 22.04 bawaan 3.10): usulkan Python 3.12 dari PPA deadsnakes (`sudo add-apt-repository ppa:deadsnakes/ppa && sudo apt install -y python3.12 python3.12-venv`), tunggu persetujuan, lalu pakai `python3.12 -m venv .venv` di Tahap 2. Python sistem jangan diganti (aplikasi lain memakainya).
 - Port **8001** sudah dipakai proses lain: laporkan prosesnya, jangan dimatikan sendiri.
 - `/etc/caddy/Caddyfile` punya blok lama yang mengarah ke `127.0.0.1:8001`: alamat itu akan ikut membuka bot. Tunjukkan bloknya ke pemilik dan tanyakan apakah boleh dinonaktifkan di Tahap 5.
@@ -235,7 +271,7 @@ sudo journalctl -u btc-ai-bot -n 50 --no-pager
 free -h
 ```
 
-Harus: health bot `"status":"ok"` dengan `db`, `feed_connected`, `loops_ok` = true; bot publik `200`; BTC Trade and Investment (bila ada) sama seperti di Tahap 0. Pemilik lalu membuka `https://btc.139.190.110.105.sslip.io`, login, dan memastikan header menunjukkan **Feed live** serta tombol **Setting → Tes koneksi** (Telegram dan model AI) berhasil.
+Harus: health bot `"status":"ok"` dengan `db`, `feed_connected`, `loops_ok` = true; bot publik `200`; BTC Trade and Investment (bila ada) sama seperti di Tahap 0. Ulangi juga **cek kesehatan semua app** dari [Peta aplikasi di VPS](#peta-aplikasi-di-vps-saling-melindungi); hasil app lain harus sama seperti di Tahap 0. Pemilik lalu membuka `https://btc.139.190.110.105.sslip.io`, login, dan memastikan header menunjukkan **Feed live** serta tombol **Setting → Tes koneksi** (Telegram dan model AI) berhasil.
 
 ---
 
@@ -260,7 +296,7 @@ Jalankan satu per satu dan berhenti bila ada yang gagal. Prompt siap pakai untuk
 - **Posisi terbuka:** selama bot mati, SL dan TP tidak dipantau. Saat start, candle 1m yang terlewat diputar ulang, jadi exit tetap tercatat, tetapi keputusan AI selama jeda tidak dikejar. Hindari restart di sekitar pergantian jam (menit 58–03), karena Entry Agent dan Position Manager bekerja saat candle 1h tutup.
 - `db.py apply` menjalankan file baru di `database/update/` (lihat [`database/README.md`](../database/README.md)). Migrasi yang belum jalan juga otomatis dijalankan saat bot start.
 
-Hanya service `btc-ai-bot` yang direstart; aplikasi lain tidak terpengaruh.
+Hanya service `btc-ai-bot` yang direstart. Sebelum dan sesudah update, jalankan **cek kesehatan semua app** dari [Peta aplikasi di VPS](#peta-aplikasi-di-vps-saling-melindungi); hasil dua app lain harus sama.
 
 ---
 
@@ -292,11 +328,13 @@ File backup berisi token Telegram dan API key terenkripsi, jadi hanya root yang 
 ```bash
 sudo systemctl disable --now btc-ai-bot
 sudo rm /etc/systemd/system/btc-ai-bot.service && sudo systemctl daemon-reload
-# hapus blok "btc.139.190.110.105.sslip.io { ... }" dari Caddyfile (atau kembalikan backup Tahap 5), lalu:
+# hapus blok "btc.139.190.110.105.sslip.io { ... }" dari Caddyfile saja (jangan kembalikan backup lama: blok app lain bisa ikut hilang), lalu:
 sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
 ```
 
 Menghapus database `btc_ai_bot`, user `btc_user`, folder `/opt/btc-ai-bot`, atau user Linux `btcbot` bersifat permanen: **hanya atas perintah eksplisit pemilik**.
+
+Sebelum dan sesudah rollback, jalankan **cek kesehatan semua app** dari [Peta aplikasi di VPS](#peta-aplikasi-di-vps-saling-melindungi).
 
 ---
 

@@ -63,8 +63,9 @@ ATURAN
 - Jangan menjalankan pytest, replay, atau backtest di VPS.
 - Port bot dan 3306 tidak boleh terbuka ke publik.
 - Jangan menghapus database, user, folder, atau file dump tanpa persetujuan saya.
-- Untuk "existing": jangan menyentuh apa pun milik aplikasi lain. Caddyfile hanya ditambah, dibackup dulu,
-  divalidasi, lalu reload (bukan restart). Buktikan aplikasi lain tetap sehat sebelum dan sesudahnya.
+- Untuk "existing": ikuti bagian "Peta aplikasi di VPS" di docs/deploy-vps-existing.md. Jangan menyentuh atau
+  membaca apa pun milik dua app lain di peta itu. Caddyfile hanya ditambah, dibackup dulu, divalidasi, lalu
+  reload (bukan restart). Jalankan cek kesehatan semua app sebelum dan sesudahnya, dan tunjukkan hasilnya.
 ```
 
 ---
@@ -77,6 +78,9 @@ Pakai setiap kali ada perubahan yang sudah di-merge ke `main`.
 Update BTC AI Bot di /opt/btc-ai-bot ke versi terbaru branch main.
 
 1. PERIKSA DULU, jangan mengubah apa pun:
+   - cek kesehatan semua app (blok di bagian "Peta aplikasi di VPS", docs/deploy-vps-existing.md; bila belum ada
+     di versi terpasang, baca dengan git show origin/main:docs/deploy-vps-existing.md setelah git fetch).
+     Bila app lain terpasang tetapi tidak sehat, berhenti dan laporkan.
    - PORT=$(sudo grep '^APP_PORT=' /opt/btc-ai-bot/.env | cut -d= -f2); curl -s http://127.0.0.1:$PORT/api/health
    - sebagai user btcbot: git status --short (harus kosong), git fetch, lalu git log --oneline HEAD..origin/main
    - git diff --stat HEAD..origin/main -- requirements.txt migrations database/update deploy docs/CHANGELOG.md
@@ -104,8 +108,8 @@ Update BTC AI Bot di /opt/btc-ai-bot ke versi terbaru branch main.
 
 3. VERIFIKASI: tunggu 10 detik, cek health ("status":"ok", db, feed_connected, dan loops_ok true), halaman /login
    lewat alamat publik (200), posisi terbuka masih sama atau exit-nya tercatat, dan
-   journalctl -u btc-ai-bot -n 50 --no-pager tanpa error. Bila VPS ini juga menjalankan aplikasi lain, pastikan
-   aplikasi itu tetap menjawab.
+   journalctl -u btc-ai-bot -n 50 --no-pager tanpa error. Ulangi cek kesehatan semua app;
+   hasil dua app lain harus sama seperti sebelum update.
 
 4. BILA GAGAL: jangan rollback sendiri. Laporkan log yang relevan, versi lama, dan lokasi backup, lalu usulkan
    langkahnya dan tunggu saya. Bila ada migrasi yang sudah jalan, kode lama akan menolak start sampai
@@ -113,7 +117,7 @@ Update BTC AI Bot di /opt/btc-ai-bot ke versi terbaru branch main.
 
 5. LAPORAN AKHIR: versi lama dan baru, update database yang dijalankan, lokasi backup, dan hasil verifikasi.
 
-ATURAN: jangan menampilkan isi .env, token, API key, llm.key, atau isi backup. Jangan mengubah kode, membuat commit,
+ATURAN: jangan menyentuh atau membaca apa pun milik app lain di VPS ini. Jangan menampilkan isi .env, token, API key, llm.key, atau isi backup. Jangan mengubah kode, membuat commit,
 atau push dari VPS. Jangan mengubah Setting bot atau menutup posisi. Jangan mengimpor file init/ lagi. Jangan
 menjalankan apt upgrade atau me-restart MySQL dan Caddy. Jangan menghapus backup tanpa persetujuan saya.
 ```
