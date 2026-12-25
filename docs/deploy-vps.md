@@ -47,7 +47,7 @@ VPS yang sudah menjalankan app lain (mis. BTC Trade and Investment)? Pakai [`dep
 lsb_release -ds; python3 --version
 free -h; df -h /
 sudo ss -ltnp | grep -E ':(22|80|443|3306|8001)\b' || true
-sudo ss -ltnp | grep sshd
+sudo ss -ltnp | grep -E 'sshd|"systemd"'
 systemctl is-active mysql caddy nginx apache2 2>/dev/null || true
 sudo ufw status || true
 id btcbot 2>/dev/null; ls -d /opt/btc-ai-bot 2>/dev/null || true
@@ -61,7 +61,7 @@ id btcbot 2>/dev/null; ls -d /opt/btc-ai-bot 2>/dev/null || true
   sudo add-apt-repository -y ppa:deadsnakes/ppa
   sudo apt install -y python3.12 python3.12-venv
   ```
-- SSH memakai port selain 22 (lihat baris `sshd`): di Tahap 1 izinkan **port itu** di `ufw`, bukan hanya `OpenSSH`.
+- SSH memakai port selain 22 (lihat baris `sshd` atau `systemd`; Ubuntu 24.04 membuka port SSH lewat systemd): di Tahap 1 izinkan **port itu** di `ufw`, bukan hanya `OpenSSH`.
 - User `btcbot` atau folder `/opt/btc-ai-bot` sudah ada (instalasi sebelumnya).
 - `free -h` kolom *available* < 300 MB: usulkan swap 2 GB (lihat Lampiran A).
 
@@ -291,6 +291,8 @@ File backup berisi token Telegram dan API key terenkripsi, jadi hanya root yang 
 ## Tahap 8: Update dari Git
 
 ```bash
+(
+set -e   # berhenti di perintah pertama yang gagal
 cd /opt/btc-ai-bot
 sudo -u btcbot git status --short          # harus kosong
 sudo -u btcbot git rev-parse --short HEAD   # catat: versi untuk rollback
@@ -302,9 +304,10 @@ sudo -u btcbot .venv/bin/python scripts/db.py status
 sudo -u btcbot .venv/bin/python scripts/db.py apply
 sudo systemctl restart btc-ai-bot
 sleep 10; curl -s http://127.0.0.1:8001/api/health; echo
+)
 ```
 
-Jalankan satu per satu dan berhenti bila ada yang gagal. Prompt siap pakai untuk agent: [`prompt-agent-vps.md`](prompt-agent-vps.md).
+Blok ini berhenti sendiri di perintah pertama yang gagal. Bila hasil health tidak muncul di akhir, update belum selesai: laporkan pesan terakhirnya dan jangan melanjutkan. Prompt siap pakai untuk agent: [`prompt-agent-vps.md`](prompt-agent-vps.md).
 
 - **Posisi terbuka:** selama bot mati, SL dan TP tidak dipantau. Saat start, candle 1m yang terlewat diputar ulang, jadi exit tetap tercatat, tetapi keputusan AI selama jeda tidak dikejar. Hindari restart di sekitar pergantian jam (menit 58–03), karena Entry Agent dan Position Manager bekerja saat candle 1h tutup.
 - `db.py apply` menjalankan file baru di `database/update/` (lihat [`database/README.md`](../database/README.md)). Migrasi yang belum jalan juga otomatis dijalankan saat bot start.

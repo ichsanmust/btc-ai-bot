@@ -278,6 +278,8 @@ Harus: health bot `"status":"ok"` dengan `db`, `feed_connected`, `loops_ok` = tr
 ## Tahap 7: Update dari Git
 
 ```bash
+(
+set -e   # berhenti di perintah pertama yang gagal
 cd /opt/btc-ai-bot
 sudo -u btcbot git status --short          # harus kosong
 sudo -u btcbot git rev-parse --short HEAD   # catat: versi untuk rollback
@@ -289,9 +291,10 @@ sudo -u btcbot .venv/bin/python scripts/db.py status
 sudo -u btcbot .venv/bin/python scripts/db.py apply
 sudo systemctl restart btc-ai-bot
 sleep 10; curl -s http://127.0.0.1:8001/api/health; echo
+)
 ```
 
-Jalankan satu per satu dan berhenti bila ada yang gagal. Prompt siap pakai untuk agent: [`prompt-agent-vps.md`](prompt-agent-vps.md).
+Blok ini berhenti sendiri di perintah pertama yang gagal. Bila hasil health tidak muncul di akhir, update belum selesai: laporkan pesan terakhirnya dan jangan melanjutkan. Prompt siap pakai untuk agent: [`prompt-agent-vps.md`](prompt-agent-vps.md).
 
 - **Posisi terbuka:** selama bot mati, SL dan TP tidak dipantau. Saat start, candle 1m yang terlewat diputar ulang, jadi exit tetap tercatat, tetapi keputusan AI selama jeda tidak dikejar. Hindari restart di sekitar pergantian jam (menit 58–03), karena Entry Agent dan Position Manager bekerja saat candle 1h tutup.
 - `db.py apply` menjalankan file baru di `database/update/` (lihat [`database/README.md`](../database/README.md)). Migrasi yang belum jalan juga otomatis dijalankan saat bot start.

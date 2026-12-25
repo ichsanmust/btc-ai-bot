@@ -2,6 +2,7 @@
 
     .venv/bin/python scripts/db.py backup                      # init/<stamp>_schema.sql + init/<stamp>_full.sql.gz
     .venv/bin/python scripts/db.py backup --full-only --out data/backups
+    .venv/bin/python scripts/db.py restore data/backups/<file>_full.sql.gz   # shows the plan; --yes runs it
     .venv/bin/python scripts/db.py new tambah_kolom_x --revision 0006   # schema change, SQL taken from Alembic
     .venv/bin/python scripts/db.py new koreksi_fee                      # data change, fill in the SQL yourself
     .venv/bin/python scripts/db.py status                      # what is pending on this database
@@ -15,14 +16,17 @@ remembered in the table db_updates."""
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gzip
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import time
+import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -58,20 +62,26 @@ def _alembic_config(url: str):
 
 
 # ---- backup ------------------------------------------------------------------
-def _mysqldump() -> str:
-    path = shutil.which("mysqldump") or "/usr/local/mysql/bin/mysqldump"
+def _client(name: str) -> str:
+    path = shutil.which(name) or f"/usr/local/mysql/bin/{name}"
     if not Path(path).exists():
-        raise SystemExit("mysqldump tidak ditemukan (pasang klien MySQL)")
+        raise SystemExit(f"{name} tidak ditemukan (pasang klien MySQL)")
     return path
 
 
-def _dump(url, *args: str) -> bytes:
+@contextlib.contextmanager
+def _login(url):
     """Password goes through a 0600 temp file, never the command line."""
     with tempfile.NamedTemporaryFile("w", suffix=".cnf") as cnf:
         cnf.write(f'[client]\nhost={url.host}\nport={url.port or 3306}\nuser={url.username}\n'
                   f'password="{url.password}"\n')
         cnf.flush()
-        r = subprocess.run([_mysqldump(), f"--defaults-extra-file={cnf.name}", "--single-transaction",
+        yield f"--defaults-extra-file={cnf.name}"
+
+
+def _dump(url, *args: str) -> bytes:
+    with _login(url) as login:
+        r = subprocess.run([_client("mysqldump"), login, "--single-transaction",
                             "--no-tablespaces", "--skip-comments", *args], capture_output=True)
     if r.returncode or not r.stdout:
         raise SystemExit(f"mysqldump gagal: {r.stderr.decode(errors='replace').strip()}")
@@ -84,10 +94,12 @@ def _write_private(path: Path, data: bytes) -> None:
         f.write(data)
 
 
-def backup(url_text: str, out: Path, full_only: bool = False) -> list[Path]:
+def backup(url_text: str, out: Path, full_only: bool = False, name: str | None = None) -> list[Path]:
     url = make_url(url_text)
     out.mkdir(parents=True, exist_ok=True, mode=0o755 if out == INIT else 0o700)
-    name = stamp()
+    name = name or stamp()
+    if (out / f"{name}_full.sql.gz").exists():   # dua backup dalam menit yang sama
+        name += datetime.now(WIB).strftime("%S")
     schema = re.sub(rb" AUTO_INCREMENT=\d+", b"", _dump(url, "--no-data", url.database))
     made = []
     if not full_only:
@@ -101,6 +113,80 @@ def backup(url_text: str, out: Path, full_only: bool = False) -> list[Path]:
     _write_private(path, gzip.compress(schema + data))
     made.append(path)
     return made
+
+
+# ---- restore -----------------------------------------------------------------
+def read_dump(file: Path) -> tuple[bytes, set[str], str]:
+    """The SQL, its tables and its Alembic revision; refuses anything that is not a full dump of this app."""
+    try:
+        data = gzip.decompress(file.read_bytes())
+    except (OSError, EOFError, zlib.error) as e:
+        raise SystemExit(f"{file.name}: file tidak bisa dibaca ({type(e).__name__})") from None
+    tables = {t.decode() for t in re.findall(rb"^CREATE TABLE `(\w+)`", data, re.M)}
+    revision = re.search(rb"^INSERT INTO `alembic_version` VALUES \('(\w+)'\)", data, re.M)
+    if not {"trades", "bot_state", "users"} <= tables or revision is None:
+        raise SystemExit(f"{file.name}: bukan backup penuh BTC AI Bot")
+    return data, tables, revision[1].decode()
+
+
+def _app_tables() -> set[str]:
+    import bot.models  # noqa: F401
+    from bot.db import Base
+
+    return set(Base.metadata.tables) | {"alembic_version", "db_updates", "market_candles"}   # market_candles: dibuat 0003, dihapus 0004
+
+
+def check_restore(existing: set[str], in_dump: set[str], revision: str) -> None:
+    """Everything that can go wrong is checked before a table is dropped."""
+    from alembic.script import ScriptDirectory
+
+    known = {r.revision for r in ScriptDirectory(str(ROOT / "migrations")).walk_revisions()}
+    if revision not in known:
+        raise SystemExit(f"backup berasal dari versi app yang lebih baru (revisi {revision}); perbarui kode dulu")
+    if foreign := existing - _app_tables() - in_dump:
+        raise SystemExit(f"database berisi tabel milik app lain ({', '.join(sorted(foreign))}); tidak ada yang diubah")
+
+
+def _app_running(host: str, port: int) -> bool:
+    with contextlib.suppress(OSError), socket.create_connection((host, port), timeout=2):
+        return True
+    return False
+
+
+def restore(url_text: str, file: Path, yes: bool = False, out=print) -> bool:
+    """Replace this app's tables with the dump. Tables newer than the dump are dropped too: left behind, they
+    would stop the migrations that create them. False when only the plan was shown."""
+    from alembic import command
+
+    url = make_url(url_text)
+    data, in_dump, revision = read_dump(file)
+    engine = sa.create_engine(url)
+    try:
+        existing = set(sa.inspect(engine).get_table_names())
+        check_restore(existing, in_dump, revision)
+        out(f"Database {url.database} ({len(existing)} tabel) akan diganti isi {file.name}")
+        if not yes:
+            out("Belum ada yang diubah. Tambahkan --yes untuk menjalankan.")
+            return False
+        if existing:
+            kept = backup(url_text, ROOT / "data" / "backups", True,
+                          datetime.now(WIB).strftime("%Y-%m-%d_%H%M%S_sebelum_restore"))[0]
+            out(f"isi sekarang disimpan di {kept}")
+        with engine.begin() as c:
+            c.execute(sa.text("SET FOREIGN_KEY_CHECKS=0"))
+            for t in sorted(existing):
+                c.execute(sa.text(f"DROP TABLE `{t}`"))
+            c.execute(sa.text("SET FOREIGN_KEY_CHECKS=1"))
+    finally:
+        engine.dispose()
+    with _login(url) as login:
+        r = subprocess.run([_client("mysql"), login, "--default-character-set=utf8mb4", url.database],
+                           input=data, capture_output=True)
+    if r.returncode:
+        raise SystemExit(f"restore gagal: {r.stderr.decode(errors='replace').strip()}")
+    command.upgrade(_alembic_config(url_text), "head")
+    out("restore selesai; nyalakan aplikasi lalu login ulang")
+    return True
 
 
 # ---- update files --------------------------------------------------------------
@@ -119,7 +205,6 @@ def new_file(name: str, revision: str | None, folder: Path = UPDATE, now: dateti
 
 
 def _migration_sql(revision: str) -> str:
-    import contextlib
     import io
 
     from alembic import command
@@ -200,6 +285,9 @@ def main(argv: list[str] | None = None) -> int:
     b = sub.add_parser("backup", help="dump skema dan isi")
     b.add_argument("--out", type=Path, default=INIT)
     b.add_argument("--full-only", action="store_true", help="tanpa file skema")
+    r = sub.add_parser("restore", help="ganti isi database dengan file backup penuh")
+    r.add_argument("file", type=Path)
+    r.add_argument("--yes", action="store_true", help="jalankan (tanpa ini hanya menampilkan rencana)")
     n = sub.add_parser("new", help="buat file update bertanggal")
     n.add_argument("name")
     n.add_argument("--revision", help="revisi Alembic untuk perubahan struktur")
@@ -214,6 +302,12 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "backup":
         for p in backup(url, a.out, a.full_only):
             print(f"{p}  ({p.stat().st_size / 1024:.0f} KB)")
+        return 0
+    if a.cmd == "restore":
+        env = get_env()
+        if a.yes and _app_running(env.app_host, env.app_port):
+            raise SystemExit(f"aplikasi masih jalan di port {env.app_port}; matikan dulu, lalu ulangi")
+        restore(url, a.file, a.yes)
         return 0
     engine = _engine(url)
     try:

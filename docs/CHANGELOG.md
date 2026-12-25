@@ -29,6 +29,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Perbaikan bug
 
+- `70fa839` Perintah baru `scripts/db.py restore` memulihkan backup lama dengan aman (isi sekarang disimpan dulu), dan blok update di panduan VPS berhenti bila backup gagal. Detail: [catatan](superpowers/fixes/2026-12-25-restore-dan-update-aman.md). Deploy: lokal sejak 2026-12-25; VPS belum
 - `cd780e8` Dashboard: kartu Posisi AI tidak lagi menampilkan tulisan "null" saat order limit AI menunggu fill atau alasan entry kosong (hanya tampilan, perilaku bot tidak berubah). Deploy: lokal sejak 25 Des
 - `0ff108c` Halaman Setting di HP: bar Simpan tidak lagi menutupi baris terakhir form (hanya tampilan, perilaku bot tidak berubah). Deploy: lokal sejak 25 Des 06:02
 
