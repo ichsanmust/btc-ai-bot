@@ -17,8 +17,8 @@ from bot.events import EventHub, activity
 from bot.market.types import Candle
 from bot.models import Account, Counterfactual, Trade
 from bot.notifier import (
-    Notifier, fmt_brakes, fmt_closed, fmt_error, fmt_expired, fmt_filled, fmt_manage, fmt_order,
-    fmt_rejected, fmt_tp_released,
+    Notifier, fmt_brakes, fmt_closed, fmt_error, fmt_expired, fmt_filled, fmt_hold, fmt_manage,
+    fmt_order, fmt_rejected, fmt_tp_released,
 )
 from bot.risk_guard import (
     BEP_MIN_R, MARKET_BAND_ATR, ROUTINE_TIGHTEN_MIN_R, SL_MAX_ATR, SL_MIN_ATR, TIGHTEN_MIN_ATR, EntryProposal, check_entry, check_release_tp,
@@ -201,12 +201,12 @@ class AIRunner:
             detail = {"action": d.action, "allowed": tf["allowed"], "trend_4h": tf["trend_4h"],
                       "trend_1d": tf["trend_1d"]}
             self.entry_agent.mark(did, "REJECTED", "trend_mismatch", detail)
-            await self._rejected("Entry Agent", d, "trend_mismatch", now, detail=detail)
+            await self._rejected(d, "trend_mismatch", now, detail=detail)
             return
         trade, reason, detail = await self._open(d, category, did, price, now)
         if trade is None:
             self.entry_agent.mark(did, "REJECTED", reason, detail)
-            await self._rejected("Entry Agent", d, reason, now, detail=detail)
+            await self._rejected(d, reason, now, detail=detail)
         else:
             self.entry_agent.mark(did, "ACCEPTED")
 
@@ -288,15 +288,15 @@ class AIRunner:
         await self._check_failures(self.position_manager, "Position Manager")
         now, price = self._latest(now, price)
         if d.action == "HOLD":
-            self._activity("Position Manager", fmt_manage(t, d, trigger), now, trade_id=t.id)
+            self._activity("Position Manager", fmt_hold(t, d, trigger), now, trade_id=t.id)
             return
         reason, detail, ev = self._apply(t.id, d, did, trigger, price, now)
         if reason is not None:
             self.position_manager.mark(did, "REJECTED", reason, detail)
-            await self._rejected("Position Manager", d, reason, now, t.id, detail=detail)
+            await self._rejected(d, reason, now, t.id, detail=detail, side=t.side)
             return
         # Build every message from a snapshot before the first await: a tick may close the trade later.
-        msgs = [("Position Manager", fmt_manage(t, d, "diterima"), now, t.id, True)]
+        msgs = [("Position Manager", fmt_manage(t, d), now, t.id, True)]
         if d.action == "RELEASE_TP":
             msgs.append(("Position Manager", fmt_tp_released(self.broker.active_trade()), now, t.id, True))
         msgs += self._event_msgs([ev])
@@ -346,7 +346,7 @@ class AIRunner:
         trade, reason, detail = await self._open(d.reverse, "FLIP", did, price, now)
         if trade is None:
             self.position_manager.mark(did, "ACCEPTED", f"reverse: {reason}", detail)
-            await self._rejected("Position Manager", d.reverse, f"reverse: {reason}", now, detail=detail)
+            await self._rejected(d.reverse, f"reverse: {reason}", now, detail=detail)
 
     def _counterfactual(self, trade_id: int, action: str, now: int) -> None:
         with self.session_factory() as s:
@@ -481,10 +481,10 @@ class AIRunner:
         if agent.consecutive_failures == 3:
             await self.notifier.send(fmt_error(f"{name} gagal menjawab 3x berturut-turut"))
 
-    async def _rejected(self, agent: str, decision, reason: str, now: int, trade_id: int | None = None,
-                        detail: dict | None = None) -> None:
-        await self._say("Risk Guard", fmt_rejected(agent, decision, reason, trade_id=trade_id, detail=detail), now,
-                        "warn", trade_id, guard_reason=reason, guard_detail=detail)
+    async def _rejected(self, decision, reason: str, now: int, trade_id: int | None = None,
+                        detail: dict | None = None, side: str | None = None) -> None:
+        await self._say("Risk Guard", fmt_rejected(decision, reason, trade_id=trade_id, detail=detail, side=side),
+                        now, "warn", trade_id, guard_reason=reason, guard_detail=detail)
 
     async def _say(self, actor: str, text: str, now: int, level: str = "info", trade_id: int | None = None,
                    guard_reason: str | None = None, guard_detail: dict | None = None) -> None:

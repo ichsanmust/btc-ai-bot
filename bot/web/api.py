@@ -388,7 +388,7 @@ async def post_period(request: Request):
         return {"id": p.id, "started_ts": p.started_ts}
 
 
-BRAKE_RESET_TEXT = ("[PAPER] Daily Brake di-reset manual dari web. Entry, rugi berturut, rugi harian, "
+BRAKE_RESET_TEXT = ("Daily Brake di-reset dari web\nEntry, rugi berturut, rugi harian, "
                     "dan cooldown SL dihitung ulang dari sekarang.")
 
 

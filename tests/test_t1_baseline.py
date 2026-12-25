@@ -125,7 +125,7 @@ async def test_t1_exit_runs_before_fill_check_and_notifies(rig):
     t = broker.active_trade()
     await t1.on_tick(t.sl_current - 1, NOW + 2)
     assert broker.active_trade() is None
-    assert any("ditutup" in m and "Saldo:" in m for m in notifier.sent)
+    assert any(m.startswith("T1 LONG: kena ") and "Saldo " in m for m in notifier.sent)
     assert hub.last_position() == {"account": "T1", "trade": None}
 
 

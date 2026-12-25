@@ -36,7 +36,7 @@ OI_EVERY = 300
 OI_WINDOW = 4 * H
 FEED_STALE_S = 60
 TICK_STATE_EVERY = 10
-DOWN = "saat bot mati"
+DOWN = "Terjadi saat bot mati"
 _TF_NAME = {v: k for k, v in TF.items()}
 
 
@@ -276,7 +276,7 @@ class BotRunner:
                 msg = fmt_closed(t, balance=balance)
             else:
                 msg = f"{ev.kind} @ {ev.price:.1f}"
-            out.append((actor, f"{msg} ({DOWN})", ev.ts, t.id))
+            out.append((actor, f"{msg}\n{DOWN}", ev.ts, t.id))
         return out
 
     # ---- timed steps -----------------------------------------------------
@@ -347,10 +347,10 @@ class BotRunner:
         if stale == self._feed_down:
             return
         self._feed_down = stale
-        msg = "Data feed putus > 1 menit" if stale else "Data feed pulih"
+        msg = fmt_error("data harga putus lebih dari 1 menit") if stale else "Data harga pulih"
         log.warning("Market Feed: %s", msg)
         self.hub.publish("status", self.health())
-        await self.notifier.send(fmt_error(msg))
+        await self.notifier.send(msg)
 
     async def _oi_step(self, now: int) -> None:
         t = await self.feed.ticker()

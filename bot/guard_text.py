@@ -29,7 +29,7 @@ GUARD_REASON_ID = {
 }
 
 
-def _n(v) -> str:
+def format_number(v) -> str:
     """Harga/jarak dengan pemisah ribuan; satu desimal hanya bila perlu."""
     t = f"{float(v):,.1f}"
     return t[:-2] if t.endswith(".0") else t
@@ -62,12 +62,12 @@ def _rr(d):
     main = f"R:R {_x(d['rr'])} di bawah minimum {_x(d['min_rr'])}"
     calc = need = None
     if _need(d, "risk", "reward", "entry", "atr1h") and d["atr1h"]:
-        where = (f"di harga live {_n(d['entry'])} (MARKET)" if d.get("order_type") == "MARKET"
-                 else f"di entry limit {_n(d['entry'])} (LIMIT)")
-        calc = (f"risiko {_n(d['risk'])} ({_x(d['risk'] / d['atr1h'])}\u00d7 ATR 1h), "
-                f"target {_n(d['reward'])}, {where}")
+        where = (f"di harga live {format_number(d['entry'])} (MARKET)" if d.get("order_type") == "MARKET"
+                 else f"di entry limit {format_number(d['entry'])} (LIMIT)")
+        calc = (f"risiko {format_number(d['risk'])} ({_x(d['risk'] / d['atr1h'])}\u00d7 ATR 1h), "
+                f"target {format_number(d['reward'])}, {where}")
     if _need(d, "tp_needed"):
-        need = f"TP minimal {_n(d['tp_needed'])}"
+        need = f"TP minimal {format_number(d['tp_needed'])}"
     return main, calc, need
 
 
@@ -79,8 +79,8 @@ def _sl_band(kind):
             word, sign = "minimal", "\u2265"
         else:
             word, sign = "maksimal", "\u2264"
-        return (f"jarak SL {_n(d['sl_dist'])} = {_x(d['atr_mult'])}\u00d7 ATR 1h, "
-                f"{word} {_g(d['limit_mult'])}\u00d7 ({sign} {_n(d['limit_dist'])})"), None, None
+        return (f"jarak SL {format_number(d['sl_dist'])} = {_x(d['atr_mult'])}\u00d7 ATR 1h, "
+                f"{word} {_g(d['limit_mult'])}\u00d7 ({sign} {format_number(d['limit_dist'])})"), None, None
     return f
 
 
@@ -90,7 +90,7 @@ def _wrong_side(noun):
             return None
         below = (d["side"] == "LONG") == (noun == "SL")  # SL LONG & TP SHORT di bawah entry
         pos = "di bawah" if below else "di atas"
-        return f"{noun} {_n(d['level'])} seharusnya {pos} entry {_n(d['entry'])} untuk {d['side']}", None, None
+        return f"{noun} {format_number(d['level'])} seharusnya {pos} entry {format_number(d['entry'])} untuk {d['side']}", None, None
     return f
 
 
@@ -98,7 +98,7 @@ def _limit_wrong(d):
     if not _need(d, "side", "limit", "price"):
         return None
     pos = "di bawah" if d["side"] == "LONG" else "di atas"
-    return f"limit {_n(d['limit'])} seharusnya {pos} harga sekarang {_n(d['price'])} untuk {d['side']}", None, None
+    return f"limit {format_number(d['limit'])} seharusnya {pos} harga sekarang {format_number(d['price'])} untuk {d['side']}", None, None
 
 
 def _lev(d):
@@ -112,7 +112,7 @@ def _not_tighter(d):
     if not _need(d, "sl_current", "new_sl", "side"):
         return None
     pos = "di atas" if d["side"] == "LONG" else "di bawah"
-    return (f"SL baru {_n(d['new_sl'])} harus {pos} SL sekarang {_n(d['sl_current'])} "
+    return (f"SL baru {format_number(d['new_sl'])} harus {pos} SL sekarang {format_number(d['sl_current'])} "
             f"untuk {d['side']}"), None, None
 
 
@@ -120,14 +120,14 @@ def _wrong_side_sl(d):
     if not _need(d, "new_sl", "price", "side"):
         return None
     pos = "di bawah" if d["side"] == "LONG" else "di atas"
-    return f"SL baru {_n(d['new_sl'])} harus {pos} harga sekarang {_n(d['price'])} untuk {d['side']}", None, None
+    return f"SL baru {format_number(d['new_sl'])} harus {pos} harga sekarang {format_number(d['price'])} untuk {d['side']}", None, None
 
 
 def _too_close(d):
     if not _need(d, "dist", "atr_mult", "limit_mult", "limit_dist"):
         return None
-    return (f"SL baru berjarak {_n(d['dist'])} = {_x(d['atr_mult'])}\u00d7 ATR 1h dari harga, "
-            f"minimal {_g(d['limit_mult'])}\u00d7 (\u2265 {_n(d['limit_dist'])})"), None, None
+    return (f"SL baru berjarak {format_number(d['dist'])} = {_x(d['atr_mult'])}\u00d7 ATR 1h dari harga, "
+            f"minimal {_g(d['limit_mult'])}\u00d7 (\u2265 {format_number(d['limit_dist'])})"), None, None
 
 
 def _bep(d):
@@ -246,14 +246,14 @@ def explain_guard_reason(raw: str, detail: dict | None = None) -> str:
 
 
 def guard_lines(raw: str, detail: dict | None = None) -> list[str]:
-    """Baris Telegram: alasan utama, lalu hitungan dan syarat lolos bila ada."""
+    """Baris Telegram tanpa kode: alasan utama, lalu hitungan dan syarat lolos bila ada."""
     if not raw:
-        return ["Alasan tolak: -"]
+        return ["Alasan: -"]
     c = _compose(raw, detail)
     if c is None:
-        return [f"Alasan tolak: {raw}"]
-    prefix, code, main, calc, need = c
-    lines = [f"Alasan tolak: {prefix}{main} ({code})"]
+        return [f"Alasan: {raw}"]
+    _, _, main, calc, need = c
+    lines = [main[:1].upper() + main[1:]]
     if calc:
         lines.append(f"Hitungan: {calc}")
     if need:

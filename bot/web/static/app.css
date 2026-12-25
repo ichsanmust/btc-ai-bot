@@ -838,7 +838,7 @@ body:has(.price-chg.down) .nav-pricewrap::before,
 .dash .feed-top { display: flex; align-items: center; gap: 4px; font-size: var(--fs-base); }
 .dash .feed-top .who { font-weight: 700; }
 .dash .feed-top .muted { font-size: var(--fs-xs); }
-.dash .feed-row .txt { margin-top: 2px; color: var(--text-soft); overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.dash .feed-row .txt { margin-top: 2px; white-space: pre-line; color: var(--text-soft); overflow-wrap: anywhere; font-size: var(--fs-sm); }
 .dash .feed-row.warn {
   background: rgba(244, 33, 46, 0.06);
   border-left: 3px solid var(--down);
