@@ -11,7 +11,7 @@ VPS yang sudah menjalankan app lain (mis. MEXC AI Setup Scanner)? Pakai [`deploy
 **Aturan:**
 
 1. Jalankan **Tahap 0** dulu dan laporkan hasilnya ke pemilik. Berhenti dan tanyakan bila ada kondisi **STOP**.
-2. **Rahasia:** password database dibuat acak dan langsung ditulis ke `.env` (Tahap 2); jangan dicetak ke terminal atau chat. `NANOGPT_API_KEY` dan `LLM_MODEL` diisi **pemilik sendiri** di `.env`; token dan chat ID Telegram di halaman Setting. Password login dashboard diketik **pemilik sendiri** (Tahap 3); agent tidak boleh meminta, menebak, atau mencetaknya.
+2. **Rahasia:** password database dibuat acak dan langsung ditulis ke `.env` (Tahap 2); jangan dicetak ke terminal atau chat. Koneksi AI (termasuk API key) serta token dan chat ID Telegram diisi **pemilik sendiri** di halaman Setting. Password login dashboard diketik **pemilik sendiri** (Tahap 3); agent tidak boleh meminta, menebak, atau mencetaknya.
 3. **Paper saja:** tidak ada API key MEXC di mana pun.
 4. **Jangan memakai perintah yang tidak pernah selesai** (`journalctl -f`, `tail -f`) atau interaktif (`crontab -e`, `nano`): semua perintah di panduan ini sudah dalam bentuk non-interaktif.
 5. Jangan memasang Nginx atau Certbot. Proxy sudah ditetapkan: Caddy + sslip.io.
@@ -31,7 +31,7 @@ VPS yang sudah menjalankan app lain (mis. MEXC AI Setup Scanner)? Pakai [`deploy
 
 1. **Satu worker.** Bot menjalankan loop in-memory (`BotRunner`); `python -m bot` sudah memakai `workers=1`. Jangan menjalankan lebih dari satu proses.
 2. **Bind lokal saja.** App listen di `127.0.0.1:8001` di belakang Caddy. Jangan buka port 8001 atau 3306 ke publik. Uvicorn memakai `proxy_headers` dengan `forwarded_allow_ips=127.0.0.1`.
-3. **Rahasia hanya di `.env`** (chmod 600): `DATABASE_URL`, `NANOGPT_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`. Tidak ditulis ke DB, log, atau respons API. Token dan chat ID Telegram diisi di Setting dan tersimpan di DB, tidak di log atau respons API.
+3. **Rahasia:** `DATABASE_URL` hanya di `.env` (chmod 600). API key LLM diisi di Setting dan tersimpan **terenkripsi** di DB; kunci enkripsinya di `data/llm.key` (dibuat otomatis, chmod 600, jangan di-commit). Token dan chat ID Telegram tersimpan di DB. Tidak satu pun ditulis ke log atau respons API.
 4. **`COOKIE_SECURE=true`** karena diakses lewat HTTPS.
 5. **Region VPS:** Singapura / Tokyo / Hong Kong (dekat MEXC). Di sana `contract.mexc.com` bawaan seharusnya langsung bekerja, tidak perlu mirror `.fm`.
 6. Spesifikasi minimal: 1 vCPU, 1–2 GB RAM, 20 GB SSD, **Python 3.11+**.
@@ -137,16 +137,9 @@ cd /opt/btc-ai-bot && sudo -u btcbot .venv/bin/python -c "from sqlalchemy import
 
 Skema dibuat oleh migrasi Alembic; tidak ada file SQL untuk diimpor. Biaya simulasi memakai default dan bisa diubah di halaman Setting.
 
-**Pemilik** lalu mengisi sendiri di `/opt/btc-ai-bot/.env` (`sudo -u btcbot nano /opt/btc-ai-bot/.env`):
+Setelah bot jalan, **pemilik** mengisi sendiri di halaman Setting: **Koneksi AI** (tipe API, URL, model, API key; klik **Tes** lalu **Pakai**) dan **Telegram & MEXC** (opsional). API key disimpan terenkripsi; kuncinya di `data/llm.key`, yang tidak ikut backup database. Kalau file itu hilang, API key diisi ulang di Setting.
 
-```env
-NANOGPT_API_KEY=...
-LLM_MODEL=...
-```
-
-Token dan chat ID Telegram (opsional) diisi pemilik di halaman Setting → Koneksi setelah bot jalan.
-
-Tanpa `NANOGPT_API_KEY` bot tetap menjalankan feed, chart, dan T1 Baseline; AI tidak.
+Tanpa koneksi AI aktif, bot tetap menjalankan feed, chart, dan T1 Baseline; AI tidak.
 
 > Folder `data/binance/` hanya untuk tes paritas T1 dan tidak perlu disalin ke VPS.
 
@@ -293,7 +286,7 @@ Lewati bila `swapon --show` sudah menampilkan swap.
 | `502 Bad Gateway` | Bot tidak jalan di `127.0.0.1:8001` | `sudo systemctl status btc-ai-bot --no-pager`; `curl -s http://127.0.0.1:8001/api/health`. |
 | Login / simpan Setting dibalas 403 | Membuka lewat alamat lain (mis. IP langsung) sehingga `Origin` tidak cocok | Selalu buka lewat `https://<IP_VPS>.sslip.io`. |
 | Login berhasil tapi langsung keluar lagi | `COOKIE_SECURE=true` tetapi akses lewat HTTP | Akses lewat HTTPS. |
-| Feed tidak tersambung / TLS handshake gagal | Region memblokir `contract.mexc.com` | Isi mirror `https://contract.mexc.fm` dan `wss://contract.mexc.fm/edge` di Setting → Koneksi, lalu restart. |
+| Feed tidak tersambung / TLS handshake gagal | Region memblokir `contract.mexc.com` | Isi mirror `https://contract.mexc.fm` dan `wss://contract.mexc.fm/edge` di Setting → Telegram & MEXC, lalu restart. |
 | `status: degraded` terus | Feed putus atau loop mati | `sudo journalctl -u btc-ai-bot -n 100 --no-pager`; cek koneksi keluar ke MEXC. |
 | `Can't connect to MySQL server` | MySQL mati atau host user salah | `sudo systemctl status mysql --no-pager`; `DATABASE_URL` pakai `127.0.0.1`, cocok dengan `'btc_user'@'127.0.0.1'`. |
 | `Access denied for user 'btc_user'` | Password `.env` tidak sama dengan MySQL | Ulangi blok database Tahap 2 (password baru, `.env` ditulis ulang), lalu restart. |

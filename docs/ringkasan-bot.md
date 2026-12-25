@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-25 (biaya, Telegram, dan alamat MEXC diatur di halaman Setting; notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
+Terakhir diperbarui: 2026-12-25 (koneksi AI dikelola di halaman Setting; biaya, Telegram, dan alamat MEXC diatur di halaman Setting; notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -8,7 +8,7 @@ Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap per
 
 - Bot **paper trading** BTC_USDT futures intraday, data publik MEXC. Tidak ada order sungguhan dan tidak ada API key MEXC.
 - Tiga akun paper: **AI**, **T1** (pembanding), dan **T1-LONG** (T1 tanpa short). Modal simulasi awal $1.000 per akun (`paper_start_equity`).
-- AI lewat NanoGPT, model `qwen/qwen3.5-397b-a17b` (diatur di Setting).
+- AI lewat NanoGPT, model `qwen/qwen3.5-397b-a17b`. Koneksi AI dikelola di Setting: beberapa koneksi bisa disimpan (OpenAI-compatible atau Anthropic, thinking bawaan/aktif/mati), satu yang dipakai, ganti tanpa restart. API key terenkripsi di database, kuncinya di `data/llm.key`. Setiap keputusan mencatat modelnya, jadi hasil paper bisa dipisah per model.
 - Dijalankan di Mac lokal (manual: `caffeinate -is .venv/bin/python -m bot`); VPS belum.
 
 Pembagian dengan aplikasi lain: **BTC Trade and Investment** untuk spot dan spot plus (leverage ≤10×, patokan cycle). **btc-ai-bot** untuk futures intraday dengan AI.
@@ -81,7 +81,7 @@ Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/e
   - Dashboard: chart, status sistem, posisi, aktivitas AI.
   - Audit: setiap keputusan AI dengan prompt, jawaban, dan alasan penolakan Risk Guard.
   - Performa: AI vs T1, Position Manager vs hold (counterfactual).
-  - Setting: dikelompokkan dan terlipat (Risiko, Waktu, Simulasi paper, Koneksi), plus tes koneksi Telegram dan AI. Biaya simulasi, buffer likuidasi, MMR cadangan, Telegram, dan alamat MEXC disimpan di database ([`bot/env_settings.py`](../bot/env_settings.py)): nilai `.env` disalin sekali saat start pertama, sesudah itu Setting yang berlaku. Alamat MEXC dan MMR cadangan butuh restart. Token dan chat ID Telegram tidak pernah ditampilkan lagi setelah disimpan.
+  - Setting: dikelompokkan dan terlipat (Risiko, Waktu, Simulasi paper, Telegram & MEXC), plus Koneksi AI (tambah, tes, pakai, ubah, hapus) dan tes Telegram. Biaya simulasi, buffer likuidasi, MMR cadangan, Telegram, dan alamat MEXC disimpan di database ([`bot/env_settings.py`](../bot/env_settings.py)): nilai `.env` disalin sekali saat start pertama, sesudah itu Setting yang berlaku. Alamat MEXC dan MMR cadangan butuh restart. Token dan chat ID Telegram tidak pernah ditampilkan lagi setelah disimpan.
 - **Sumber data:** semua yang live (harga, chart, candle, funding) dari MEXC. Binance hanya untuk backtest dan replay; dijaga oleh tes.
 - **Telegram:** notifikasi entry, keluar, Daily Brake, dan error. Juga lonjakan harga: dicek tiap candle 15m tutup, dikirim bila gerak 1 jam terakhir > 3× ATR 1h dan close menembus high/low 24 jam, maksimal satu per arah tiap 4 jam ([`bot/engine/spike.py`](../bot/engine/spike.py)). Hanya info: tidak ada order dan AI tidak dipanggil.
 - **Pemulihan saat start:** candle 1m yang terlewat diputar ulang.

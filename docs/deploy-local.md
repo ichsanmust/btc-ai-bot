@@ -78,19 +78,18 @@ Membuat `.env` dari `.env.example` (**tidak menimpa** `.env` yang sudah ada) den
 
 ## Tahap 3: Isi Rahasia (pemilik)
 
-Pemilik membuka `.env` di editor dan mengisi sendiri:
+Tidak ada rahasia lain yang diisi di `.env`. Setelah bot jalan (Tahap 6), pemilik mengisi sendiri di halaman Setting:
 
-```env
-NANOGPT_API_KEY=...        # tanpa ini feed, chart, dan T1 Baseline tetap jalan, AI tidak
-LLM_MODEL=...              # nama model NanoGPT, mis. DeepSeek / Qwen
-```
+- **Koneksi AI**: nama, tipe API (OpenAI-compatible atau Anthropic), URL, model, thinking, dan API key, lalu klik **Tes** dan **Pakai**. Tanpa koneksi aktif, feed, chart, dan T1 Baseline tetap jalan, AI tidak.
+- **Telegram & MEXC**: token dan chat ID Telegram (opsional).
 
-Setelah bot jalan (Tahap 6), pemilik mengisi token dan chat ID Telegram (opsional) di Setting → Koneksi. Bila Tahap 0 menunjukkan `contract.mexc.com` gagal, isi juga mirror `https://contract.mexc.fm` dan `wss://contract.mexc.fm/edge` di sana, lalu restart bot; sebelum itu status feed wajar belum tersambung.
+API key disimpan terenkripsi di database. Kunci enkripsinya di `data/llm.key` (dibuat otomatis, chmod 600, tidak masuk git dan tidak ikut backup database). Kalau file itu hilang, API key diisi ulang di Setting; setelan lain tidak terpengaruh.
+ Bila Tahap 0 menunjukkan `contract.mexc.com` gagal, isi juga mirror `https://contract.mexc.fm` dan `wss://contract.mexc.fm/edge` di sana, lalu restart bot; sebelum itu status feed wajar belum tersambung.
 
 Agent mengecek tanpa membuka nilai:
 
 ```bash
-for k in DATABASE_URL NANOGPT_API_KEY LLM_MODEL; do
+for k in DATABASE_URL; do
   v=$(grep "^$k=" .env | cut -d= -f2-); [ -n "$v" ] && echo "$k terisi" || echo "$k kosong"; done
 ```
 
@@ -166,9 +165,9 @@ scripts/local.sh status          # khusus cara B
 tail -n 50 data/logs/bot.log     # khusus cara B; cara A: lihat terminal bot
 ```
 
-Sehat bila `"status":"ok"`, `"db":true`, `"feed_connected":true`, `"loops_ok":true` (`degraded` di detik-detik awal wajar). Pemilik membuka `http://127.0.0.1:8001`, login, dan memastikan header **Feed live**, kartu **Status sistem** terisi, dan **Setting → Tes koneksi** (Telegram dan model AI) berhasil.
+Sehat bila `"status":"ok"`, `"db":true`, `"feed_connected":true`, `"loops_ok":true` (`degraded` di detik-detik awal wajar). Pemilik membuka `http://127.0.0.1:8001`, login, dan memastikan header **Feed live**, kartu **Status sistem** terisi, dan di **Setting** tombol **Tes** pada koneksi AI dan **Tes kirim Telegram** berhasil.
 
-Peringatan yang normal di log bila belum diisi: `NANOGPT_API_KEY kosong`, `LLM_MODEL kosong`.
+Peringatan yang normal di log bila belum diisi: `belum ada koneksi LLM aktif`.
 
 ---
 
@@ -241,12 +240,12 @@ Restore: `gunzip -c file.sql.gz | mysql -u root -p btc_ai_bot`.
 
 | Gejala | Penyebab / solusi |
 |---|---|
-| Header **Feed putus**, log `TLS handshake` / `SSL` ke `contract.mexc.com` | ISP memblokir: pakai mirror `.fm` di Setting → Koneksi, lalu restart |
+| Header **Feed putus**, log `TLS handshake` / `SSL` ke `contract.mexc.com` | ISP memblokir: pakai mirror `.fm` di Setting → Telegram & MEXC, lalu restart |
 | `scripts/local.sh venv`: "Butuh Python 3.11+" | pasang Python dari python.org / `brew install python@3.12` |
 | `status` menunjukkan `last exit code` ≠ 0 dan bot terus restart (cara B) | `tail -n 100 data/logs/bot.log`; biasanya MySQL mati atau `DATABASE_URL` salah |
 | `Can't connect to MySQL server on '127.0.0.1'` | start MySQL (Tahap 0), lalu restart bot |
 | `Access denied for user 'btc_user'` | jalankan lagi `scripts/local.sh db` |
 | `address already in use` port 8001 | ada bot lain jalan (manual atau layanan); hentikan salah satunya |
 | Tidak bisa login, "belum ada user login" di log | Tahap 5 |
-| AI tidak pernah memutuskan | isi `NANOGPT_API_KEY` dan `LLM_MODEL`, restart; cek **Setting → Tes model AI** |
+| AI tidak pernah memutuskan | cek **Setting → Koneksi AI**: harus ada yang bertanda Dipakai, lalu klik **Tes** |
 | Bot berhenti saat lid ditutup | normal di macOS; lihat Tahap 9 |
