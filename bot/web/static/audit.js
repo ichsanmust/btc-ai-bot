@@ -1,6 +1,6 @@
 // Audit (spec 6.10): trade list + filters, trade chart with decision markers and stepped SL, decision trail,
 // actual vs held, and the separate "Keputusan tanpa trade" list.
-import { createCandleChart } from "/static/chart.js";
+import { bindDotsToggle, createCandleChart } from "/static/chart.js";
 import { api, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
 
 const WIB_OFFSET = 7 * 3600;
@@ -712,6 +712,7 @@ $("audit-tf").addEventListener("click", (ev) => {
   for (const b of $("audit-tf").querySelectorAll("button")) b.classList.toggle("on", b.dataset.tf === tf);
   if (view.detail) drawChart(view.detail, ++view.token);
 });
+bindDotsToggle($("dots-toggle"), $("chart"));
 $("chart-reset").addEventListener("click", () => chart.resetView());
 $("trade-filters").addEventListener("change", loadTrades);
 $("trade-filters").addEventListener("submit", (ev) => ev.preventDefault());

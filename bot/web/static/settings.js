@@ -30,8 +30,8 @@ const GROUPS = [
       hint: "dipakai saat periode paper baru dimulai" },
   ] },
   { title: "Telegram & MEXC", summary: (s) => `Telegram ${s.telegram_bot_token_set && s.telegram_chat_id_set ? "terisi" : "belum diisi"} · ${hostOf(s.mexc_base_url)}`, fields: [
-    { key: "telegram_bot_token", label: "Token bot Telegram", secret: true },
-    { key: "telegram_chat_id", label: "Chat ID Telegram", secret: true },
+    { key: "telegram_bot_token", label: "Token bot Telegram", secret: true, clear: "Hapus token tersimpan" },
+    { key: "telegram_chat_id", label: "Chat ID Telegram", secret: true, clear: "Hapus chat ID tersimpan" },
     { key: "mexc_base_url", label: "Alamat REST MEXC", scheme: "https://", restart: true },
     { key: "mexc_ws_url", label: "Alamat WebSocket MEXC", scheme: "wss://", restart: true },
   ] },
@@ -78,11 +78,23 @@ function fieldRow(f, s) {
   const input = fieldInput(f, s);
   const hint = [f.min !== undefined ? `${f.min}–${f.max}` : "", f.hint || "", f.restart ? "perlu restart bot" : ""]
     .filter(Boolean).join(" · ");
-  return el("div", { class: "field" },
+  const field = el("div", { class: "field" },
     el("label", { for: input.id, text: f.label }),
     input,
     hint ? el("span", { class: "hint", text: hint }) : null,
     el("p", { class: "error", "data-error": f.key }));
+  return f.clear && s[`${f.key}_set`] ? el("div", {}, field, clearToggle(f, input)) : field;
+}
+
+/** Toggle hapus nilai rahasia yang tersimpan; baru terjadi saat Simpan ditekan. */
+function clearToggle(f, input) {
+  const hint = input.placeholder;
+  const box = el("input", { type: "checkbox", name: `clear_${f.key}`, onchange: () => {
+    input.disabled = box.checked;
+    if (box.checked) input.value = "";
+    input.placeholder = box.checked ? "akan dihapus saat Simpan" : hint;
+  } });
+  return el("label", { class: "check" }, box, el("span", { text: f.clear }));
 }
 
 function groupBox(g, s, open) {
@@ -111,7 +123,8 @@ function readSettings(form) {
   for (const f of FIELDS) {
     const raw = form.elements[f.key].value.trim();
     if (f.secret) {
-      if (raw) values[f.key] = raw;
+      if (form.elements[`clear_${f.key}`]?.checked) values[f.key] = null;
+      else if (raw) values[f.key] = raw;
       continue;
     }
     if (f.scheme) {

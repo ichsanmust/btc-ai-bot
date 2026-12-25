@@ -350,6 +350,14 @@ html, .feed, .scroll {
   color: var(--muted); font-size: var(--fs-xs);
 }
 
+.dots-toggle {
+  padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer;
+}
+.dots-toggle:hover { text-decoration: underline; }
+.dots-off .chart-dots, .dots-off .chart-tip { display: none; }
+.legend.dots-off span:has(> .leg-dot) { opacity: .4; }
+@media (max-width: 767px) { .dots-toggle { padding: 10px 0; margin: -10px 0; } }
+
 /* ---- lists and tables ---- */
 .feed { max-height: 360px; overflow-y: auto; }
 .feed-row {

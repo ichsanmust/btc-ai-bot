@@ -92,3 +92,19 @@ def test_replay_reads_only_trading_values_from_the_bot_database(tmp_path):
     e = es.with_trading_from_db(before)
     assert (e.taker_fee_pct, e.mmr_fallback, e.slippage_pct) == (0.08, 0.005, 0.03)  # belum tersimpan = tetap
     assert e.telegram_bot_token == "" and before.taker_fee_pct == 0.02
+
+
+def test_cleared_secret_stays_empty_even_if_env_still_has_it(session):
+    es.init_from_env(session, env(telegram_bot_token=TOKEN, telegram_chat_id="-1001"))
+    es.save(session, es.validate({"telegram_bot_token": None}))
+    e = env(telegram_bot_token=TOKEN)
+    es.init_from_env(session, e)
+    assert e.telegram_bot_token == "" and e.telegram_chat_id == "-1001"
+    out = es.public(session, e)
+    assert out["telegram_bot_token_set"] is False and out["telegram_chat_id_set"] is True
+
+
+def test_only_secrets_can_be_cleared():
+    for key in ("taker_fee_pct", "mexc_base_url"):
+        with pytest.raises(ValueError, match=f"^{key}: "):
+            es.validate({key: None})

@@ -38,6 +38,8 @@ def _clean(key: str, value):
         if not lo <= value <= hi:
             raise ValueError(f"{key}: di luar rentang {lo}-{hi}")
         return float(value)
+    if value is None and key in SECRETS:
+        return ""  # hapus; tersimpan sebagai teks kosong supaya nilai .env lama tidak disalin lagi
     if not isinstance(value, str):
         raise ValueError(f"{key}: harus teks")
     value = value.strip()

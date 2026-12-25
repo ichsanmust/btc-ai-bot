@@ -1,5 +1,5 @@
 // Dashboard (spec 6.10): live chart, AI / T1 / Daily Brake cards, recent activity, period summary.
-import { createCandleChart } from "/static/chart.js";
+import { bindDotsToggle, createCandleChart } from "/static/chart.js";
 import { onStatusMessage, startStatusCard } from "/static/status-card.js";
 import { api, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
 
@@ -494,6 +494,7 @@ $("tf").addEventListener("click", (ev) => {
   localStorage.setItem(TF_KEY, tf);
   loadChart();
 });
+bindDotsToggle($("dots-toggle"), $("chart"));
 $("chart-reset").addEventListener("click", () => chart.resetView());
 
 let opened = false;
