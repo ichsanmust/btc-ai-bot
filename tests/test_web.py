@@ -323,6 +323,14 @@ def test_login_logout_password_and_pages(rig, sf):
     assert r.status_code == 429
 
 
+def test_clearing_telegram_token_applies_live(rig):
+    login(rig.client)
+    r = rig.client.post("/api/settings", json={"telegram_bot_token": None}, headers=ORIGIN)
+    assert r.status_code == 200
+    assert r.json()["telegram_bot_token_set"] is False and r.json()["telegram_chat_id_set"] is True
+    assert rig.runner.notifier.configured == ("", SECRETS["telegram_chat_id"])
+
+
 def test_no_secrets_in_responses(rig):
     login(rig.client)
     for path in ("/api/state", "/api/settings", "/api/health"):
