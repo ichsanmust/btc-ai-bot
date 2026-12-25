@@ -71,3 +71,13 @@ def test_every_page_opens_live_feed():
         js = path.read_text()
         if path.name != "shell.js" and "initShell(" in js:
             assert "connectWs(" in js, f"{path.name}: initShell tanpa connectWs, topbar macet di Menyambung…"
+
+
+def test_every_setting_has_info():
+    """Setiap isian di halaman Setting punya penjelasan untuk ikon info."""
+    js = (STATIC / "settings.js").read_text()
+    groups = js[js.index("const GROUPS"):js.index("const FIELDS")]
+    fields = re.split(r'\{ key: "', groups)[1:]
+    assert len(fields) >= 19
+    for f in fields:
+        assert re.search(r'info: "[^"]{20,}"', f), f.split('"')[0]

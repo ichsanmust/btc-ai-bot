@@ -1,39 +1,59 @@
 // Setting (spec 6.10): BotSettings form with ranges, new paper period, password change.
 import { api, connectWs, el, fmtWib, initShell, setBotEnabled } from "/static/shell.js";
+import { infoIcon } from "/static/info.js";
 
 // Ranges mirror bot/settings_store.py _RANGES and bot/env_settings.py; the server validates again (422 "<field>: ...").
 // Semua grup terlipat dan menampilkan ringkasan nilainya, supaya halaman tetap pendek.
 const pct = (v) => `${v}%`;
 const GROUPS = [
   { title: "Risiko", summary: (s) => `${pct(s.risk_per_trade_pct)} per trade · leverage maks ${s.max_leverage}×`, fields: [
-    { key: "risk_per_trade_pct", label: "Risk per trade (%)", min: 0.1, max: 5, step: 0.1 },
-    { key: "max_leverage", label: "Maks leverage", min: 1, max: 100, int: true },
-    { key: "min_rr", label: "Min R:R", min: 1, max: 5, step: 0.1 },
-    { key: "max_daily_loss_pct", label: "Maks rugi harian (%)", min: 1, max: 20, step: 0.1 },
-    { key: "max_entries_per_day", label: "Maks entry per hari", min: 1, max: 20, int: true },
-    { key: "max_losing_streak", label: "Maks rugi berturut", min: 1, max: 10, int: true },
+    { key: "risk_per_trade_pct", label: "Risk per trade (%)", min: 0.1, max: 5, step: 0.1,
+      info: "Berapa persen saldo akun AI yang hilang kalau satu trade kena stop loss (belum termasuk fee dan slippage). Contoh: saldo 1.000 USDT dan risk 1% berarti rugi sekitar 10 USDT. Ukuran posisi dihitung otomatis dari angka ini. Akun T1 dan T1-LONG tetap memakai 1%." },
+    { key: "max_leverage", label: "Maks leverage", min: 1, max: 100, int: true,
+      info: "Batas leverage tertinggi untuk semua akun. Bot memilih leverage terendah yang cukup untuk ukuran posisinya. Kalau butuh lebih dari batas ini, entry dibatalkan." },
+    { key: "min_rr", label: "Min R:R", min: 1, max: 5, step: 0.1,
+      info: "Perbandingan minimal antara target untung dan risiko rugi. Contoh: 1,5 berarti jarak ke take profit minimal 1,5 kali jarak ke stop loss. Entry AI di bawah angka ini ditolak." },
+    { key: "max_daily_loss_pct", label: "Maks rugi harian (%)", min: 1, max: 20, step: 0.1,
+      info: "Kalau rugi bersih dari trade yang sudah ditutup hari ini mencapai persen ini dari saldo awal hari, AI berhenti membuka posisi baru sampai hari berganti (00.00 WIB). Posisi yang masih terbuka tidak ikut dihitung." },
+    { key: "max_entries_per_day", label: "Maks entry per hari", min: 1, max: 20, int: true,
+      info: "Jumlah entry AI paling banyak dalam satu hari WIB. Order limit yang akhirnya tidak terisi juga dihitung." },
+    { key: "max_losing_streak", label: "Maks rugi berturut", min: 1, max: 10, int: true,
+      info: "Kalau AI rugi sebanyak ini berturut-turut dalam satu hari WIB, entry baru dihentikan sampai hari berganti. Satu trade yang tidak rugi mengulang hitungan dari nol." },
   ] },
   { title: "Waktu", summary: (s) => `posisi maks ${s.max_hold_hours} jam · cooldown ${s.sl_cooldown_minutes} menit`, fields: [
-    { key: "max_hold_hours", label: "Maks lama posisi (jam)", min: 1, max: 72, int: true },
-    { key: "sl_cooldown_minutes", label: "Cooldown setelah SL (menit)", min: 0, max: 1440, int: true },
-    { key: "reentry_window_minutes", label: "Jendela re-entry (menit)", min: 0, max: 720, int: true },
+    { key: "max_hold_hours", label: "Maks lama posisi (jam)", min: 1, max: 72, int: true,
+      info: "Posisi AI yang masih terbuka setelah selama ini ditutup otomatis di harga pasar, untung atau rugi. Perubahan hanya berlaku untuk posisi baru." },
+    { key: "sl_cooldown_minutes", label: "Cooldown setelah SL (menit)", min: 0, max: 1440, int: true,
+      info: "Waktu tunggu setelah AI kena stop loss sebelum boleh membuka posisi baru biasa. Re-entry dan pembalikan arah tidak ikut menunggu. Isi 0 untuk tanpa jeda." },
+    { key: "reentry_window_minutes", label: "Jendela re-entry (menit)", min: 0, max: 720, int: true,
+      info: "Setelah kena stop loss, harga kadang cepat berbalik ke arah semula. Selama waktu ini, kalau harga kembali melewati level SL, AI ditanya sekali lagi apakah mau masuk lagi. Makin besar angkanya, makin lama peluang itu ditunggu." },
   ] },
   { title: "Simulasi paper", summary: (s) => `taker ${pct(s.taker_fee_pct)} · maker ${pct(s.maker_fee_pct)} · slippage ${pct(s.slippage_pct)}`,
     note: "Biaya baru langsung dipakai semua akun, termasuk saat posisi yang sudah terbuka ditutup.", fields: [
-    { key: "taker_fee_pct", label: "Fee taker (%)", min: 0, max: 1, step: 0.001 },
-    { key: "maker_fee_pct", label: "Fee maker (%)", min: 0, max: 1, step: 0.001 },
-    { key: "slippage_pct", label: "Slippage (%)", min: 0, max: 1, step: 0.001 },
-    { key: "liq_buffer_pct", label: "Jarak aman likuidasi (%)", min: 0, max: 5, step: 0.05, hint: "jarak likuidasi di luar SL" },
+    { key: "taker_fee_pct", label: "Fee taker (%)", min: 0, max: 1, step: 0.001,
+      info: "Biaya simulasi untuk order yang langsung dieksekusi: entry market, stop loss, dan penutupan di harga pasar. Dihitung dari nilai posisi, bukan dari margin." },
+    { key: "maker_fee_pct", label: "Fee maker (%)", min: 0, max: 1, step: 0.001,
+      info: "Biaya simulasi untuk order yang menunggu di harga tertentu: entry limit dan take profit. Dihitung dari nilai posisi, bukan dari margin." },
+    { key: "slippage_pct", label: "Slippage (%)", min: 0, max: 1, step: 0.001,
+      info: "Selisih antara harga yang terlihat dan harga yang didapat. Simulasi membuat harga entry market, stop loss, dan penutupan pasar lebih buruk sebesar persen ini. Entry limit dan take profit tidak terkena." },
+    { key: "liq_buffer_pct", label: "Jarak aman likuidasi (%)", min: 0, max: 5, step: 0.05, hint: "jarak likuidasi di luar SL",
+      info: "Harga likuidasi harus berada di luar stop loss dengan jarak minimal sebesar persen ini, supaya posisi kena SL dulu sebelum terlikuidasi. Kalau tidak terpenuhi, entry dibatalkan." },
     { key: "mmr_fallback", label: "MMR cadangan", min: 0.0001, max: 0.1, step: 0.0001, restart: true,
-      hint: "0.004 = 0,4%; dipakai bila MEXC tidak menjawab" },
+      hint: "0.004 = 0,4%; dipakai bila MEXC tidak menjawab",
+      info: "Maintenance margin rate: margin minimal yang diminta bursa, dipakai untuk menghitung harga likuidasi. Bot mengambil angka aslinya dari MEXC saat start; nilai ini hanya dipakai kalau pengambilan itu gagal." },
     { key: "paper_start_equity", label: "Equity awal paper (USDT)", min: 100, max: 1000000, step: 1,
-      hint: "dipakai saat periode paper baru dimulai" },
+      hint: "dipakai saat periode paper baru dimulai",
+      info: "Saldo awal akun AI, T1, dan T1-LONG setiap kali periode paper baru dimulai. Mengubahnya tidak mengubah saldo periode yang sedang berjalan." },
   ] },
   { title: "Telegram & MEXC", summary: (s) => `Telegram ${s.telegram_bot_token_set && s.telegram_chat_id_set ? "terisi" : "belum diisi"} · ${hostOf(s.mexc_base_url)}`, fields: [
-    { key: "telegram_bot_token", label: "Token bot Telegram", secret: true, clear: "Hapus token tersimpan" },
-    { key: "telegram_chat_id", label: "Chat ID Telegram", secret: true, clear: "Hapus chat ID tersimpan" },
-    { key: "mexc_base_url", label: "Alamat REST MEXC", scheme: "https://", restart: true },
-    { key: "mexc_ws_url", label: "Alamat WebSocket MEXC", scheme: "wss://", restart: true },
+    { key: "telegram_bot_token", label: "Token bot Telegram", secret: true, clear: "Hapus token tersimpan",
+      info: "Kunci bot Telegram yang mengirim notifikasi. Didapat dari @BotFather di Telegram, bentuknya angka:huruf. Tanpa token, notifikasi tidak dikirim. Setelah disimpan, nilainya tidak ditampilkan lagi." },
+    { key: "telegram_chat_id", label: "Chat ID Telegram", secret: true, clear: "Hapus chat ID tersimpan",
+      info: "Tujuan notifikasi: ID chat pribadi atau grup (angka, untuk grup biasanya diawali minus), atau @nama channel. Setelah menyimpan, coba tombol Tes kirim Telegram." },
+    { key: "mexc_base_url", label: "Alamat REST MEXC", scheme: "https://", restart: true,
+      info: "Alamat untuk mengambil data dari MEXC, misalnya candle. Ganti hanya kalau alamat biasa tidak bisa dibuka dan Anda memakai alamat pengganti (mirror)." },
+    { key: "mexc_ws_url", label: "Alamat WebSocket MEXC", scheme: "wss://", restart: true,
+      info: "Alamat untuk menerima harga live dari MEXC. Kalau salah, bot tidak menerima harga langsung. Ganti hanya kalau memakai alamat pengganti (mirror)." },
   ] },
 ];
 const FIELDS = GROUPS.flatMap((g) => g.fields);
@@ -74,12 +94,16 @@ function fieldInput(f, s) {
     min: f.min, max: f.max, step: f.int ? 1 : f.step, value: String(s[f.key]), required: true });
 }
 
+function labelRow(id, label, info) {
+  return el("div", { class: "label-row" }, el("label", { for: id, text: label }), infoIcon(label, info));
+}
+
 function fieldRow(f, s) {
   const input = fieldInput(f, s);
   const hint = [f.min !== undefined ? `${f.min}–${f.max}` : "", f.hint || "", f.restart ? "perlu restart bot" : ""]
     .filter(Boolean).join(" · ");
   const field = el("div", { class: "field" },
-    el("label", { for: input.id, text: f.label }),
+    labelRow(input.id, f.label, f.info),
     input,
     hint ? el("span", { class: "hint", text: hint }) : null,
     el("p", { class: "error", "data-error": f.key }));
@@ -94,7 +118,8 @@ function clearToggle(f, input) {
     if (box.checked) input.value = "";
     input.placeholder = box.checked ? "akan dihapus saat Simpan" : hint;
   } });
-  return el("label", { class: "check" }, box, el("span", { text: f.clear }));
+  return el("label", { class: "check" }, box, el("span", { text: f.clear }),
+    infoIcon(f.clear, "Aktifkan lalu tekan Simpan untuk menghapus nilai yang tersimpan. Notifikasi Telegram berhenti sampai diisi lagi."));
 }
 
 function groupBox(g, s, open) {
@@ -110,7 +135,8 @@ function renderSettings(s) {
   const enabled = el("input", { id: "s-bot_enabled", name: "bot_enabled", type: "checkbox", checked: s.bot_enabled });
   $("settings-fields").replaceChildren(
     el("label", { class: "check", for: enabled.id }, enabled,
-      el("span", {}, "Bot aktif ", el("span", { class: "muted", text: "· nonaktif = tanpa entry baru, posisi terbuka tetap dikelola" }))),
+      el("span", {}, "Bot aktif ", el("span", { class: "muted", text: "· nonaktif = tanpa entry baru, posisi terbuka tetap dikelola" })),
+      infoIcon("Bot aktif", "Saklar untuk entry AI. Kalau dimatikan, AI tidak membuka posisi baru, tetapi posisi yang sudah terbuka tetap dijaga sampai ditutup. Akun pembanding T1 dan T1-LONG tetap berjalan.")),
     el("p", { class: "error", "data-error": "bot_enabled" }),
     ...GROUPS.map((g) => groupBox(g, s, shown.get(g.title) ?? false)));
   $("settings-save").disabled = false;
@@ -392,10 +418,10 @@ async function testLlm(c, btn, where) {
   }
 }
 
-function llmField(name, label, input, hint) {
+function llmField(name, label, input, info, hint) {
   input.id = `llm-${name}`;
   input.name = name;
-  return el("div", { class: "field" }, el("label", { for: input.id, text: label }), input,
+  return el("div", { class: "field" }, labelRow(input.id, label, info), input,
     hint ? el("span", { class: "hint", text: hint }) : null,
     el("p", { class: "error", "data-error": name }));
 }
@@ -419,15 +445,22 @@ function editLlm(c) {
   const form = el("form", { novalidate: true },
     el("div", { class: "modal-body" },
       el("h3", { class: "modal-title", text: c ? "Ubah koneksi AI" : "Tambah koneksi AI" }),
-      llmField("name", "Nama koneksi", text(c?.name, { maxlength: 60, placeholder: "DeepInfra - Qwen" })),
-      llmField("kind", "Tipe API", kind),
-      llmField("base_url", "URL", url),
-      llmField("model", "Model", model),
+      llmField("name", "Nama koneksi", text(c?.name, { maxlength: 60, placeholder: "DeepInfra - Qwen" }),
+        "Nama bebas untuk membedakan koneksi di daftar. Tidak memengaruhi cara kerja AI."),
+      llmField("kind", "Tipe API", kind,
+        "Format yang dipakai penyedia. Pilih Anthropic untuk API Claude langsung; penyedia lain seperti DeepInfra atau NanoGPT memakai OpenAI-compatible."),
+      llmField("base_url", "URL", url,
+        "Alamat API dari dokumentasi penyedia. Contoh untuk tipe yang dipilih tampil di kolom yang kosong."),
+      llmField("model", "Model", model,
+        "Nama model persis seperti di daftar model penyedia, termasuk huruf besar-kecil dan garis miring."),
       llmField("thinking", "Thinking", el("select", {}, options(
         { auto: "Bawaan model (tidak dikirim)", on: "Aktif", off: "Mati" }, c?.thinking || "off")),
+        "Apakah model berpikir dulu sebelum menjawab. Bawaan model berarti bot tidak mengirim pilihan ini dan penyedia yang menentukan.",
         "Aktif lebih lambat dan memakai lebih banyak token. Kalau tes ditolak penyedia, pilih bawaan model."),
       llmField("api_key", "API key", el("input", { type: "password", autocomplete: "new-password",
-        placeholder: c ? "tersimpan · isi untuk mengganti" : "" }), "disimpan terenkripsi"),
+        placeholder: c ? "tersimpan · isi untuk mengganti" : "" }),
+        "Kunci rahasia dari akun Anda di penyedia AI; pemakaian ditagih ke akun itu. Setelah disimpan, nilainya tidak ditampilkan lagi.",
+        "disimpan terenkripsi"),
       msg),
     el("div", { class: "modal-actions" },
       el("button", { class: "btn", type: "button", text: "Batal", onclick: close }), saveBtn));
@@ -454,7 +487,21 @@ function editLlm(c) {
   form.elements.name.focus();
 }
 
+const PASSWORD_INFO = {
+  "pw-old": "Password yang sekarang dipakai untuk login ke halaman ini.",
+  "pw-new": "Password login yang baru, minimal 10 karakter. Setelah diganti, perangkat lain yang sedang login otomatis keluar.",
+  "pw-confirm": "Ketik ulang password baru untuk memastikan tidak salah ketik.",
+};
+
+function addPasswordInfo() {
+  for (const [id, info] of Object.entries(PASSWORD_INFO)) {
+    const label = document.querySelector(`label[for="${id}"]`);
+    label.replaceWith(labelRow(id, label.textContent, info));
+  }
+}
+
 // ---- wiring ----------------------------------------------------------------------------------
+addPasswordInfo();
 $("settings-form").addEventListener("submit", saveSettings);
 $("password-form").addEventListener("submit", changePassword);
 $("period-new").addEventListener("click", newPeriod);
