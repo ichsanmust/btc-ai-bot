@@ -34,7 +34,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
-- `d1b85b6` Chart Dashboard dan Audit: tombol Sembunyikan/Tampilkan titik diganti ikon mata, dicoret saat titik tersembunyi (hanya tampilan). Deploy: belum
+- `d1b85b6` Chart Dashboard dan Audit: tombol Sembunyikan/Tampilkan titik diganti ikon mata, dicoret saat titik tersembunyi (hanya tampilan). Deploy: lokal sejak 25 Des 09:20
 - `beafde0` Kartu posisi Dashboard menampilkan margin serta perkiraan hasil USDT di SL terkini dan di TP (harga live kalau TP dilepas); Audit menampilkan harga keluar, leverage, size, dan margin tiap trade (hanya tampilan, perilaku bot tidak berubah). Deploy: lokal sejak 25 Des 09:12
 - `ae27091` Pesan Telegram dirapikan: baris pertama (tebal) berisi akun, arah, kejadian, dan harga atau hasil; label [PAPER] dan kode internal dihapus; pesan di atas 4.096 karakter dipotong supaya tetap terkirim. Feed aktivitas Dashboard ikut memakai teks ini. Logika trading dan syarat pengiriman tidak berubah. Detail: [`bot/notifier.py`](../bot/notifier.py). Deploy: lokal sejak 25 Des 09:12
 - `490bffd` Halaman Setting: ikon i di setiap isian (termasuk form koneksi AI dan ganti password); arahkan mouse atau klik untuk membaca maksud isian itu (hanya tampilan, perilaku bot tidak berubah). Deploy: lokal sejak 25 Des 08:51
