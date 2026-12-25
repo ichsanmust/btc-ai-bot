@@ -45,7 +45,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Dokumen
 
-- Panduan VPS: port bot sama di Mac dan VPS (8001). MEXC AI Setup Scanner dipensiunkan dulu (dibackup lalu dimatikan, data tidak dihapus) setelah dipastikan tidak ada posisi atau order asli. Detail: [`deploy-vps-existing.md`](deploy-vps-existing.md)
+- Panduan VPS: port bot sama di Mac dan VPS (8001), dan dipasang berdampingan dengan BTC Trade and Investment (8002). Detail: [`deploy-vps-existing.md`](deploy-vps-existing.md)
 
 ## 2026-12-24
 
