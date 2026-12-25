@@ -29,11 +29,12 @@ git log --oneline -- bot/risk_guard.py
 
 ### Perbaikan bug
 
-- `cd780e8` Dashboard: kartu Posisi AI tidak lagi menampilkan tulisan "null" saat order limit AI menunggu fill atau alasan entry kosong (hanya tampilan, perilaku bot tidak berubah). Deploy: belum
+- `cd780e8` Dashboard: kartu Posisi AI tidak lagi menampilkan tulisan "null" saat order limit AI menunggu fill atau alasan entry kosong (hanya tampilan, perilaku bot tidak berubah). Deploy: lokal sejak 25 Des
 - `0ff108c` Halaman Setting di HP: bar Simpan tidak lagi menutupi baris terakhir form (hanya tampilan, perilaku bot tidak berubah). Deploy: lokal sejak 25 Des 06:02
 
 ### Fitur
 
+- `77b9de0` Persiapan VPS: `scripts/db.py` (backup, file update bertanggal, status, apply), folder `database/`, prompt untuk agent VPS (deploy pertama dan update rutin), dan aturan lokal atau VPS di `CLAUDE.md`. Panduan deploy mendukung impor database dari Mac, port di VPS bersama menjadi 8003, dan file backup harian hanya bisa dibaca root. Detail: [`database/README.md`](../database/README.md), [`prompt-agent-vps.md`](prompt-agent-vps.md). Deploy: tidak mengubah bot yang jalan; VPS belum
 - `88235ed` Halaman Setting: toggle Hapus token tersimpan dan Hapus chat ID tersimpan di grup Telegram & MEXC, berlaku saat Simpan tanpa restart. Tanpa salah satunya, bot tidak mengirim notifikasi Telegram. Detail: [`bot/env_settings.py`](../bot/env_settings.py). Deploy: belum
 - `f29c6e1` Chart Dashboard dan Audit: tombol Sembunyikan/Tampilkan titik di legenda untuk titik aktivitas Entry Agent, Position Manager, dan Exit; pilihan diingat di browser dan berlaku di kedua halaman (hanya tampilan). Deploy: lokal sejak 25 Des 07:59
 - `e6e1801` Halaman Setting: kartu Koneksi AI di kanan hanya menampilkan koneksi yang dipakai dan tombol Tes; tambah, pakai, ubah, dan hapus koneksi pindah ke tabel terlipat Kelola koneksi AI di Pengaturan bot (hanya tampilan). Deploy: lokal sejak 25 Des 07:51

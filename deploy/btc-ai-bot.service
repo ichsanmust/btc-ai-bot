@@ -15,9 +15,26 @@ RestartSec=5
 KillSignal=SIGTERM
 TimeoutStopSec=15
 
-# Hardening dasar
+# Hardening: sistem file read-only kecuali data/ (harus sudah ada, berisi llm.key), tanpa akses /home, kernel, perangkat.
 NoNewPrivileges=true
 PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/btc-ai-bot/data
+ProtectHome=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

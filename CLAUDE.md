@@ -29,5 +29,11 @@
 - Brief subagent harus padat dan lengkap supaya subagent tidak menjelajah repo sendiri: teks task dari plan (bukan seluruh plan), file dan baris yang relevan, keputusan yang sudah diambil, perintah test, dan apa yang harus dilaporkan balik.
 - Task berikutnya dengan model yang sama dan file yang berkaitan dikirim ke subagent yang sudah ada lewat SendMessage, bukan subagent baru, supaya konteksnya terpakai ulang. Subagent baru hanya untuk model yang berbeda, area kode yang lain, atau saat konteks subagent lama sudah terlalu panjang.
 
+## Lokal atau VPS, dan perubahan database
+- Setiap kali minta persetujuan merge atau push ke `main`, tanyakan ke pemilik repo: bot sudah di VPS atau masih di lokal?
+- **Masih di lokal:** tidak perlu file di `database/update/`. Kalau perubahannya menyentuh database, backup dulu (`.venv/bin/python scripts/db.py backup --full-only --out data/backups`). Pemasangan pertama di VPS memakai backup penuh. Perubahan struktur tetap lewat migrasi Alembic.
+- **Sudah di VPS:** setiap perubahan tabel, kolom, atau data wajib punya file bertanggal sampai menit di `database/update/`, dibuat dengan `.venv/bin/python scripts/db.py new <nama>` (struktur: buat migrasi Alembic dulu, lalu tambah `--revision <revisi>`). Aturan lengkap: [`database/README.md`](database/README.md). Update di VPS memakai Prompt 2 di [`docs/prompt-agent-vps.md`](docs/prompt-agent-vps.md).
+- Repo ini publik: file `database/init/*_full.sql.gz`, `data/llm.key`, dan rahasia lain tidak boleh di-commit.
+
 ## Test
 - Jalankan `.venv/bin/pytest` sebelum minta persetujuan merge.

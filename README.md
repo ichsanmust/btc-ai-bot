@@ -48,6 +48,10 @@ Buka `http://127.0.0.1:8001`, login. Migrasi database jalan otomatis. Cek keseha
 
 `COOKIE_SECURE=true` hanya untuk akses lewat HTTPS (VPS); di lokal HTTP biarkan `false`.
 
+## Database dan VPS
+
+Backup, file perubahan database, dan cara menjalankannya: [`database/README.md`](database/README.md). Prompt siap pakai untuk Claude CLI di VPS (deploy pertama dan update rutin): [`docs/prompt-agent-vps.md`](docs/prompt-agent-vps.md).
+
 ## Tes
 
 ```bash
