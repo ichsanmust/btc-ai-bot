@@ -373,13 +373,20 @@ export function createCandleChart(el, opts = {}) {
 }
 
 const DOTS_KEY = "btcbot.dots";
+const eyeSvg = (inner) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+const EYE = '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
+const EYE_ON = eyeSvg(EYE);
+const EYE_OFF = eyeSvg(`${EYE}<path d="M4 3l16 18"/>`);
 
-/** Tombol tampil/sembunyi titik aktivitas di chart `el`; pilihan diingat dan sama di Dashboard dan Audit. */
+/** Ikon mata (dicoret saat tersembunyi) untuk tampil/sembunyi titik aktivitas di chart `el`; pilihan diingat dan sama di Dashboard dan Audit. */
 export function bindDotsToggle(btn, el) {
   const apply = (hidden) => {
     el.parentElement.classList.toggle("dots-off", hidden);
     btn.parentElement.classList.toggle("dots-off", hidden);
-    btn.textContent = hidden ? "Tampilkan titik" : "Sembunyikan titik";
+    btn.innerHTML = hidden ? EYE_OFF : EYE_ON;
+    btn.title = hidden ? "Tampilkan titik" : "Sembunyikan titik";
+    btn.setAttribute("aria-label", btn.title);
   };
   btn.addEventListener("click", () => {
     const hidden = localStorage.getItem(DOTS_KEY) !== "off";
