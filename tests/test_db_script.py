@@ -1,4 +1,6 @@
+import gzip
 import importlib.util
+import re
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -97,3 +99,60 @@ def test_commands_refuse_a_non_mysql_database(monkeypatch):
     for cmd in ("status", "apply", "backup"):
         with pytest.raises(SystemExit, match="MySQL"):
             db.main([cmd])
+
+
+def dump(tmp_path, revision="0001", tables=("trades", "bot_state", "users", "alembic_version")):
+    f = tmp_path / "x_full.sql.gz"
+    sql = "".join(f"CREATE TABLE `{t}` (\n);\n" for t in tables) + f"INSERT INTO `alembic_version` VALUES ('{revision}');\n"
+    f.write_bytes(gzip.compress(sql.encode()))
+    return f
+
+
+def test_restore_accepts_only_full_dumps_of_this_app(tmp_path):
+    assert db.read_dump(dump(tmp_path))[1:] == (set(("trades", "bot_state", "users", "alembic_version")), "0001")
+    with pytest.raises(SystemExit, match="bukan backup penuh"):
+        db.read_dump(dump(tmp_path, tables=("transactions", "drafts", "users", "alembic_version")))
+    cut = dump(tmp_path)
+    cut.write_bytes(cut.read_bytes()[:-12])
+    with pytest.raises(SystemExit, match="tidak bisa dibaca"):
+        db.read_dump(cut)
+
+
+def test_restore_checks_before_dropping():
+    db.check_restore({"bot_state", "db_updates"}, {"users"}, "0001")
+    with pytest.raises(SystemExit, match="app lain"):
+        db.check_restore({"users", "drafts"}, {"users"}, "0001")
+    with pytest.raises(SystemExit, match="lebih baru"):
+        db.check_restore(set(), {"users"}, "9999")
+
+
+def test_restore_without_yes_changes_nothing(tmp_path):
+    url = f"sqlite:///{tmp_path / 'r.db'}"
+    e = sa.create_engine(url)
+    with e.begin() as c:
+        c.execute(sa.text("CREATE TABLE users (v INTEGER)"))
+    said = []
+    assert db.restore(url, dump(tmp_path), out=said.append) is False
+    assert sa.inspect(e).get_table_names() == ["users"] and "--yes" in said[-1]
+
+
+def test_restore_needs_the_app_stopped(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "_app_running", lambda *a: True)
+    monkeypatch.setattr(db, "restore", lambda *a: pytest.fail("tidak boleh jalan"))
+    with pytest.raises(SystemExit, match="masih jalan"):
+        db.main(["restore", str(dump(tmp_path)), "--yes"])
+
+
+def test_two_backups_in_one_minute(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "_dump", lambda *a: b"x")
+    monkeypatch.setattr(db, "stamp", lambda: "2026-12-25_1607")
+    first, second = (db.backup("mysql+pymysql://u:p@h/x", tmp_path, True)[0] for _ in range(2))
+    assert first.name == "2026-12-25_1607_full.sql.gz" and second.exists() and second != first
+
+
+@pytest.mark.parametrize("doc", ["deploy-vps.md", "deploy-vps-existing.md"])
+def test_update_stops_at_the_first_failure(doc):
+    """Backup yang gagal tidak boleh diikuti git pull."""
+    text = (ROOT / "docs" / doc).read_text()
+    blocks = [b for b in re.findall(r"```bash\n(.*?)```", text, re.S) if "git pull --ff-only" in b]
+    assert len(blocks) == 1 and blocks[0].startswith("(\nset -e") and blocks[0].endswith(")\n")

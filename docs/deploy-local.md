@@ -227,7 +227,23 @@ Lalu restart bot: cara A Ctrl+C dan jalankan lagi; cara B `scripts/local.sh rest
 
 Hasilnya `data/backups/<waktu>_full.sql.gz` (hanya bisa dibaca pemilik, tidak masuk git). Isinya rahasia: token Telegram, hash password, dan API key terenkripsi. `data/llm.key` tidak ikut; salin terpisah bila perlu.
 
-Restore **menghapus isi database sekarang**, jadi matikan bot dulu: `gunzip -c file.sql.gz | mysql -u root -p btc_ai_bot`.
+### Mengembalikan backup
+
+Restore **mengganti seluruh isi database** app ini dengan isi file. Saldo paper, trade, dan posisi terbuka kembali ke keadaan saat backup dibuat. Matikan aplikasi dulu, lalu lihat rencananya (belum mengubah apa pun):
+
+```bash
+.venv/bin/python scripts/db.py restore data/backups/<file>_full.sql.gz
+```
+
+Bila nama database dan filenya benar, jalankan dengan `--yes`:
+
+```bash
+.venv/bin/python scripts/db.py restore data/backups/<file>_full.sql.gz --yes
+```
+
+Database diambil dari `.env`. Isi sekarang disimpan dulu di `data/backups/<waktu>_sebelum_restore_full.sql.gz`, dan backup dari versi lama langsung dimigrasikan. Perintah ini berhenti tanpa mengubah apa pun bila aplikasi masih jalan, file bukan backup app ini, atau database berisi tabel app lain. Setelahnya login ulang.
+
+Jangan mengimpor file langsung dengan `mysql` ke database yang sudah dipakai: tabel yang lebih baru dari backup tertinggal, dan aplikasi gagal start.
 
 ---
 
