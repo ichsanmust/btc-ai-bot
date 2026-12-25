@@ -266,8 +266,9 @@ function renderAI(t) {
   }
   head.replaceChildren(sideSpan(t.side), ` · ${t.category}`, t.status === "PENDING" ? " · menunggu fill" : "");
   body.className = "sec-body";
-  body.replaceChildren(kv(tradeRows(t, "AI")), ageBar(t),
-    t.ai_reason ? el("div", { class: "reason" }, el("span", { class: "who", text: "Entry Agent" }), el("div", { text: t.ai_reason })) : null);
+  const reason = t.ai_reason
+    ? el("div", { class: "reason" }, el("span", { class: "who", text: "Entry Agent" }), el("div", { text: t.ai_reason })) : null;
+  body.replaceChildren(...[kv(tradeRows(t, "AI")), ageBar(t), reason].filter(Boolean));  // null akan tampil sebagai teks
   const entryPrice = t.status === "PENDING" ? t.entry_price : t.fill_price;
   const trailing = t.trail_active || t.tp == null;
   const slLocked = t.sl_current != null && (t.side === "LONG" ? t.sl_current >= entryPrice : t.sl_current <= entryPrice);
