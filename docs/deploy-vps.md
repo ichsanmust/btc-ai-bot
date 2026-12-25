@@ -188,7 +188,7 @@ Lewati bila database diimpor: akun login sama dengan di Mac.
 Password diketik interaktif dan tidak boleh lewat agent. Pemilik menjalankan sendiri di sesi SSH:
 
 ```bash
-sudo -u btcbot /opt/btc-ai-bot/.venv/bin/python -m bot.cli set-password --username admin
+cd /opt/btc-ai-bot && sudo -u btcbot .venv/bin/python -m bot.cli set-password --username admin
 ```
 
 Agent cukup mengecek user sudah ada:

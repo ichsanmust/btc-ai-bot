@@ -49,6 +49,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Dokumen
 
+- Panduan VPS: perintah `set-password` dan cek tabel sekarang masuk ke folder app dulu, jadi tidak gagal bila dijalankan dari folder lain. Detail: [`deploy-vps.md`](deploy-vps.md) dan [`deploy-vps-existing.md`](deploy-vps-existing.md).
 - Panduan VPS: peta tiga app (BTC AI Bot, BTC Crypto Trade and Investment, Cashflow) dengan aturan saling melindungi dan cek kesehatan semua app sebelum dan sesudah deploy, update, dan rollback. Rollback tidak lagi mengembalikan backup Caddyfile lama, karena blok app lain bisa ikut hilang. Detail: [`deploy-vps-existing.md`](deploy-vps-existing.md)
 - Panduan VPS: port bot sama di Mac dan VPS (8001), dan dipasang berdampingan dengan BTC Trade and Investment (8002). Detail: [`deploy-vps-existing.md`](deploy-vps-existing.md)
 
