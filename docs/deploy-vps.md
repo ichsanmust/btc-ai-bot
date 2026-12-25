@@ -23,7 +23,8 @@ VPS yang sudah menjalankan app lain (mis. MEXC AI Setup Scanner)? Pakai [`deploy
 2. Akses clone repo `https://github.com/ichsanmust/btc-ai-bot` branch `main` (bila private: deploy key SSH atau token, disiapkan pemilik). Direktori instalasi (default `/opt/btc-ai-bot`), user Linux (default `btcbot`).
 3. Boleh membuat password database acak (tidak ditampilkan, hanya ada di `.env`)?
 4. Username login dashboard (default `admin`).
-5. Boleh mengaktifkan firewall `ufw` (port SSH yang sedang dipakai diizinkan dulu)? Pasang backup MySQL harian (Tahap 7)?
+5. Isi database: impor dari Mac atau mulai kosong (Tahap 2)?
+6. Boleh mengaktifkan firewall `ufw` (port SSH yang sedang dipakai diizinkan dulu)? Pasang backup MySQL harian (Tahap 7)?
 
 ---
 
@@ -116,17 +117,50 @@ ALTER USER 'btc_user'@'127.0.0.1' IDENTIFIED BY '${DB_PW}';
 GRANT ALL PRIVILEGES ON btc_ai_bot.* TO 'btc_user'@'127.0.0.1';
 FLUSH PRIVILEGES;
 SQL
-sudo -u btcbot cp .env.example .env
-sudo -u btcbot sed -i \
-  -e "s#^DATABASE_URL=.*#DATABASE_URL=mysql+pymysql://btc_user:${DB_PW}@127.0.0.1:3306/btc_ai_bot?charset=utf8mb4#" \
-  -e "s#^APP_HOST=.*#APP_HOST=127.0.0.1#" \
-  -e "s#^APP_PORT=.*#APP_PORT=8001#" \
-  -e "s#^COOKIE_SECURE=.*#COOKIE_SECURE=true#" \
-  .env
-sudo chmod 600 .env
+sudo install -m 600 -o btcbot -g btcbot .env.example .env
+sudo -u btcbot sed -i -f - .env <<SED
+s#^DATABASE_URL=.*#DATABASE_URL=mysql+pymysql://btc_user:${DB_PW}@127.0.0.1:3306/btc_ai_bot?charset=utf8mb4#
+s#^APP_HOST=.*#APP_HOST=127.0.0.1#
+s#^APP_PORT=.*#APP_PORT=8001#
+s#^COOKIE_SECURE=.*#COOKIE_SECURE=true#
+SED
 unset DB_PW
-sudo -u btcbot .venv/bin/python -m alembic upgrade head
+sudo install -d -m 700 -o btcbot -g btcbot data   # wajib ada sebelum service start; menyimpan llm.key dan backup
 ```
+
+### Isi database: impor dari Mac, atau mulai kosong
+
+Tanyakan pemilik. **Impor hanya untuk pemasangan pertama ke database kosong**: file dump memuat `DROP TABLE`, jadi mengimpornya ke database yang sudah dipakai menghapus data di VPS. Dengan impor, saldo paper, histori trade, posisi terbuka, setting, dan akun login ikut pindah. Mulai kosong = periode paper baru dari nol.
+
+Pemilik menyiapkan filenya di Mac dengan urutan di [`prompt-agent-vps.md`](prompt-agent-vps.md) (**bot di Mac dimatikan dulu**), lalu mengirim `btcbot_full.sql.gz` dan `btcbot_llm.key` ke folder home user SSH. Keduanya rahasia dan sengaja tidak ada di git.
+
+Agent mengimpor di VPS. Blok ini berhenti sendiri bila database tidak kosong:
+
+```bash
+FILE="$HOME/btcbot_full.sql.gz"
+chmod 600 "$FILE"
+N="$(sudo mysql -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='btc_ai_bot'")"
+if [ "$N" != "0" ]; then echo "STOP: database berisi $N tabel, impor dibatalkan"
+elif ! gunzip -t "$FILE"; then echo "STOP: file rusak"
+elif (set -o pipefail; gunzip -c "$FILE" | sudo mysql btc_ai_bot); then echo "impor OK"
+else echo "STOP: impor gagal"; fi
+```
+
+Kunci API AI (hanya bila impor). Tanpa file ini API key yang ikut terimpor tidak bisa dibuka dan harus diisi ulang di Setting:
+
+```bash
+sudo install -m 600 -o btcbot -g btcbot "$HOME/btcbot_llm.key" /opt/btc-ai-bot/data/llm.key
+```
+
+Lalu, baik impor maupun mulai kosong, jalankan migrasi dan update database:
+
+```bash
+cd /opt/btc-ai-bot
+sudo -u btcbot .venv/bin/python -m alembic upgrade head
+sudo -u btcbot .venv/bin/python scripts/db.py apply
+```
+
+Setelah impor: akun login sama dengan di Mac (tahap Akun Login dilewati), token Telegram dan koneksi AI ikut terbawa. **Bot di Mac jangan dinyalakan lagi**: dua bot berjalan berarti dua histori yang berbeda, notifikasi ganda, dan kuota AI terpakai dua kali. Setelah pemilik memastikan datanya benar, hapus `~/btcbot_full.sql.gz` dan `~/btcbot_llm.key` di VPS.
 
 Cek tanpa membuka rahasia (nama variabel dan daftar tabel saja):
 
@@ -135,9 +169,9 @@ sudo grep -oE '^[A-Z_]+=' /opt/btc-ai-bot/.env | tr '\n' ' '; echo
 cd /opt/btc-ai-bot && sudo -u btcbot .venv/bin/python -c "from sqlalchemy import create_engine, inspect; from bot.config import get_env; print(sorted(inspect(create_engine(get_env().database_url)).get_table_names()))"
 ```
 
-Skema dibuat oleh migrasi Alembic; tidak ada file SQL untuk diimpor. Biaya simulasi memakai default dan bisa diubah di halaman Setting.
+Biaya simulasi memakai default dan bisa diubah di halaman Setting.
 
-Setelah bot jalan, **pemilik** mengisi sendiri di halaman Setting: **Kelola koneksi AI** (tipe API, URL, model, API key; klik **Tes** lalu **Pakai**) dan **Telegram & MEXC** (opsional). API key disimpan terenkripsi; kuncinya di `data/llm.key`, yang tidak ikut backup database. Kalau file itu hilang, API key diisi ulang di Setting.
+Bila mulai kosong: setelah bot jalan, **pemilik** mengisi sendiri di halaman Setting: **Kelola koneksi AI** (tipe API, URL, model, API key; klik **Tes** lalu **Pakai**) dan **Telegram & MEXC** (opsional). API key disimpan terenkripsi; kuncinya di `data/llm.key`, yang tidak ikut backup database. Kalau file itu hilang, API key diisi ulang di Setting.
 
 Tanpa koneksi AI aktif, bot tetap menjalankan feed, chart, dan T1 Baseline; AI tidak.
 
@@ -146,6 +180,8 @@ Tanpa koneksi AI aktif, bot tetap menjalankan feed, chart, dan T1 Baseline; AI t
 ---
 
 ## Tahap 3: Akun Login Dashboard (dijalankan pemilik)
+
+Lewati bila database diimpor: akun login sama dengan di Mac.
 
 Password diketik interaktif dan tidak boleh lewat agent. Pemilik menjalankan sendiri di sesi SSH:
 
@@ -237,16 +273,16 @@ Setelah mengisi atau mengubah `.env`: `sudo systemctl restart btc-ai-bot`.
 File kredensial root-only memakai password dari `.env` tanpa mencetaknya, lalu satu baris cron ditambahkan secara non-interaktif:
 
 ```bash
-sudo mkdir -p /opt/backups/btc-ai-bot
-PW="$(sudo grep '^DATABASE_URL=' /opt/btc-ai-bot/.env | sed -E 's#.*://[^:]+:([^@]+)@.*#\1#')"
-sudo bash -c "umask 077; printf '[client]\nhost=127.0.0.1\nuser=btc_user\npassword=%s\n' '$PW' > /root/.btc-backup.cnf"
-unset PW
-LINE='0 3 * * * bash -o pipefail -c '"'"'mysqldump --defaults-extra-file=/root/.btc-backup.cnf --single-transaction btc_ai_bot | gzip > /opt/backups/btc-ai-bot/btc_$(date +\%F).sql.gz && find /opt/backups/btc-ai-bot -name "*.sql.gz" -mtime +14 -delete'"'"''
+sudo install -d -m 700 /opt/backups/btc-ai-bot
+sudo bash -c 'umask 077; PW="$(grep "^DATABASE_URL=" /opt/btc-ai-bot/.env | sed -E "s#.*://[^:]+:([^@]+)@.*#\1#")"; printf "[client]\nhost=127.0.0.1\nuser=btc_user\npassword=%s\n" "$PW" > /root/.btc-backup.cnf'
+LINE='0 3 * * * bash -o pipefail -c '"'"'umask 077; mysqldump --defaults-extra-file=/root/.btc-backup.cnf --single-transaction --no-tablespaces btc_ai_bot | gzip > /opt/backups/btc-ai-bot/btc_$(date +\%F).sql.gz && find /opt/backups/btc-ai-bot -name "*.sql.gz" -mtime +14 -delete'"'"''
 ( sudo crontab -l 2>/dev/null | grep -v 'btc_ai_bot' ; echo "$LINE" ) | sudo crontab -
 sudo crontab -l
 ```
 
-Backup jam 03:00, simpan 14 hari. `pipefail` membuat dump yang gagal berhenti sebelum rotasi, jadi backup lama tidak ikut terhapus. Uji sekali: `sudo bash -o pipefail -c 'mysqldump --defaults-extra-file=/root/.btc-backup.cnf --single-transaction btc_ai_bot | gzip > /tmp/btc_test.sql.gz' && ls -lh /tmp/btc_test.sql.gz`. Sebaiknya salin berkala ke luar VPS.
+Backup jam 03:00, simpan 14 hari. `pipefail` membuat dump yang gagal berhenti sebelum rotasi, jadi backup lama tidak ikut terhapus. Uji sekali: `sudo bash -o pipefail -c 'umask 077; mysqldump --defaults-extra-file=/root/.btc-backup.cnf --single-transaction --no-tablespaces btc_ai_bot | gzip > /opt/backups/btc-ai-bot/uji.sql.gz; ls -lh /opt/backups/btc-ai-bot'`. Sebaiknya salin berkala ke luar VPS.
+
+File backup berisi token Telegram dan API key terenkripsi, jadi hanya root yang boleh membacanya. `data/llm.key` tidak ikut: tanpa file itu, API key diisi ulang di Setting setelah restore.
 
 ---
 
@@ -254,13 +290,22 @@ Backup jam 03:00, simpan 14 hari. `pipefail` membuat dump yang gagal berhenti se
 
 ```bash
 cd /opt/btc-ai-bot
-sudo -u btcbot git pull
+sudo -u btcbot git status --short          # harus kosong
+sudo -u btcbot git rev-parse --short HEAD   # catat: versi untuk rollback
+sudo mysql btc_ai_bot -e "SELECT account, side, status FROM trades WHERE status IN ('OPEN','PENDING')"
+sudo -u btcbot .venv/bin/python scripts/db.py backup --full-only --out data/backups
+sudo -u btcbot git pull --ff-only
 sudo -u btcbot .venv/bin/pip install -r requirements.txt
+sudo -u btcbot .venv/bin/python scripts/db.py status
+sudo -u btcbot .venv/bin/python scripts/db.py apply
 sudo systemctl restart btc-ai-bot
-sleep 8; curl -s http://127.0.0.1:8001/api/health; echo
+sleep 10; curl -s http://127.0.0.1:8001/api/health; echo
 ```
 
-Migrasi database jalan otomatis saat bot start. Posisi terbuka dipulihkan dari candle 1m saat start.
+Jalankan satu per satu dan berhenti bila ada yang gagal. Prompt siap pakai untuk agent: [`prompt-agent-vps.md`](prompt-agent-vps.md).
+
+- **Posisi terbuka:** selama bot mati, SL dan TP tidak dipantau. Saat start, candle 1m yang terlewat diputar ulang, jadi exit tetap tercatat, tetapi keputusan AI selama jeda tidak dikejar. Hindari restart di sekitar pergantian jam (menit 58–03), karena Entry Agent dan Position Manager bekerja saat candle 1h tutup.
+- `db.py apply` menjalankan file baru di `database/update/` (lihat [`database/README.md`](../database/README.md)). Migrasi yang belum jalan juga otomatis dijalankan saat bot start.
 
 ---
 

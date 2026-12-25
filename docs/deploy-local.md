@@ -212,6 +212,7 @@ Bila Mac sempat tidur atau bot mati, saat bot hidup lagi ia memulihkan diri: can
 ```bash
 git pull
 .venv/bin/pip install -r requirements.txt
+.venv/bin/python scripts/db.py apply   # file baru di database/update/
 ```
 
 Lalu restart bot: cara A Ctrl+C dan jalankan lagi; cara B `scripts/local.sh restart`. Migrasi database jalan otomatis saat bot start.
@@ -220,19 +221,13 @@ Lalu restart bot: cara A Ctrl+C dan jalankan lagi; cara B `scripts/local.sh rest
 
 ## Tahap 11: Backup (opsional)
 
-File kredensial khusus (password tidak muncul di command line):
-
 ```bash
-PW=$(grep ^DATABASE_URL= .env | sed -E 's#.*://[^:]+:([^@]+)@.*#\1#')
-( umask 077; printf '[client]\nuser=btc_user\npassword=%s\nhost=127.0.0.1\n' "$PW" > ~/.btc-backup.cnf )
-unset PW
-mkdir -p ~/btc-ai-bot-backup
-DUMP=$(command -v mysqldump || echo /usr/local/mysql/bin/mysqldump)
-"$DUMP" --defaults-extra-file=$HOME/.btc-backup.cnf --single-transaction btc_ai_bot | gzip > ~/btc-ai-bot-backup/btc_ai_bot_$(date +%F).sql.gz
-ls -lh ~/btc-ai-bot-backup | tail -n 3
+.venv/bin/python scripts/db.py backup --full-only --out data/backups
 ```
 
-Restore: `gunzip -c file.sql.gz | mysql -u root -p btc_ai_bot`.
+Hasilnya `data/backups/<waktu>_full.sql.gz` (hanya bisa dibaca pemilik, tidak masuk git). Isinya rahasia: token Telegram, hash password, dan API key terenkripsi. `data/llm.key` tidak ikut; salin terpisah bila perlu.
+
+Restore **menghapus isi database sekarang**, jadi matikan bot dulu: `gunzip -c file.sql.gz | mysql -u root -p btc_ai_bot`.
 
 ---
 

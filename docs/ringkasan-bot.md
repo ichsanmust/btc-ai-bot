@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-25 (koneksi AI dikelola di halaman Setting; biaya, Telegram, dan alamat MEXC diatur di halaman Setting; notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
+Terakhir diperbarui: 2026-12-25 (persiapan VPS: backup, update database, prompt agent; koneksi AI dikelola di halaman Setting; biaya, Telegram, dan alamat MEXC diatur di halaman Setting; notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -9,7 +9,7 @@ Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap per
 - Bot **paper trading** BTC_USDT futures intraday, data publik MEXC. Tidak ada order sungguhan dan tidak ada API key MEXC.
 - Tiga akun paper: **AI**, **T1** (pembanding), dan **T1-LONG** (T1 tanpa short). Modal simulasi awal $1.000 per akun (`paper_start_equity`).
 - AI lewat NanoGPT, model `qwen/qwen3.5-397b-a17b`. Koneksi AI dikelola di Setting: beberapa koneksi bisa disimpan (OpenAI-compatible atau Anthropic, thinking bawaan/aktif/mati), satu yang dipakai, ganti tanpa restart. API key terenkripsi di database, kuncinya di `data/llm.key`. Setiap keputusan mencatat modelnya, jadi hasil paper bisa dipisah per model.
-- Dijalankan di Mac lokal (manual: `caffeinate -is .venv/bin/python -m bot`); VPS belum.
+- Dijalankan di Mac lokal (manual: `caffeinate -is .venv/bin/python -m bot`); VPS belum. Persiapannya sudah ada: [`prompt-agent-vps.md`](prompt-agent-vps.md) (deploy pertama dan update rutin) dan [`database/README.md`](../database/README.md) (backup dan update database).
 
 Pembagian dengan aplikasi lain: **BTC Trade and Investment** untuk spot dan spot plus (leverage ≤10×, patokan cycle). **btc-ai-bot** untuk futures intraday dengan AI.
 

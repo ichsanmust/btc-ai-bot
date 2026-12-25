@@ -1,0 +1,99 @@
+import importlib.util
+import subprocess
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+import sqlalchemy as sa
+
+ROOT = Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location("db_script", ROOT / "scripts" / "db.py")
+db = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(db)
+
+NOW = datetime(2026, 12, 22, 9, 5, tzinfo=db.WIB)
+
+
+@pytest.fixture
+def engine(tmp_path):
+    e = sa.create_engine(f"sqlite:///{tmp_path / 'u.db'}")
+    with e.begin() as c:
+        c.execute(sa.text("CREATE TABLE t (v INTEGER)"))
+    yield e
+    e.dispose()
+
+
+def run_sql(conn, sql):
+    conn.execute(sa.text(sql))
+
+
+def values(engine):
+    with engine.connect() as c:
+        return list(c.scalars(sa.text("SELECT v FROM t")))
+
+
+def test_new_file_name_has_minute_and_revision_sql(tmp_path):
+    f = db.new_file("koneksi_llm", "0005", tmp_path, NOW)
+    assert f.name == "2026-12-22_0905_koneksi_llm.sql"
+    text = f.read_text()
+    assert "-- revision: 0005" in text and "CREATE TABLE llm_connections" in text
+    assert "UPDATE alembic_version SET version_num='0005'" in text
+    with pytest.raises(FileExistsError):
+        db.new_file("koneksi_llm", None, tmp_path, NOW)
+    with pytest.raises(SystemExit):
+        db.new_file("../Jahat", None, tmp_path, NOW)
+
+
+def test_apply_runs_each_data_file_once_in_order(tmp_path, engine):
+    (tmp_path / "2026-12-22_1000_b.sql").write_text("INSERT INTO t VALUES (2)")
+    (tmp_path / "2026-12-22_0900_a.sql").write_text("INSERT INTO t VALUES (1)")
+    assert db.apply(engine, "", tmp_path, run_sql, out=lambda *_: None) == 2
+    assert db.apply(engine, "", tmp_path, run_sql, out=lambda *_: None) == 0
+    assert values(engine) == [1, 2]
+
+
+def test_failed_file_is_not_recorded_and_stops(tmp_path, engine):
+    (tmp_path / "2026-12-22_0900_a.sql").write_text("INSERT INTO tidak_ada VALUES (1)")
+    (tmp_path / "2026-12-22_1000_b.sql").write_text("INSERT INTO t VALUES (2)")
+    with pytest.raises(sa.exc.OperationalError):
+        db.apply(engine, "", tmp_path, run_sql, out=lambda *_: None)
+    assert db.applied(engine) == set() and values(engine) == []
+
+
+@pytest.mark.parametrize("sql", ["ALTER TABLE t ADD x INT", "UPDATE t SET v=1; drop table t", "COMMIT;"])
+def test_structure_change_in_data_file_is_refused_before_anything_runs(tmp_path, engine, sql):
+    (tmp_path / "2026-12-22_0900_a.sql").write_text("INSERT INTO t VALUES (1)")
+    (tmp_path / "2026-12-22_1000_b.sql").write_text(sql)
+    with pytest.raises(SystemExit):
+        db.apply(engine, "", tmp_path, run_sql, out=lambda *_: None)
+    assert values(engine) == []
+
+
+def test_repo_update_files_are_well_named():
+    db.update_files()
+
+
+def test_full_dump_is_ignored_by_git_and_schema_is_not():
+    def ignored(p):
+        return subprocess.run(["git", "check-ignore", "-q", "--no-index", p], cwd=ROOT).returncode == 0
+    assert ignored("database/init/2026-12-22_0905_full.sql.gz")
+    assert ignored("database/init/2026-12-22_0905_full.sql")
+    assert not ignored("database/init/2026-12-22_0905_schema.sql")
+    assert not ignored("database/update/2026-12-22_0905_x.sql")
+
+
+def test_committed_schema_has_only_the_alembic_version_row():
+    for f in (ROOT / "database" / "init").glob("*_schema.sql"):
+        rows = [ln for ln in f.read_text().splitlines() if ln.startswith("INSERT INTO")]
+        assert len(rows) == 1 and rows[0].startswith("INSERT INTO `alembic_version`")
+
+
+def test_llm_key_is_ignored_by_git():
+    assert subprocess.run(["git", "check-ignore", "-q", "--no-index", "data/llm.key"], cwd=ROOT).returncode == 0
+
+
+def test_commands_refuse_a_non_mysql_database(monkeypatch):
+    monkeypatch.setattr(db, "get_env", lambda: type("E", (), {"database_url": "sqlite:///x.db"}))
+    for cmd in ("status", "apply", "backup"):
+        with pytest.raises(SystemExit, match="MySQL"):
+            db.main([cmd])
