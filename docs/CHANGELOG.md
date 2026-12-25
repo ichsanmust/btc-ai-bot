@@ -34,7 +34,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
-- `77b9de0` Persiapan VPS: `scripts/db.py` (backup, file update bertanggal, status, apply), folder `database/`, prompt untuk agent VPS (deploy pertama dan update rutin), dan aturan lokal atau VPS di `CLAUDE.md`. Panduan deploy mendukung impor database dari Mac, port di VPS bersama menjadi 8003, dan file backup harian hanya bisa dibaca root. Detail: [`database/README.md`](../database/README.md), [`prompt-agent-vps.md`](prompt-agent-vps.md). Deploy: tidak mengubah bot yang jalan; VPS belum
+- `77b9de0` Persiapan VPS: `scripts/db.py` (backup, file update bertanggal, status, apply), folder `database/`, prompt untuk agent VPS (deploy pertama dan update rutin), dan aturan lokal atau VPS di `CLAUDE.md`. Panduan deploy mendukung impor database dari Mac, dan file backup harian hanya bisa dibaca root. Detail: [`database/README.md`](../database/README.md), [`prompt-agent-vps.md`](prompt-agent-vps.md). Deploy: tidak mengubah bot yang jalan; VPS belum
 - `88235ed` Halaman Setting: toggle Hapus token tersimpan dan Hapus chat ID tersimpan di grup Telegram & MEXC, berlaku saat Simpan tanpa restart. Tanpa salah satunya, bot tidak mengirim notifikasi Telegram. Detail: [`bot/env_settings.py`](../bot/env_settings.py). Deploy: belum
 - `f29c6e1` Chart Dashboard dan Audit: tombol Sembunyikan/Tampilkan titik di legenda untuk titik aktivitas Entry Agent, Position Manager, dan Exit; pilihan diingat di browser dan berlaku di kedua halaman (hanya tampilan). Deploy: lokal sejak 25 Des 07:59
 - `e6e1801` Halaman Setting: kartu Koneksi AI di kanan hanya menampilkan koneksi yang dipakai dan tombol Tes; tambah, pakai, ubah, dan hapus koneksi pindah ke tabel terlipat Kelola koneksi AI di Pengaturan bot (hanya tampilan). Deploy: lokal sejak 25 Des 07:51
@@ -42,6 +42,10 @@ git log --oneline -- bot/risk_guard.py
 - `9a92c58..b1831cc` Bot hanya menerima MySQL: default SQLite di `bot/config.py` dihapus, dan bot berhenti dengan pesan jelas bila `DATABASE_URL` kosong atau bukan MySQL. Skrip `seed_demo.py` dan catatan diskusi SQLite dihapus. Replay, uji paritas, dan tes tetap memakai file SQLite sementara. Deploy: lokal sejak 25 Des 06:26
 - `0ff108c` Biaya simulasi (taker, maker, slippage), buffer likuidasi, MMR cadangan, token dan chat ID Telegram, serta alamat MEXC pindah dari `.env` ke halaman Setting. Nilai `.env` disalin otomatis saat start pertama. Replay juga membaca biaya, buffer, dan MMR dari Setting. Alamat MEXC dan MMR cadangan butuh restart, sisanya langsung berlaku. Form Setting dikelompokkan dan terlipat dengan ringkasan nilai. Detail: [`bot/env_settings.py`](../bot/env_settings.py). Deploy: lokal sejak 25 Des 06:02 (`.env` lokal sudah dibersihkan)
 - `77b0c0c` Notifikasi Telegram saat harga melonjak: gerak 1 jam > 3× ATR 1h dan close 15m menembus high/low 24 jam, maksimal satu per arah tiap 4 jam (di data 2024–Nov 2025 sekitar 2 notifikasi per minggu). Hanya info: tidak membuka posisi, tidak memanggil AI. Detail: [`bot/engine/spike.py`](../bot/engine/spike.py). Deploy: lokal sejak 25 Des 06:02
+
+### Dokumen
+
+- Panduan VPS: port bot sama di Mac dan VPS (8001). MEXC AI Setup Scanner dipensiunkan dulu (dibackup lalu dimatikan, data tidak dihapus) setelah dipastikan tidak ada posisi atau order asli. Detail: [`deploy-vps-existing.md`](deploy-vps-existing.md)
 
 ## 2026-12-24
 

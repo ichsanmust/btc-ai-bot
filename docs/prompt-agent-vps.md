@@ -27,7 +27,7 @@ scp data/llm.key <user_ssh>@<IP_VPS>:btcbot_llm.key
 
 ## Prompt 1: deploy pertama
 
-Isi empat baris di bagian PILIHAN.
+Isi lima baris di bagian PILIHAN.
 
 ```text
 Deploy BTC AI Bot (paper trading) di VPS ini.
@@ -36,6 +36,8 @@ PILIHAN
 - Panduan: <baru | existing>
   baru = VPS kosong, pakai docs/deploy-vps.md
   existing = VPS sudah menjalankan aplikasi lain, pakai docs/deploy-vps-existing.md
+- Scanner (hanya untuk existing): <boleh dimatikan | belum>
+  boleh = sudah saya cek di MEXC, tidak ada posisi atau order asli yang masih dikelola scanner
 - IP publik VPS: <IP_VPS>
 - Isi database: <impor | kosong>
   impor = ~/btcbot_full.sql.gz dan ~/btcbot_llm.key sudah saya kirim, bot di Mac sudah saya matikan
@@ -63,8 +65,9 @@ ATURAN
 - Jangan menjalankan pytest, replay, atau backtest di VPS.
 - Port bot dan 3306 tidak boleh terbuka ke publik.
 - Jangan menghapus database, user, folder, atau file dump tanpa persetujuan saya.
-- Untuk "existing": jangan menyentuh apa pun milik aplikasi lain. Caddyfile hanya ditambah, dibackup dulu,
-  divalidasi, lalu reload (bukan restart). Buktikan aplikasi lama tetap sehat sebelum dan sesudahnya.
+- Untuk "existing": scanner hanya dimatikan sesuai Tahap 0b, data dan foldernya jangan dihapus. Aplikasi lain
+  jangan disentuh; buktikan tetap sehat sebelum dan sesudahnya. Caddyfile dibackup dulu, hanya blok scanner yang
+  dinonaktifkan dan blok bot yang ditambah, divalidasi, lalu reload (bukan restart).
 ```
 
 ---
