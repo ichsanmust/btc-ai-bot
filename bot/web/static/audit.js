@@ -1,7 +1,7 @@
 // Audit (spec 6.10): trade list + filters, trade chart with decision markers and stepped SL, decision trail,
 // actual vs held, and the separate "Keputusan tanpa trade" list.
 import { bindDotsToggle, createCandleChart } from "/static/chart.js";
-import { api, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
+import { api, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, marginUsdt, PALETTE } from "/static/shell.js";
 
 const WIB_OFFSET = 7 * 3600;
 const CLOSE_KINDS = ["SL", "TP", "TRAIL", "LIQUIDATION", "TIME", "AI_CLOSE"];
@@ -227,6 +227,11 @@ function cmpItem(label, value) {
     el("span", { class: "cmp-v" }, value));
 }
 
+const EXIT_LABEL = {
+  SL: "Kena SL di", TP: "Kena TP di", TRAIL: "Kena trailing stop di", LIQUIDATION: "Likuidasi di",
+  TIME: "Batas waktu, keluar di", AI_CLOSE: "Ditutup AI di",
+};
+
 function renderCmp(t, cf) {
   const items = [];
   if (t.status === "CLOSED") {
@@ -234,9 +239,13 @@ function renderCmp(t, cf) {
     const pnl = t.realized_pnl_usdt;
     items.push(cmpItem("PnL bersih", el("span", { class: `num ${pnl > 0 ? "up" : pnl < 0 ? "down" : ""}`, text: `${fmtNum(pnl, 2)} USDT` })));
     items.push(cmpItem("Fee + funding", el("span", { class: "num", text: `${fmtNum(t.fees_usdt + t.funding_usdt, 2)} USDT` })));
+    items.push(cmpItem(EXIT_LABEL[t.exit_reason] || "Keluar di", el("span", { class: "num", text: fmtPrice(t.exit_price) })));
   } else {
     items.push(cmpItem("Status posisi", statusBadge(t.status, t.status)));
   }
+  items.push(cmpItem("Leverage", el("span", { class: "num", text: `${t.leverage}x` })));
+  items.push(cmpItem("Size", el("span", { class: "num", text: `${fmtNum(t.qty, 4)} BTC` })));
+  items.push(cmpItem("Margin", el("span", { class: "num", text: `${fmtNum(marginUsdt(t, t.qty), 2)} USDT` })));
   if (cf && cf.resolved) {
     items.push(cmpItem("Jika ditahan (SL/TP awal)", fmtR(cf.hold_r)));
     items.push(cmpItem("Selisih Position Manager", fmtR(cf.actual_r - cf.hold_r)));
