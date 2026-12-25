@@ -71,7 +71,7 @@ git log --oneline -- bot/risk_guard.py
 ### Fitur
 
 - `26bef01` Tabel `market_candles` (candle Binance halaman Cycle, 106.092 baris, 7,9 MB) dihapus lewat migrasi `0004`, yang jalan otomatis saat bot start. Tabel trading tidak berubah. Rollback: `alembic downgrade 0003` lalu `git revert`; tabel kembali kosong. Deploy: lokal sejak 22 Des (migrasi dijalankan tanpa restart)
-- `d957b60` Halaman **Cycle** dihapus dari kode (sudah nonaktif dan pindah ke aplikasi BTC Trade and Investment), termasuk pengambil data Binance, rute API, dan setting alert-nya. Data live sekarang hanya punya jalur MEXC, dan dijaga tes `tests/test_live_data_source.py`. Tabel `market_candles` di database tidak disentuh. Deploy: lokal (aktif per 25 Des 08:05) (ikut restart berikutnya, tidak mendesak)
+- `d957b60` Halaman **Cycle** dihapus dari kode (sudah nonaktif dan pindah ke aplikasi BTC Trade and Investment), termasuk pengambil data Binance, rute API, dan setting alert-nya. Data live sekarang hanya punya jalur MEXC, dan dijaga tes `tests/test_live_data_source.py`. Tabel `market_candles` di database tidak disentuh. Deploy: lokal (aktif per 25 Des 08:05)
 - `3d789af..006f6c3` `python -m bot.backtest alt-data` dan `alt-run`: backtest **T1-LONG di 30 alt teratas** (hanya kripto yang belum delisting, maks 3 posisi, fee API MEXC). Hasil: **tidak lolos** (OOS 319 trade, PF 0,90, −0,076R/trade), jadi modul alt tidak dilanjutkan dengan strategi ini. Temuan sampingan: T1-LONG BTC rugi −6,9R di Des 2025–Nov 2026. Detail: [spec](superpowers/specs/2026-12-22-backtest-alt-design.md). Deploy: alat riset saja, bot live tidak berubah
 
 ### Dokumen
