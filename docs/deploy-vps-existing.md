@@ -25,7 +25,7 @@ Untuk VPS kosong, pakai [`deploy-vps.md`](deploy-vps.md).
 1. **Jangan mengubah apa pun milik scanner:** folder `/opt/mexc-ai-setup-scanner`, user `scanner`, service `mexc-scanner`, database `mexc_scanner`, file `.env` scanner, dan blok Caddy yang sudah ada. Jangan membaca atau mencetak `.env` scanner.
 2. **Jangan menimpa `/etc/caddy/Caddyfile`.** Backup dulu, lalu hanya **menambahkan** blok baru. Selalu `caddy validate` sebelum `reload`. Pakai `reload`, **jangan** `restart`.
 3. **Jangan** `apt upgrade` penuh, **jangan** restart MySQL atau Caddy, **jangan** mengubah UFW (port 80/443 sudah terbuka untuk scanner). Pasang paket hanya yang dibutuhkan.
-4. **Rahasia:** password DB dibuat acak dan langsung ditulis ke `.env`; jangan dicetak ke terminal atau ke chat. `NANOGPT_API_KEY` diisi pemilik sendiri di `.env`; token dan chat ID Telegram di halaman Setting. Password login dashboard diketik pemilik sendiri (Tahap 4).
+4. **Rahasia:** password DB dibuat acak dan langsung ditulis ke `.env`; jangan dicetak ke terminal atau ke chat. Koneksi AI (termasuk API key) serta token dan chat ID Telegram diisi pemilik sendiri di halaman Setting. Password login dashboard diketik pemilik sendiri (Tahap 4).
 5. **Paper saja:** tidak ada API key MEXC di mana pun.
 6. Jalankan **Tahap 0** dulu dan laporkan hasilnya ke pemilik. Berhenti dan tanyakan bila ada kondisi "STOP" di Tahap 0.
 7. **Jalankan setiap blok kode sebagai satu perintah** (satu panggilan shell): variabel seperti `DB_PW` dan `PW` tidak terbawa ke blok berikutnya. Jangan memakai perintah yang tidak pernah selesai (`journalctl -f`, `tail -f`) atau interaktif (`crontab -e`, `nano`).
@@ -121,16 +121,9 @@ sudo grep -oE '^[A-Z_]+=' /opt/btc-ai-bot/.env | tr '\n' ' '; echo
 sudo -u btcbot .venv/bin/python -c "from sqlalchemy import create_engine, inspect; from bot.config import get_env; print(sorted(inspect(create_engine(get_env().database_url)).get_table_names()))"
 ```
 
-**Pemilik** lalu mengisi sendiri di `/opt/btc-ai-bot/.env` (mis. `sudo -u btcbot nano /opt/btc-ai-bot/.env`):
+Setelah bot jalan, **pemilik** mengisi sendiri di halaman Setting: **Koneksi AI** (tipe API, URL, model, API key; klik **Tes** lalu **Pakai**) dan **Telegram & MEXC** (opsional). API key disimpan terenkripsi; kuncinya di `data/llm.key`, yang tidak ikut backup database. Kalau file itu hilang, API key diisi ulang di Setting.
 
-```env
-NANOGPT_API_KEY=...
-LLM_MODEL=...
-```
-
-Token dan chat ID Telegram (opsional) diisi pemilik di halaman Setting → Koneksi setelah bot jalan.
-
-Bila `contract.mexc.com` ternyata diblokir dari VPS ini (Tahap 6), isi mirror `https://contract.mexc.fm` dan `wss://contract.mexc.fm/edge` di Setting → Koneksi, lalu restart.
+Bila `contract.mexc.com` ternyata diblokir dari VPS ini (Tahap 6), isi mirror `https://contract.mexc.fm` dan `wss://contract.mexc.fm/edge` di Setting → Telegram & MEXC, lalu restart.
 
 ---
 
@@ -283,5 +276,5 @@ Lewati bila `swapon --show` sudah menampilkan swap.
 | Login / Setting dibalas 403 | dashboard dibuka lewat alamat lain (IP langsung) | selalu buka lewat `https://btc.139.190.110.105.sslip.io` |
 | Login berhasil lalu keluar lagi | akses lewat HTTP dengan `COOKIE_SECURE=true` | akses lewat HTTPS |
 | `Access denied for user 'btc_user'` | password `.env` tidak sama dengan MySQL | ulangi blok database Tahap 2 (password baru, `.env` ditulis ulang), restart bot |
-| Feed putus / TLS handshake gagal | `contract.mexc.com` diblokir dari VPS | pakai mirror `.fm` di Setting → Koneksi, restart bot |
+| Feed putus / TLS handshake gagal | `contract.mexc.com` diblokir dari VPS | pakai mirror `.fm` di Setting → Telegram & MEXC, restart bot |
 | Server melambat / OOM | RAM habis untuk dua app + MySQL | `free -h`; tambah swap (Lampiran A) atau naikkan RAM VPS |

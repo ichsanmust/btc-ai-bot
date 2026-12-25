@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import time
+from contextlib import contextmanager
 from dataclasses import asdict
 from typing import Literal
 
@@ -14,7 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import or_, text
 
-from bot import auth, diagnostics, env_settings
+from bot import auth, diagnostics, env_settings, llm_connections
 from bot.auth import LoginFailed, LoginLocked, check_origin, require_user
 from bot.broker import ACTIVE
 from bot.daily_brake import load_day_state, reset_brakes
@@ -416,6 +417,8 @@ async def get_settings(request: Request):
 @router.post("/settings", dependencies=mutating)
 async def post_settings(request: Request, changes: dict):
     st = request.app.state
+    if "llm_model" in changes:  # mengikuti koneksi aktif
+        raise HTTPException(422, "llm_model: diatur lewat koneksi AI")
     with st.session_factory() as s:
         try:  # keduanya divalidasi sebelum ada yang disimpan
             infra = env_settings.validate({k: v for k, v in changes.items() if k in env_settings.KEYS})
@@ -444,10 +447,57 @@ async def post_test_telegram(request: Request):
     return await diagnostics.check_telegram(env.telegram_bot_token, env.telegram_chat_id)
 
 
-@router.post("/test/llm", dependencies=mutating)
-async def post_test_llm(request: Request):
-    _cooldown(request, "llm")
-    env = request.app.state.env
+# ---- koneksi LLM (halaman Setting) -------------------------------------------
+@contextmanager
+def _llm_errors():
+    try:
+        yield
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+    except llm_connections.NotReady as e:
+        raise HTTPException(409, str(e)) from None
+
+
+@router.get("/llm", dependencies=authed)
+async def get_llm(request: Request):
     with request.app.state.session_factory() as s:
-        model = load_settings(s).llm_model or env.llm_model
-    return await diagnostics.check_llm(env.llm_base_url, env.nanogpt_api_key, model)
+        return llm_connections.public(s)
+
+
+@router.post("/llm", dependencies=mutating, status_code=201)
+async def post_llm(request: Request, data: dict):
+    with request.app.state.session_factory() as s, _llm_errors():
+        llm_connections.save(s, data)
+        return llm_connections.public(s)
+
+
+@router.put("/llm/{conn_id}", dependencies=mutating)
+async def put_llm(request: Request, conn_id: int, data: dict):
+    with request.app.state.session_factory() as s, _llm_errors():
+        llm_connections.save(s, data, conn_id)
+        return llm_connections.public(s)
+
+
+@router.delete("/llm/{conn_id}", dependencies=mutating)
+async def delete_llm(request: Request, conn_id: int):
+    with request.app.state.session_factory() as s, _llm_errors():
+        llm_connections.delete(s, conn_id)
+        return llm_connections.public(s)
+
+
+@router.post("/llm/{conn_id}/activate", dependencies=mutating)
+async def post_llm_activate(request: Request, conn_id: int):
+    with request.app.state.session_factory() as s, _llm_errors():
+        c = llm_connections.activate(s, conn_id)
+        log.info("koneksi LLM aktif: %s (%s)", c.name, c.model)
+        return llm_connections.public(s)
+
+
+@router.post("/llm/{conn_id}/test", dependencies=mutating)
+async def post_llm_test(request: Request, conn_id: int):
+    _cooldown(request, "llm")
+    with request.app.state.session_factory() as s, _llm_errors():
+        c = llm_connections.get(s, conn_id)
+        client, model = llm_connections.client_for(c), c.model
+    return await diagnostics.check_llm(client, model)
+

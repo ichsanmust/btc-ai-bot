@@ -1,9 +1,10 @@
 import json
 
 import httpx
+import httpx2
 import pytest
 
-from bot.ai.llm import LLMClient, LLMError
+from bot.ai.llm import AnthropicClient, LLMClient, LLMError
 from bot.ai.schemas import parse_json_object
 
 KEY = "sk-secret-123"
@@ -70,3 +71,85 @@ def test_parse_json_prefers_last_top_level_object_not_nested():
 def test_parse_json_think_block_only_has_no_json():
     with pytest.raises(ValueError):
         parse_json_object('<think>{"action": "LONG"}</think> tidak ada')
+
+
+@pytest.mark.parametrize("thinking,extra", [("auto", {}), ("off", {"chat_template_kwargs": {"enable_thinking": False}}),
+                                            ("on", {"chat_template_kwargs": {"enable_thinking": True}})])
+async def test_openai_thinking_switch(thinking, extra):
+    seen = {}
+
+    def handler(req):
+        seen.update(json.loads(req.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "x"}}]})
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    await LLMClient("https://llm.test/x", KEY, http=http, thinking=thinking).chat("m", "s", "u")
+    assert seen == {"model": "m", "temperature": 0.2, "messages": [{"role": "system", "content": "s"},
+                                                                   {"role": "user", "content": "u"}], **extra}
+
+
+# ---- Anthropic ------------------------------------------------------------------------------
+def _msg(content, stop="end_turn"):
+    return httpx2.Response(200, json={
+        "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-x", "content": content,
+        "stop_reason": stop, "stop_sequence": None,
+        "usage": {"input_tokens": 5, "output_tokens": 7, "cache_read_input_tokens": 2, "cache_creation_input_tokens": 0}})
+
+
+def _claude(handler, thinking="auto"):
+    http = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+    return AnthropicClient("https://api.anthropic.com", KEY, http=http, thinking=thinking)
+
+
+@pytest.mark.parametrize("thinking,extra", [("auto", {}), ("off", {"thinking": {"type": "disabled"}}),
+                                            ("on", {"thinking": {"type": "adaptive"}})])
+async def test_anthropic_request_and_result(thinking, extra):
+    seen = {}
+
+    def handler(req):
+        seen.update(url=str(req.url), key=req.headers["authorization"], body=json.loads(req.content))
+        return _msg([{"type": "thinking", "thinking": "", "signature": "s"}, {"type": "text", "text": "hi"}])
+    res = await _claude(handler, thinking).chat("claude-x", "sys", "usr")
+    assert (res.text, res.prompt_tokens, res.completion_tokens) == ("hi", 7, 7)
+    assert seen["url"] == "https://api.anthropic.com/v1/messages" and seen["key"] == f"Bearer {KEY}"
+    body = seen["body"]
+    assert body.pop("max_tokens") >= 4000
+    assert body == {"model": "claude-x", "system": "sys", "messages": [{"role": "user", "content": "usr"}], **extra}
+
+
+@pytest.mark.parametrize("stop", ["refusal", "max_tokens"])
+async def test_anthropic_incomplete_answer_is_an_error(stop):
+    with pytest.raises(LLMError, match=stop):
+        await _claude(lambda r: _msg([{"type": "text", "text": '{"action": "LONG"}'}], stop)).chat("m", "s", "u")
+
+
+async def test_anthropic_errors_do_not_leak_key_and_are_not_retried():
+    calls = []
+
+    def bad(req):
+        calls.append(1)
+        return httpx2.Response(500, json={"type": "error", "error": {"type": "api_error", "message": f"boom {KEY}"}})
+    with pytest.raises(LLMError) as ei:
+        await _claude(bad).chat("m", "s", "u")
+    assert str(ei.value) == "LLM HTTP 500" and ei.value.detail == "boom ***" and len(calls) == 1
+
+    def down(req):
+        raise httpx2.ConnectError(f"no {KEY}")
+    with pytest.raises(LLMError) as ei:
+        await _claude(down).chat("m", "s", "u")
+    assert KEY not in str(ei.value) + ei.value.detail
+
+
+@pytest.mark.parametrize("resp", [
+    dict(text="<html>login</html>", headers={"content-type": "text/html"}),
+    dict(text="{rusak", headers={"content-type": "application/json"}),
+    dict(json={"content": [{"type": "text", "text": "x"}], "stop_reason": "end_turn"}),
+    dict(json={"content": None, "stop_reason": "end_turn", "usage": {"input_tokens": 1, "output_tokens": 1}})])
+async def test_malformed_anthropic_answers_become_llm_error(resp):
+    with pytest.raises(LLMError):
+        await _claude(lambda r: httpx2.Response(200, **resp)).chat("m", "s", "u")
+
+
+@pytest.mark.parametrize("cls", [LLMClient, AnthropicClient])
+async def test_unusable_url_becomes_llm_error(cls):
+    with pytest.raises(LLMError):
+        await cls("https://\u2603.com", KEY).chat("m", "s", "u")

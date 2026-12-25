@@ -407,7 +407,7 @@ class AIRunner:
 
     # ---- context ---------------------------------------------------------
     def _model(self, settings: BotSettings) -> str:
-        return settings.llm_model or self.env.llm_model
+        return settings.llm_model  # ditulis bersama koneksi LLM aktif
 
     def _risk_rules(self, settings: BotSettings) -> dict:
         """Live Risk Guard numbers for the prompt (USDT price distances from ATR14 1h)."""

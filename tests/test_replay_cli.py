@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import pytest
 
 import bot.replay.cli as cli
+from bot.models import LLMConnection
 from test_replay_driver import trend_allows_long  # noqa: F401  (autouse fixture)
 from test_replay_driver import BASE, H, START, ScriptedLLM, env, long_at, make_series, wiggle
 
@@ -86,6 +87,39 @@ def _settings_file(tmp_path):
     p = tmp_path / "s.json"
     p.write_text(json.dumps({"max_hold_hours": 4}))
     return str(p)
+
+
+def test_run_uses_named_connection_from_bot_database(monkeypatch, tmp_path, capsys):
+    llm = ScriptedLLM()
+    conn = LLMConnection(name="DeepInfra", kind="openai", base_url="https://x.com/v1", model="m-koneksi", thinking="off")
+    seen = []
+
+    def fake(url, name=None):
+        seen.append(name)
+        return conn, llm
+    monkeypatch.setattr(cli.llm_connections, "open_from_db", fake)
+    _setup(monkeypatch)
+    args = [a for a in _args(tmp_path, "--yes", "--max-calls", "1", "--connection", "DeepInfra") if a not in ("--model", "m-uji")]
+    assert cli.main(args, env=_env()) == 0
+    run_dir = next((tmp_path / "out").iterdir())
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert (meta["connection"], meta["model"]) == ("DeepInfra", "m-koneksi")
+    assert meta["connection_setup"] == {"kind": "openai", "base_url": "https://x.com/v1", "thinking": "off"}
+    resume = ["run", "--resume", str(run_dir), "--yes", "--data-dir", str(tmp_path / "bin")]
+    conn.base_url = "https://y.com/v1"  # koneksi diubah sejak run lama
+    assert cli.main(resume, env=_env()) == 2 and "berbeda" in capsys.readouterr().out
+    conn.base_url = "https://x.com/v1"
+    assert cli.main(resume, env=_env()) == 0
+    assert seen == ["DeepInfra"] * 3
+
+
+def test_run_without_active_connection_stops_cleanly(monkeypatch, tmp_path, capsys):
+    def none(url, name=None):
+        raise cli.llm_connections.NotReady("belum ada koneksi LLM aktif; isi di Setting")
+    monkeypatch.setattr(cli.llm_connections, "open_from_db", none)
+    _setup(monkeypatch)
+    assert cli.main(_args(tmp_path, "--yes"), env=_env()) == 2
+    assert "belum ada koneksi" in capsys.readouterr().out
 
 
 def test_max_calls_skips_later_windows_but_reports(monkeypatch, tmp_path):

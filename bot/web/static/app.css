@@ -582,11 +582,15 @@ tr.sel td.muted, tr.sel td .muted, tr.pick:hover td.muted, tr.pick:hover td .mut
 .actions .error { margin: 0; min-height: 0; }
 .note { color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
 #period-msg.note { min-height: 0; margin: 0; }
-#test-llm-reply:not(:empty) {
-  margin: 10px 0 0; padding: 9px 12px; border-radius: var(--radius-sm);
-  background: var(--surface); border: 1px solid var(--line);
-  color: var(--text-soft); font-size: var(--fs-xs);
-}
+.llm-row { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.llm-row:first-child { padding-top: 0; }
+.llm-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.llm-name { font-weight: 600; overflow-wrap: anywhere; }
+.llm-sub { margin-top: 2px; color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.llm-sub.down { color: var(--down-text); }
+.llm-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.llm-btns .btn { flex: 1 1 0; }
+#llm-msg { margin: 10px 0; min-height: 0; overflow-wrap: anywhere; }
 
 /* ---- dashboard ---- */
 .dash { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: stretch; }
@@ -1037,6 +1041,8 @@ body:has(.price-chg.down) .nav-pricewrap::before,
 .settings .stack > .section:nth-child(3) .section-head h3::before { background: var(--action); }
 .settings .stack > .section:nth-child(3) .btn:hover:not(:disabled) { border-color: var(--action); color: #c084fc; }
 
+.settings .stack > .section:nth-child(4) { border-top: 2px solid var(--accent); }
+
 /* Toggle switch modern (pure CSS untuk checkbox Bot aktif) */
 .settings .check {
   min-height: 48px; padding: 12px 14px; margin-bottom: 16px;
@@ -1078,8 +1084,8 @@ body:has(.price-chg.down) .nav-pricewrap::before,
 dialog.modal {
   padding: 0; border: 1px solid var(--line-strong); border-radius: var(--radius);
   background: var(--card); color: var(--text);
-  width: min(400px, calc(100% - 32px)); max-width: 100%;
-  margin: auto; overflow: hidden;
+  width: min(400px, calc(100% - 32px)); max-width: 100%; max-height: calc(100dvh - 32px);
+  margin: auto; overflow: auto;
   animation: msgIn 160ms var(--ease);
 }
 dialog.modal::backdrop { background: rgba(0, 0, 0, 0.74); }

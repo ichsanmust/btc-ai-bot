@@ -5,9 +5,8 @@ import uvicorn
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-from bot import env_settings
+from bot import env_settings, llm_connections
 from bot.ai.agents import EntryAgent, PositionManager
-from bot.ai.llm import LLMClient
 from bot.broker import FeeConfig, PaperBroker
 from bot.config import Env, get_env, require_mysql
 from bot.db import make_engine, make_session_factory, run_migrations
@@ -18,21 +17,20 @@ from bot.events import EventHub
 from bot.market.feed import MarketFeed
 from bot.models import User
 from bot.notifier import Notifier
-from bot.settings_store import load_settings
 from bot.web.app import create_app
 
 log = logging.getLogger("bot")
 
 
-def startup_warnings(env: Env, s: Session) -> list[str]:
+def startup_warnings(s: Session) -> list[str]:
     """Configuration gaps worth a log line at startup. Names settings only, never their values."""
     out = []
     if s.query(User).count() == 0:
         out.append("belum ada user login: jalankan python -m bot.cli set-password --username <nama>")
-    if not env.nanogpt_api_key:
-        out.append("NANOGPT_API_KEY kosong: panggilan AI akan gagal")
-    if not (load_settings(s).llm_model or env.llm_model):
-        out.append("LLM_MODEL kosong (env dan Setting): panggilan AI akan gagal")
+    try:
+        llm_connections.client_for(llm_connections.find(s))
+    except llm_connections.NotReady as e:
+        out.append(f"{e}: panggilan AI akan gagal")
     return out
 
 
@@ -41,7 +39,8 @@ def build_app(env: Env) -> FastAPI:
     sf = make_session_factory(make_engine(env.database_url))
     with sf() as s:
         env_settings.init_from_env(s, env)  # sebelum komponen dibuat: semuanya membaca `env`
-        for msg in startup_warnings(env, s):
+        llm_connections.init_from_env(s, env)
+        for msg in startup_warnings(s):
             log.warning(msg)
     hub = EventHub()
     feed = MarketFeed(env.mexc_base_url)
@@ -50,7 +49,7 @@ def build_app(env: Env) -> FastAPI:
     t1l_broker = PaperBroker(T1L_ACCOUNT, sf, fees)
     notifier = Notifier(env.telegram_bot_token, env.telegram_chat_id)
     market = LiveMarketView(feed, sf)
-    llm = LLMClient(env.llm_base_url, env.nanogpt_api_key)
+    llm = llm_connections.ActiveLLM(sf)
     ai = AIRunner(sf, ai_broker, EntryAgent(llm, sf), PositionManager(llm, sf), notifier, hub, market, env)
     t1 = T1Baseline(sf, t1_broker, notifier, hub, lambda: market.mmr, env)
     t1l = T1Baseline(sf, t1l_broker, notifier, hub, lambda: market.mmr, env, long_only=True)

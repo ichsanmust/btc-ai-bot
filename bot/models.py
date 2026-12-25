@@ -10,6 +10,18 @@ class Setting(Base):
     value: Mapped[str] = mapped_column(Text)
 
 
+class LLMConnection(Base):
+    __tablename__ = "llm_connections"
+    __table_args__ = (UniqueConstraint("name"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(60))
+    kind: Mapped[str] = mapped_column(String(16))  # openai|anthropic
+    base_url: Mapped[str] = mapped_column(String(255))
+    model: Mapped[str] = mapped_column(String(100))
+    thinking: Mapped[str] = mapped_column(String(8))  # auto|on|off
+    api_key_enc: Mapped[str] = mapped_column(Text)  # bot/secret_box.py
+
+
 class BotState(Base):
     __tablename__ = "bot_state"
     key: Mapped[str] = mapped_column(String(64), primary_key=True)

@@ -16,14 +16,14 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from bot.ai.llm import LLMClient, LLMError
+from bot.ai.llm import LLMError
 from bot.ai.prompts import _dump, _prompt_context
 from bot.ai.schemas import EntryDecision, ManageDecision, parse_json_object
 from bot.config import get_env
 from bot.db import make_engine, make_session_factory
 from bot.ai.agents import TREND_FILTER_MODEL
 from bot.models import AIDecision
-from bot.settings_store import load_settings
+from bot.llm_connections import open_from_db
 
 VARIANTS = ("old_a", "old_b", "new")
 _HEADS = ("\n\nMode: ", "\n\nPemicu: ")
@@ -53,7 +53,7 @@ def _atr(user: str) -> float | None:
     return None
 
 
-async def _ask(llm: LLMClient, model: str, system: str, user: str, schema, sem: asyncio.Semaphore) -> dict:
+async def _ask(llm, model: str, system: str, user: str, schema, sem: asyncio.Semaphore) -> dict:
     async with sem:
         for _ in range(2):  # same as the bot: one retry
             try:
@@ -79,12 +79,12 @@ async def run(out: Path, limit: int | None, concurrency: int) -> None:
     env = get_env()
     sf = make_session_factory(make_engine(env.database_url))
     with sf() as s:
-        model = load_settings(s).llm_model or env.llm_model
         rows = s.execute(select(AIDecision).order_by(AIDecision.id)).scalars().all()
         rows = [(r.id, r.role, r.action, r.prompt) for r in rows if replayable(r)]
     if limit:
         rows = rows[:limit]
-    llm = LLMClient(env.llm_base_url, env.nanogpt_api_key)
+    conn, llm = open_from_db(env.database_url)
+    model = conn.model
     sem = asyncio.Semaphore(concurrency)
 
     async def one(did, role, action, stored):

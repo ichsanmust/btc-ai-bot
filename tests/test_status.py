@@ -19,7 +19,7 @@ async def test_ai_call_in_flight_is_visible_and_published(rig):
     await until(lambda: runner.current is not None)
     cur = runner.current
     assert cur["agent"] == "Entry Agent" and cur["trigger"] and cur["started_ts"] == T0
-    assert cur["model"] == "env-model"
+    assert cur["model"] == "model-aktif"
     assert ("process", {"ai": cur}) in hub.msgs
     ea.answers.append(None)
     ea.gate.set()

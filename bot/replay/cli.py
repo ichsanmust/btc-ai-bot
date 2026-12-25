@@ -15,7 +15,7 @@ from pathlib import Path
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from bot import env_settings
+from bot import env_settings, llm_connections
 from bot.config import get_env
 from bot.replay.data import DataMissing, Mask, load_series
 from bot.replay.driver import run_window
@@ -41,11 +41,6 @@ def _git(*args: str) -> str | None:
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
-
-
-def _default_llm_factory(env):
-    from bot.ai.llm import LLMClient
-    return LLMClient(env.llm_base_url, env.nanogpt_api_key)
 
 
 def _cmd_windows(_args, _env, _factory) -> int:
@@ -78,7 +73,7 @@ def _write_report(meta: dict, run_dir: Path, data_dir: Path, loaded: dict | None
     return path
 
 
-RESUME_CONFLICTS = ("label", "model", "settings", "seed", "windows")
+RESUME_CONFLICTS = ("label", "connection", "model", "settings", "seed", "windows")
 CACHE_FILE = "llm_cache.jsonl"
 
 
@@ -125,10 +120,29 @@ def _cmd_run(args, env, factory) -> int:
     if unknown:
         print(f"Jendela tidak dikenal: {', '.join(unknown)}. Lihat `python -m bot.replay windows`.")
         return 2
+    connection = resume["meta"].get("connection") if resume else args.connection
+    setup = client = conn_model = None
+    if factory is None:  # koneksi dari database bot; belum ada panggilan LLM di sini
+        try:
+            conn, client = llm_connections.open_from_db(env.database_url, connection)
+        except llm_connections.NotReady as e:
+            print(f"Koneksi LLM: {e}.")
+            return 2
+        except SQLAlchemyError as e:
+            print(f"Koneksi LLM di database bot tidak bisa dibaca ({type(e).__name__}). Pastikan MySQL jalan.")
+            return 2
+        connection, conn_model = conn.name, conn.model
+        setup = {"kind": conn.kind, "base_url": conn.base_url, "thinking": conn.thinking}
+        if resume:  # run sebelum fitur koneksi: tanpa setelan thinking
+            was = old.get("connection_setup") or {"thinking": "auto"}
+            if ("connection" not in old and conn_model != model) or any(setup[k] != v for k, v in was.items()):
+                print(f"Setelan koneksi {connection} berbeda dari run lama (model {model}, "
+                      + ", ".join(f"{k} {v}" for k, v in was.items()) + "); samakan dulu di Setting.")
+                return 2
     if resume is None:
-        model = args.model or env.llm_model
+        model = args.model or conn_model
         if not model:
-            print("Model LLM kosong: isi llm_model di .env atau pakai --model.")
+            print("Model LLM kosong: pakai --model.")
             return 2
         settings = asdict(BotSettings())
         if args.settings:
@@ -186,7 +200,7 @@ def _cmd_run(args, env, factory) -> int:
         run_dir = Path(args.out_dir) / run_id
         prior_s, resumed = 0, 0
     run_dir.mkdir(parents=True, exist_ok=True)
-    cache = CachingLLM(RetryingLLM(factory(env)), run_dir / CACHE_FILE)
+    cache = CachingLLM(RetryingLLM(client or factory(env)), run_dir / CACHE_FILE)
     llm = CountingLLM(cache, args.max_calls)
     t0 = time.time()
     wins_meta, loaded = list(done), {}
@@ -196,6 +210,7 @@ def _cmd_run(args, env, factory) -> int:
     def write_meta() -> dict:
         meta = {"label": label, "run_id": run_id, "commit": _git("rev-parse", "HEAD") or "?",
                 "dirty": bool(_git("status", "--porcelain")), "model": model, "settings": settings,
+                "connection": connection, "connection_setup": setup,
                 "env": trading_env, "windows": wins_meta, "duration_s": round(prior_s + time.time() - t0, 1),
                 "seed": seed, "masked": masked, "requested_windows": names, "resumed": resumed}
         (run_dir / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -289,6 +304,7 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--windows", help="nama jendela dipisah koma (default: semua)")
     r.add_argument("--label")
     r.add_argument("--resume", metavar="RUN_DIR", help="lanjutkan run yang terputus (pakai setelan run lama)")
+    r.add_argument("--connection", metavar="NAMA", help="koneksi LLM dari Setting (default: yang aktif)")
     r.add_argument("--model")
     r.add_argument("--settings", help="file JSON penimpa setting")
     r.add_argument("--no-mask", action="store_true")
@@ -323,4 +339,4 @@ def main(argv: list[str] | None = None, *, llm_factory=None, env=None) -> int:
             except SQLAlchemyError as e:
                 print(f"Setting di database bot tidak bisa dibaca ({type(e).__name__}). Pastikan MySQL jalan.")
                 return 2
-    return args.fn(args, env, llm_factory or _default_llm_factory)
+    return args.fn(args, env, llm_factory)

@@ -8,5 +8,7 @@ pymysql
 alembic
 pydantic>=2
 pydantic-settings
+cryptography
+anthropic>=2
 pytest
 pytest-asyncio

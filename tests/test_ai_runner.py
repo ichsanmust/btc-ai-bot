@@ -106,7 +106,9 @@ def rig(session_factory):
     broker = PaperBroker("AI", session_factory, FeeConfig(0.02, 0.0, 0.02))
     ea, pm = FakeAgent(), FakePM()
     notifier, hub, market = RecNotifier(), RecHub(), FakeMarket()
-    env = Env(_env_file=None, llm_model="env-model", liq_buffer_pct=0.2)
+    env = Env(_env_file=None, liq_buffer_pct=0.2)
+    with session_factory() as s:
+        save_settings(s, {"llm_model": "model-aktif"})
     runner = AIRunner(session_factory, broker, ea, pm, notifier, hub, market, env)
     return runner, broker, ea, pm, notifier, hub, market
 
@@ -159,7 +161,7 @@ async def test_bot_disabled_skips_entry_but_manages(rig, session_factory):
         save_settings(s, {"bot_enabled": False})
     await runner.on_hour_close(T0 + 3600, PRICE)
     assert len(pm.calls) == 1 and pm.calls[0]["trigger"] == "HOUR_CLOSE"
-    assert pm.calls[0]["model"] == "env-model"
+    assert pm.calls[0]["model"] == "model-aktif"
     broker.close(broker.active_trade().id, PRICE, T0 + 3700)
     await runner.on_hour_close(T0 + 7200, PRICE)
     assert len(ea.calls) == 1 and broker.active_trade() is None
