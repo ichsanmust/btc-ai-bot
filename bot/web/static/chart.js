@@ -372,6 +372,23 @@ export function createCandleChart(el, opts = {}) {
   };
 }
 
+const DOTS_KEY = "btcbot.dots";
+
+/** Tombol tampil/sembunyi titik aktivitas di chart `el`; pilihan diingat dan sama di Dashboard dan Audit. */
+export function bindDotsToggle(btn, el) {
+  const apply = (hidden) => {
+    el.parentElement.classList.toggle("dots-off", hidden);
+    btn.parentElement.classList.toggle("dots-off", hidden);
+    btn.textContent = hidden ? "Tampilkan titik" : "Sembunyikan titik";
+  };
+  btn.addEventListener("click", () => {
+    const hidden = localStorage.getItem(DOTS_KEY) !== "off";
+    localStorage.setItem(DOTS_KEY, hidden ? "off" : "on");
+    apply(hidden);
+  });
+  apply(localStorage.getItem(DOTS_KEY) === "off");
+}
+
 /** [[time, value]] -> sorted, one point per bar (last wins), clipped to the loaded candles. */
 function toLine(points, step, first, last) {
   const byBar = new Map();
