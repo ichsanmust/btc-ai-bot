@@ -351,12 +351,14 @@ html, .feed, .scroll {
 }
 
 .dots-toggle {
-  padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: -5px 0;
+  padding: 0; border: 0; border-radius: 50%; background: none; color: var(--accent); cursor: pointer;
 }
-.dots-toggle:hover { text-decoration: underline; }
+.dots-toggle:hover { background: var(--surface-hover); }
+.dots-off .dots-toggle { color: var(--muted); }
 .dots-off .chart-dots, .dots-off .chart-tip { display: none; }
 .legend.dots-off span:has(> .leg-dot) { opacity: .4; }
-@media (max-width: 767px) { .dots-toggle { padding: 10px 0; margin: -10px 0; } }
+@media (max-width: 767px) { .dots-toggle { width: 44px; height: 44px; margin: -13px; } }
 
 /* ---- lists and tables ---- */
 .feed { max-height: 360px; overflow-y: auto; }
