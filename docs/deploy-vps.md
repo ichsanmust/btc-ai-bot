@@ -137,7 +137,7 @@ cd /opt/btc-ai-bot && sudo -u btcbot .venv/bin/python -c "from sqlalchemy import
 
 Skema dibuat oleh migrasi Alembic; tidak ada file SQL untuk diimpor. Biaya simulasi memakai default dan bisa diubah di halaman Setting.
 
-Setelah bot jalan, **pemilik** mengisi sendiri di halaman Setting: **Koneksi AI** (tipe API, URL, model, API key; klik **Tes** lalu **Pakai**) dan **Telegram & MEXC** (opsional). API key disimpan terenkripsi; kuncinya di `data/llm.key`, yang tidak ikut backup database. Kalau file itu hilang, API key diisi ulang di Setting.
+Setelah bot jalan, **pemilik** mengisi sendiri di halaman Setting: **Kelola koneksi AI** (tipe API, URL, model, API key; klik **Tes** lalu **Pakai**) dan **Telegram & MEXC** (opsional). API key disimpan terenkripsi; kuncinya di `data/llm.key`, yang tidak ikut backup database. Kalau file itu hilang, API key diisi ulang di Setting.
 
 Tanpa koneksi AI aktif, bot tetap menjalankan feed, chart, dan T1 Baseline; AI tidak.
 

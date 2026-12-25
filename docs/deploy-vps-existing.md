@@ -121,7 +121,7 @@ sudo grep -oE '^[A-Z_]+=' /opt/btc-ai-bot/.env | tr '\n' ' '; echo
 sudo -u btcbot .venv/bin/python -c "from sqlalchemy import create_engine, inspect; from bot.config import get_env; print(sorted(inspect(create_engine(get_env().database_url)).get_table_names()))"
 ```
 
-Setelah bot jalan, **pemilik** mengisi sendiri di halaman Setting: **Koneksi AI** (tipe API, URL, model, API key; klik **Tes** lalu **Pakai**) dan **Telegram & MEXC** (opsional). API key disimpan terenkripsi; kuncinya di `data/llm.key`, yang tidak ikut backup database. Kalau file itu hilang, API key diisi ulang di Setting.
+Setelah bot jalan, **pemilik** mengisi sendiri di halaman Setting: **Kelola koneksi AI** (tipe API, URL, model, API key; klik **Tes** lalu **Pakai**) dan **Telegram & MEXC** (opsional). API key disimpan terenkripsi; kuncinya di `data/llm.key`, yang tidak ikut backup database. Kalau file itu hilang, API key diisi ulang di Setting.
 
 Bila `contract.mexc.com` ternyata diblokir dari VPS ini (Tahap 6), isi mirror `https://contract.mexc.fm` dan `wss://contract.mexc.fm/edge` di Setting → Telegram & MEXC, lalu restart.
 

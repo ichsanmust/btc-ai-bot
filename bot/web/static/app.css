@@ -582,15 +582,31 @@ tr.sel td.muted, tr.sel td .muted, tr.pick:hover td.muted, tr.pick:hover td .mut
 .actions .error { margin: 0; min-height: 0; }
 .note { color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
 #period-msg.note { min-height: 0; margin: 0; }
-.llm-row { padding: 12px 0; border-bottom: 1px solid var(--line); }
-.llm-row:first-child { padding-top: 0; }
-.llm-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .llm-name { font-weight: 600; overflow-wrap: anywhere; }
+.llm-name + .st-badge { margin-left: 8px; }
 .llm-sub { margin-top: 2px; color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .llm-sub.down { color: var(--down-text); }
-.llm-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.llm-btns .btn { flex: 1 1 0; }
-#llm-msg { margin: 10px 0; min-height: 0; overflow-wrap: anywhere; }
+#llm-active .actions { margin-top: 12px; }
+#llm-active-msg, #llm-list-msg { margin: 10px 0 0; min-height: 0; overflow-wrap: anywhere; }
+#llm-list-msg { margin-bottom: 10px; }
+#llm-active-msg:empty { display: none; }
+#llm-add { margin-bottom: 12px; }
+.llm-table { width: 100%; }
+.llm-table th { padding: 6px 12px 8px 0; text-align: left; }
+.llm-table td { padding: 10px 12px 10px 0; text-align: left; vertical-align: middle; white-space: normal; overflow-wrap: anywhere; }
+.llm-table th:last-child, .llm-table td:last-child { padding-right: 0; }
+.llm-btns { display: flex; gap: 6px; }
+.llm-btns .btn { min-height: 34px; padding: 0 12px; font-size: var(--fs-xs); white-space: nowrap; }
+@media (max-width: 767px) {
+  .llm-table, .llm-table tbody, .llm-table tr, .llm-table td { display: block; }
+  .llm-table thead { display: none; }
+  .llm-table tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .llm-table td { padding: 2px 0; border: 0; }
+  .llm-table td[data-label]:not([data-label="Nama"])::before { content: attr(data-label) ": "; color: var(--muted); }
+  .llm-table .llm-sub { margin: 0; }
+  .llm-table .llm-btns { margin-top: 8px; }
+  .llm-table .llm-btns .btn { flex: 1 1 0; min-height: 40px; }
+}
 
 /* ---- dashboard ---- */
 .dash { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: stretch; }

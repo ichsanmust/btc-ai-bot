@@ -80,7 +80,7 @@ Membuat `.env` dari `.env.example` (**tidak menimpa** `.env` yang sudah ada) den
 
 Tidak ada rahasia lain yang diisi di `.env`. Setelah bot jalan (Tahap 6), pemilik mengisi sendiri di halaman Setting:
 
-- **Koneksi AI**: nama, tipe API (OpenAI-compatible atau Anthropic), URL, model, thinking, dan API key, lalu klik **Tes** dan **Pakai**. Tanpa koneksi aktif, feed, chart, dan T1 Baseline tetap jalan, AI tidak.
+- **Kelola koneksi AI**: nama, tipe API (OpenAI-compatible atau Anthropic), URL, model, thinking, dan API key, lalu klik **Tes** dan **Pakai**. Tanpa koneksi aktif, feed, chart, dan T1 Baseline tetap jalan, AI tidak.
 - **Telegram & MEXC**: token dan chat ID Telegram (opsional).
 
 API key disimpan terenkripsi di database. Kunci enkripsinya di `data/llm.key` (dibuat otomatis, chmod 600, tidak masuk git dan tidak ikut backup database). Kalau file itu hilang, API key diisi ulang di Setting; setelan lain tidak terpengaruh.
@@ -247,5 +247,5 @@ Restore: `gunzip -c file.sql.gz | mysql -u root -p btc_ai_bot`.
 | `Access denied for user 'btc_user'` | jalankan lagi `scripts/local.sh db` |
 | `address already in use` port 8001 | ada bot lain jalan (manual atau layanan); hentikan salah satunya |
 | Tidak bisa login, "belum ada user login" di log | Tahap 5 |
-| AI tidak pernah memutuskan | cek **Setting → Koneksi AI**: harus ada yang bertanda Dipakai, lalu klik **Tes** |
+| AI tidak pernah memutuskan | cek **Setting → Kelola koneksi AI**: harus ada yang bertanda Dipakai, lalu klik **Tes** |
 | Bot berhenti saat lid ditutup | normal di macOS; lihat Tahap 9 |
