@@ -13,7 +13,7 @@ TELEGRAM_API = "https://api.telegram.org"
 TIMEOUT_S = 30
 DETAIL_MAX = 200
 REPLY_MAX = 120
-TEST_TEXT = "[PAPER] Tes koneksi dari BTC AI Bot: Telegram OK."
+TEST_TEXT = "Tes BTC AI Bot: Telegram tersambung"
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
 

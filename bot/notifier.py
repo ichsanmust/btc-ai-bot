@@ -1,9 +1,10 @@
 """Notifier: one-way Telegram messages plus pure formatters (also used for web activity)."""
+import json
 import logging
 
 import httpx
 
-from bot.guard_text import explain_guard_reason, guard_lines
+from bot.guard_text import format_number, guard_lines
 
 log = logging.getLogger(__name__)
 # httpx logs full request URLs at INFO; the bot token lives in the URL path.
@@ -12,13 +13,20 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 API = "https://api.telegram.org"
 
 
-_ACTION_LABEL = {
-    "HOLD": "TAHAN",
-    "CLOSE_NOW": "TUTUP SEKARANG",
-    "PARTIAL_CLOSE": "TUTUP 50%",
-    "TIGHTEN_SL": "PERKETAT SL",
-    "RELEASE_TP": "LEPAS TP",
-}
+MAX_LEN = 4096  # batas teks sendMessage, dihitung dalam unit UTF-16
+
+
+def _utf16(s: str) -> int:
+    return len(s.encode("utf-16-le")) // 2
+
+
+def _payload(text: str) -> dict:
+    """Teks polos dengan baris pertama tebal lewat entities, jadi teks AI dan error tidak perlu di-escape."""
+    if _utf16(text) > MAX_LEN:
+        cut = text.encode("utf-16-le")[:(MAX_LEN - 3) * 2].decode("utf-16-le", errors="ignore")
+        text = cut.rstrip() + "..."
+    head = text.split("\n", 1)[0]
+    return {"text": text, "entities": json.dumps([{"type": "bold", "offset": 0, "length": _utf16(head)}])}
 
 
 class Notifier:
@@ -34,7 +42,7 @@ class Notifier:
         if not self._token or not self._chat_id:
             return
         url = f"{API}/bot{self._token}/sendMessage"
-        data = {"chat_id": self._chat_id, "text": text}
+        data = {"chat_id": self._chat_id, **_payload(text)}
         try:
             if self._http is not None:
                 resp = await self._http.post(url, data=data)
@@ -50,16 +58,23 @@ class Notifier:
         return s.replace(self._token, "***") if self._token else s
 
 
-def _p(component: str, text: str) -> str:
-    return f"[PAPER] {component}: {text}"
+_EXIT_LABEL = {
+    "SL": "kena SL",
+    "TP": "kena TP",
+    "TRAIL": "kena trailing stop",
+    "LIQUIDATION": "likuidasi",
+    "TIME": "batas waktu habis",
+    "AI_CLOSE": "ditutup AI",
+}
+_CATEGORY_NOTE = {"REENTRY": " (entry ulang)", "FLIP": " (balik arah)"}
 
 
 def _who(trade) -> str:
-    return {"T1": "T1 Baseline", "T1L": "T1-LONG"}.get(trade.account, "Entry Agent")
+    return {"T1L": "T1-LONG"}.get(trade.account, trade.account)
 
 
 def _px(v) -> str:
-    return "-" if v is None else f"{v:,.1f}"
+    return "-" if v is None else format_number(v)
 
 
 def _usdt(v, signed: bool = False) -> str:
@@ -68,9 +83,14 @@ def _usdt(v, signed: bool = False) -> str:
     return f"{v:+,.2f} USDT" if signed else f"{v:,.2f} USDT"
 
 
-def _tid(trade) -> str:
+def _head(trade, text: str) -> str:
+    """Baris pertama: akun, arah, kejadian, nomor trade. Ini yang terlihat di notifikasi HP."""
     tid = getattr(trade, "id", None)
-    return f"#{tid} " if tid is not None else ""
+    return f"{_who(trade)} {trade.side}: {text}" + (f" · #{tid}" if tid is not None else "")
+
+
+def _note(trade) -> str:
+    return _CATEGORY_NOTE.get(getattr(trade, "category", ""), "")
 
 
 def _rr(entry, sl, tp) -> str:
@@ -90,140 +110,131 @@ def _dur(start, end) -> str:
     return f" ({h}j {m}m)" if h > 0 else f" ({m}m)"
 
 
-def _size_line(trade, price) -> str | None:
+def _size_lines(trade, price) -> list[str]:
     qty = getattr(trade, "qty_open", None)
     if qty is None:
         qty = getattr(trade, "qty", None)
     lev = getattr(trade, "leverage", None)
     risk = getattr(trade, "risk_usdt", None)
-    parts = []
-    if qty is not None:
-        parts.append(f"Size: {qty:.4f} BTC")
-    if lev is not None:
-        parts.append(f"{lev}x")
-    if qty is not None and price is not None and lev:
-        margin = (qty * price) / lev
-        parts.append(f"Margin: {_usdt(margin)}")
+    money, size = [], []
     if risk is not None:
-        parts.append(f"Risk: {_usdt(risk)}")
-    return " · ".join(parts) if parts else None
-
-
-def _explain_reason(reason: str, detail: dict | None = None) -> str:
-    return explain_guard_reason(reason, detail) if reason else "-"
-
-
-def _decision_summary(decision) -> str:
-    if decision is None:
-        return ""
-    act = getattr(decision, "action", "")
-    if act in ("LONG", "SHORT"):
-        return f"{act} @ {_px(getattr(decision, 'entry', None))} | SL {_px(getattr(decision, 'stop_loss', None))} | TP {_px(getattr(decision, 'take_profit', None))}"
-    if act == "TIGHTEN_SL" and getattr(decision, "new_stop_loss", None) is not None:
-        return f"PERKETAT SL → {_px(decision.new_stop_loss)}"
-    return _ACTION_LABEL.get(act, act)
+        money.append(f"Risiko {_usdt(risk)}")
+    if qty is not None and price is not None and lev:
+        money.append(f"margin {_usdt(qty * price / lev)}")
+    if qty is not None:
+        size.append(f"Size {qty:.4f} BTC")
+    if lev is not None:
+        size.append(f"{lev}x")
+    return [" · ".join(parts) for parts in (money, size) if parts]
 
 
 def fmt_order(trade) -> str:
-    cat = getattr(trade, "category", "")
-    meta = f" ({cat} · {trade.order_type})" if cat else f" ({trade.order_type})"
     entry = trade.entry_price
     lines = [
-        _p(_who(trade), f"{_tid(trade)}order {trade.side}{meta}"),
-        f"Entry: {_px(entry)} | SL: {_px(trade.sl_initial)} | TP: {_px(trade.tp_initial)}{_rr(entry, trade.sl_initial, trade.tp_initial)}",
+        _head(trade, f"order {trade.order_type.lower()} {_px(entry)}{_note(trade)}"),
+        f"SL {_px(trade.sl_initial)} · TP {_px(trade.tp_initial)}{_rr(entry, trade.sl_initial, trade.tp_initial)}",
+        *_size_lines(trade, entry),
     ]
-    sz = _size_line(trade, entry)
-    if sz:
-        lines.append(sz)
     if getattr(trade, "ai_reason", None):
         lines.append(f"Alasan: {trade.ai_reason}")
     return "\n".join(lines)
 
 
 def fmt_filled(trade) -> str:
-    cat = getattr(trade, "category", "")
-    meta = f" ({cat} · {trade.order_type})" if cat else f" ({trade.order_type})"
     entry = trade.fill_price if trade.fill_price is not None else trade.entry_price
-    tp_txt = "trailing" if trade.tp is None else f"{_px(trade.tp)}{_rr(entry, trade.sl_initial, trade.tp)}"
-    lines = [
-        _p(_who(trade), f"{_tid(trade)}{trade.side} terisi{meta}"),
-        f"Entry: {_px(entry)} | SL: {_px(trade.sl_current)} | TP: {tp_txt}",
-    ]
-    sz = _size_line(trade, entry)
-    if sz:
-        lines.append(sz)
-    return "\n".join(lines)
+    tp = "trailing" if trade.tp is None else f"{_px(trade.tp)}{_rr(entry, trade.sl_initial, trade.tp)}"
+    return "\n".join([
+        _head(trade, f"terisi {trade.order_type.lower()} di {_px(entry)}{_note(trade)}"),
+        f"SL {_px(trade.sl_current)} · TP {tp}",
+        *_size_lines(trade, entry),
+    ])
 
 
 def fmt_expired(trade) -> str:
-    return _p(_who(trade), f"{_tid(trade)}order {trade.side} {trade.order_type} @ {_px(trade.entry_price)} kedaluwarsa")
+    return _head(trade, f"order {trade.order_type.lower()} {_px(trade.entry_price)} kedaluwarsa")
 
 
 def fmt_closed(trade, balance: float | None = None) -> str:
     r = trade.r_multiple if trade.r_multiple is not None else 0.0
     entry = trade.fill_price if getattr(trade, "fill_price", None) is not None else trade.entry_price
     dur = _dur(getattr(trade, "filled_ts", None), getattr(trade, "closed_ts", None))
-    lines = [
-        _p(_who(trade), f"{_tid(trade)}{trade.side} ditutup ({trade.exit_reason})"),
-        f"Entry: {_px(entry)} → Exit: {_px(trade.exit_price)}{dur}",
-    ]
     pnl = getattr(trade, "realized_pnl_usdt", None)
     fees = (getattr(trade, "fees_usdt", None) or 0.0) + (getattr(trade, "funding_usdt", None) or 0.0)
-    res = f"Hasil: {r:+.2f}R"
-    if pnl is not None:
-        fee_txt = f" · fee/fund {fees:.2f} USDT" if fees else ""
-        res += f" ({_usdt(pnl, signed=True)}{fee_txt})"
-    lines.append(res)
+    result = f"{r:+.2f}R" + (f" ({_usdt(pnl, signed=True)})" if pnl is not None else "")
+    lines = [
+        _head(trade, f"{_EXIT_LABEL.get(trade.exit_reason, f'ditutup ({trade.exit_reason})')}, {result}"),
+        f"Entry {_px(entry)} → keluar {_px(trade.exit_price)}{dur}",
+    ]
+    if fees:
+        lines.append(f"Fee + funding {_usdt(fees)}")
     if balance is not None:
-        lines.append(f"Saldo: {_usdt(balance)}")
+        lines.append(f"Saldo {_usdt(balance)}")
     return "\n".join(lines)
 
 
-def fmt_manage(trade, decision, outcome: str) -> str:
-    label = _ACTION_LABEL.get(decision.action, decision.action)
-    if decision.action == "TIGHTEN_SL" and getattr(decision, "new_stop_loss", None) is not None:
-        label = f"{label} → {_px(decision.new_stop_loss)}"
-    elif decision.action == "CLOSE_NOW" and getattr(decision, "reverse", None) is not None:
-        label = f"{label} + BALIK {decision.reverse.action}"
-    lines = [_p("Position Manager", f"{_tid(trade)}{trade.side} · {label} ({outcome})")]
-    if getattr(decision, "reason", None):
-        lines.append(f"Alasan: {decision.reason}")
-    return "\n".join(lines)
+def fmt_manage(trade, decision) -> str:
+    """Aksi Position Manager yang sudah diterima Risk Guard."""
+    act = decision.action
+    if act == "TIGHTEN_SL":
+        what = f"SL diperketat ke {_px(decision.new_stop_loss)}"
+    elif act == "CLOSE_NOW" and getattr(decision, "reverse", None) is not None:
+        what = f"ditutup, balik ke {decision.reverse.action}"
+    else:
+        what = {"CLOSE_NOW": "ditutup Position Manager", "PARTIAL_CLOSE": "tutup 50%",
+                "RELEASE_TP": "TP dilepas"}.get(act, act)
+    return _with_pm_reason(_head(trade, what), decision)
+
+
+def fmt_hold(trade, decision, trigger: str) -> str:
+    """Hanya untuk feed web: HOLD tidak dikirim ke Telegram."""
+    return _with_pm_reason(_head(trade, f"tahan ({trigger})"), decision)
+
+
+def _with_pm_reason(head: str, decision) -> str:
+    reason = getattr(decision, "reason", None)
+    return f"{head}\nPosition Manager: {reason}" if reason else head
 
 
 def fmt_tp_released(trade) -> str:
+    head = _head(trade, f"trailing aktif, SL {_px(trade.sl_current)}")
     tp_init = getattr(trade, "tp_initial", None)
-    init_txt = f" (TP awal {_px(tp_init)})" if tp_init is not None else ""
-    return _p("Position Manager", f"{_tid(trade)}TP dilepas{init_txt}, trailing aktif, SL {_px(trade.sl_current)}")
+    return f"{head}\nTP awal {_px(tp_init)} dilepas" if tp_init is not None else head
 
 
-def fmt_rejected(agent: str, decision, reason: str, trade_id: int | None = None,
-                 detail: dict | None = None) -> str:
-    tid = f" (#{trade_id})" if trade_id is not None else ""
-    lines = [f"[PAPER] Risk Guard menolak {agent}{tid}"]
-    summary = _decision_summary(decision)
-    if summary:
-        lines.append(f"Aksi: {summary}")
-    if reason:
-        lines.extend(guard_lines(reason, detail))
-    else:
-        lines.append("Alasan tolak: -")
+def _rejected_action(decision, reason: str) -> str:
+    act = decision.action
+    if act in ("LONG", "SHORT"):
+        word = "balik arah" if reason.startswith("reverse: ") else "entry"
+        return f"{word} {_px(decision.entry)}"
+    if act == "TIGHTEN_SL":
+        return f"perketat SL ke {_px(decision.new_stop_loss)}"
+    return {"CLOSE_NOW": "tutup posisi", "PARTIAL_CLOSE": "tutup 50%", "RELEASE_TP": "lepas TP"}.get(act, act)
+
+
+def fmt_rejected(decision, reason: str, trade_id: int | None = None, detail: dict | None = None,
+                 side: str | None = None) -> str:
+    """`side`: arah posisi yang dikelola; untuk entry, arahnya dari keputusan itu sendiri."""
+    is_entry = decision.action in ("LONG", "SHORT")
+    who = " ".join(x for x in ("AI", decision.action if is_entry else side) if x)
+    tid = f" · #{trade_id}" if trade_id is not None else ""
+    lines = [f"{who}: {_rejected_action(decision, reason)} ditolak Risk Guard{tid}", *guard_lines(reason, detail)]
+    if is_entry:
+        lines.append(f"SL {_px(decision.stop_loss)} · TP {_px(decision.take_profit)}")
     return "\n".join(lines)
 
 
 def fmt_brakes(reason: str, detail: dict | None = None) -> str:
-    return _p("Daily Brake", f"aktif — {_explain_reason(reason, detail)}")
+    return "\n".join(["AI: entry ditahan Daily Brake", *guard_lines(reason, detail)])
 
 
 def fmt_spike(spike) -> str:
-    up = spike.side == "UP"
-    word, edge = ("naik", "high") if up else ("turun", "low")
+    word, edge = ("naik", "high") if spike.side == "UP" else ("turun", "low")
     return "\n".join([
-        f"[INFO] Lonjakan harga: BTC {word} {spike.move_atr:.1f}× ATR dalam 1 jam",
-        f"Harga: {_px(spike.close)} | menembus {edge} 24 jam {_px(spike.level)}",
-        "Hanya info, bukan sinyal entry. Bot tidak membuka posisi dari notifikasi ini.",
+        f"BTC {word} {spike.move_atr:.1f}× ATR dalam 1 jam, sekarang {_px(spike.close)}",
+        f"Menembus {edge} 24 jam {_px(spike.level)}",
+        "Hanya info, bot tidak membuka posisi dari pesan ini.",
     ])
 
 
 def fmt_error(text: str) -> str:
-    return _p("Error", text)
+    return f"Error: {text}"

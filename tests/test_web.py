@@ -569,5 +569,4 @@ def test_brake_reset_clears_counters_and_announces(rig, monkeypatch):
     assert r.json()["entries"] == 0 and r.json()["losing_streak"] == 0 and r.json()["realized_today_pct"] == 0
     after = rig.client.get("/api/state").json()["brakes"]
     assert after == r.json()
-    assert len(rig.runner.notifier.sent) == 1 and rig.runner.notifier.sent[0].startswith("[PAPER] Daily Brake")
-    assert "[PAPER] [PAPER]" not in rig.runner.notifier.sent[0]
+    assert len(rig.runner.notifier.sent) == 1 and rig.runner.notifier.sent[0].startswith("Daily Brake di-reset dari web\n")

@@ -63,10 +63,10 @@ def test_every_detail_code_is_covered_and_ends_with_code():
         assert code in GUARD_REASON_ID
         text = explain_guard_reason(code, d)
         assert f"({code})" in text and text != explain_guard_reason(code)
-        assert guard_lines(code, d)[0].endswith(f"({code})")
+        assert code not in "\n".join(guard_lines(code, d))  # kode hanya di web
         # kunci kurang -> teks lama
         assert explain_guard_reason(code, {}) == explain_guard_reason(code)
-        assert guard_lines(code, None) == [f"Alasan tolak: {explain_guard_reason(code)}"]
+        assert guard_lines(code, None) == [GUARD_REASON_ID[code][:1].upper() + GUARD_REASON_ID[code][1:]]
 
 
 def test_rr_format():
@@ -74,7 +74,7 @@ def test_rr_format():
         "R:R 1.20 di bawah minimum 1.50 (rr_too_low) · "
         "risiko 10 (0.50× ATR 1h), target 12, di harga live 100 (MARKET) · supaya lolos: TP minimal 115")
     assert guard_lines("rr_too_low", dict(RR, order_type="LIMIT")) == [
-        "Alasan tolak: R:R 1.20 di bawah minimum 1.50 (rr_too_low)",
+        "R:R 1.20 di bawah minimum 1.50",
         "Hitungan: risiko 10 (0.50× ATR 1h), target 12, di entry limit 100 (LIMIT)",
         "Supaya lolos: TP minimal 115"]
 
@@ -98,7 +98,7 @@ def test_other_formats():
 def test_reverse_prefix_with_detail():
     assert explain_guard_reason("reverse: daily_loss", DETAILS["daily_loss"]) == \
         "Balik arah ditolak: PnL hari ini −5.20%, batas −5% (daily_loss)"
-    assert guard_lines("reverse: nope", {"a": 1}) == ["Alasan tolak: reverse: nope"]
+    assert guard_lines("reverse: nope", {"a": 1}) == ["Alasan: reverse: nope"]
     assert explain_guard_reason("reverse: daily_loss", {}) == explain_guard_reason("reverse: daily_loss")
 
 

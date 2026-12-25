@@ -1,11 +1,13 @@
+import json
 import logging
 from types import SimpleNamespace
 
 import httpx
 
 from bot.ai.schemas import EntryDecision, ManageDecision
-from bot.notifier import (Notifier, fmt_brakes, fmt_closed, fmt_error, fmt_expired, fmt_filled,
-                          fmt_manage, fmt_order, fmt_rejected, fmt_tp_released)
+from bot.engine.ai_runner import CLOSE_KINDS
+from bot.notifier import (Notifier, _payload, fmt_brakes, fmt_closed, fmt_error, fmt_expired, fmt_filled,
+                          fmt_hold, fmt_manage, fmt_order, fmt_rejected, fmt_tp_released)
 
 TOKEN = "123456:SECRET-TOKEN"
 
@@ -21,37 +23,82 @@ def trade(**kw):
     return SimpleNamespace(**base)
 
 
-def test_fmt_closed_contains_r_and_reason():
-    text = fmt_closed(trade(), balance=1019.87)
-    assert text.startswith("[PAPER] ")
-    assert "#7 LONG ditutup (TP)" in text and "+1.99R" in text and "1,019.87 USDT" in text
-    assert "+19.87 USDT" in text and "0.50 USDT" in text and "2j 15m" in text
-    assert "T1 Baseline" in fmt_closed(trade(account="T1"))
-    assert "-0.50R" in fmt_closed(trade(r_multiple=-0.5, exit_reason="SL"))
+def test_fmt_closed():
+    assert fmt_closed(trade(), balance=1019.87) == (
+        "AI LONG: kena TP, +1.99R (+19.87 USDT) · #7\n"
+        "Entry 100,010 → keluar 102,000 (2j 15m)\n"
+        "Fee + funding 0.50 USDT\n"
+        "Saldo 1,019.87 USDT")
+    assert fmt_closed(trade(account="T1", r_multiple=-0.5, exit_reason="SL")).startswith("T1 LONG: kena SL, -0.50R")
+    assert fmt_closed(trade(account="T1L", exit_reason="LAIN")).startswith("T1-LONG LONG: ditutup (LAIN), ")
 
 
-def test_fmt_rejected_names_risk_guard_and_agent():
+def test_every_close_kind_has_a_label():
+    for kind in CLOSE_KINDS:
+        assert kind not in fmt_closed(trade(exit_reason=kind)).split("\n")[0].replace("kena SL", "").replace("kena TP", "")
+
+
+def test_fmt_order_and_filled():
+    assert fmt_order(trade()) == (
+        "AI LONG: order limit 100,000 · #7\n"
+        "SL 99,000 · TP 102,000 (2.00R)\n"
+        "Risiko 10.00 USDT · margin 500.00 USDT\n"
+        "Size 0.0100 BTC · 2x\n"
+        "Alasan: breakout valid")
+    assert fmt_order(trade(category="REENTRY")).startswith("AI LONG: order limit 100,000 (entry ulang) · #7\n")
+    assert fmt_filled(trade(account="T1L", order_type="MARKET", fill_price=100010.55)) == (
+        "T1-LONG LONG: terisi market di 100,010.6 · #7\n"
+        "SL 99,000 · TP 102,000 (1.97R)\n"
+        "Risiko 10.00 USDT · margin 500.05 USDT\n"
+        "Size 0.0100 BTC · 2x")
+    f = fmt_filled(trade(category="FLIP", side="SHORT", tp=None))
+    assert f.startswith("AI SHORT: terisi limit di 100,010 (balik arah) · #7\n") and "TP trailing" in f
+    assert fmt_expired(trade()) == "AI LONG: order limit 100,000 kedaluwarsa · #7"
+
+
+def test_fmt_manage():
+    def m(action, **kw):
+        return fmt_manage(trade(), ManageDecision(action=action, reason="kunci profit", **kw))
+
+    assert m("TIGHTEN_SL", new_stop_loss=100500) == \
+        "AI LONG: SL diperketat ke 100,500 · #7\nPosition Manager: kunci profit"
+    assert m("CLOSE_NOW").startswith("AI LONG: ditutup Position Manager · #7\n")
+    rev = EntryDecision(action="SHORT", entry=100, stop_loss=110, take_profit=80)
+    assert m("CLOSE_NOW", reverse=rev).startswith("AI LONG: ditutup, balik ke SHORT · #7\n")
+    assert m("PARTIAL_CLOSE").startswith("AI LONG: tutup 50% · #7\n")
+    assert m("RELEASE_TP").startswith("AI LONG: TP dilepas · #7\n")
+    assert fmt_tp_released(trade()) == "AI LONG: trailing aktif, SL 99,000 · #7\nTP awal 102,000 dilepas"
+    assert fmt_hold(trade(), ManageDecision(action="HOLD"), "HOUR_CLOSE") == "AI LONG: tahan (HOUR_CLOSE) · #7"
+
+
+def test_fmt_rejected_without_detail():
     d = EntryDecision(action="LONG", entry=100000, stop_loss=99500, take_profit=101000, reason="x")
-    text = fmt_rejected("Entry Agent", d, "rr_too_low")
-    assert text.startswith("[PAPER] Risk Guard menolak Entry Agent")
-    assert "LONG @ 100,000.0" in text and "(rr_too_low)" in text
+    assert fmt_rejected(d, "rr_too_low") == (
+        "AI LONG: entry 100,000 ditolak Risk Guard\n"
+        "Rasio R:R di bawah batas minimum setting\n"
+        "SL 99,500 · TP 101,000")
+    assert fmt_rejected(d, "reverse: daily_loss").startswith(
+        "AI LONG: balik arah 100,000 ditolak Risk Guard\nBatas rugi harian sudah tercapai\n")
     pm = ManageDecision(action="TIGHTEN_SL", new_stop_loss=99800, reason="x")
-    pm_txt = fmt_rejected("Position Manager", pm, "bep_zone", trade_id=7)
-    assert "(#7)" in pm_txt and "PERKETAT SL → 99,800.0" in pm_txt and "(bep_zone)" in pm_txt
+    text = fmt_rejected(pm, "bep_zone", trade_id=7, side="SHORT")
+    assert text.startswith("AI SHORT: perketat SL ke 99,800 ditolak Risk Guard · #7\nArea BEP")
 
 
-def test_other_formats_prefixed_and_named():
-    o = fmt_order(trade())
-    assert "Entry Agent" in o and "#7 order LONG (FIRST · LIMIT)" in o and "Margin: 500.00 USDT" in o and "2.00R" in o
-    f = fmt_filled(trade(account="T1"))
-    assert "T1 Baseline" in f and "Margin: 500.05 USDT" in f and "Risk: 10.00 USDT" in f
-    assert "kedaluwarsa" in fmt_expired(trade())
-    d = ManageDecision(action="TIGHTEN_SL", new_stop_loss=100500, reason="kunci profit")
-    m = fmt_manage(trade(), d, "diterima")
-    assert m.startswith("[PAPER] Position Manager:") and "PERKETAT SL → 100,500.0" in m and "kunci profit" in m
-    assert "Position Manager" in fmt_tp_released(trade()) and "TP awal 102,000.0" in fmt_tp_released(trade())
-    assert fmt_brakes("max_entries").startswith("[PAPER] Daily Brake") and "(max_entries)" in fmt_brakes("max_entries")
-    assert fmt_error("feed putus") == "[PAPER] Error: feed putus"
+def test_fmt_error():
+    assert fmt_error("feed putus") == "Error: feed putus"
+
+
+def test_payload_bolds_first_line_and_keeps_special_characters():
+    p = _payload("AI 📈 <b>*x*\nbaris & dua")
+    assert p["text"] == "AI 📈 <b>*x*\nbaris & dua"
+    assert json.loads(p["entities"]) == [{"type": "bold", "offset": 0, "length": 12}]  # emoji = 2 unit UTF-16
+
+
+def test_payload_cuts_text_over_telegram_limit():
+    assert _payload("a" * 4096)["text"] == "a" * 4096
+    for ch in ("a", "📈"):
+        text = _payload("AI\n" + ch * 5000)["text"]
+        assert text.endswith("...") and 4090 < len(text.encode("utf-16-le")) // 2 <= 4096
 
 
 async def test_send_posts_plain_text_to_telegram():
@@ -64,7 +111,7 @@ async def test_send_posts_plain_text_to_telegram():
     n = Notifier(TOKEN, "42", http=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
     await n.send("halo")
     assert seen["url"] == f"https://api.telegram.org/bot{TOKEN}/sendMessage"
-    assert "chat_id=42" in seen["body"] and "text=halo" in seen["body"]
+    assert "chat_id=42" in seen["body"] and "text=halo" in seen["body"] and "entities=" in seen["body"]
 
 
 async def test_send_noop_without_token():
@@ -99,11 +146,11 @@ def test_fmt_rejected_and_brakes_with_detail():
     d = EntryDecision(action="LONG", entry=100, stop_loss=90, take_profit=112, reason="x")
     detail = dict(rr=1.2, min_rr=1.5, order_type="MARKET", entry=100, risk=10, reward=12, atr1h=20,
                   tp_needed=115, side="LONG")
-    text = fmt_rejected("Entry Agent", d, "rr_too_low", detail=detail)
-    assert text.split("\n")[2:] == [
-        "Alasan tolak: R:R 1.20 di bawah minimum 1.50 (rr_too_low)",
+    assert fmt_rejected(d, "rr_too_low", detail=detail).split("\n")[1:] == [
+        "R:R 1.20 di bawah minimum 1.50",
         "Hitungan: risiko 10 (0.50× ATR 1h), target 12, di harga live 100 (MARKET)",
-        "Supaya lolos: TP minimal 115"]
+        "Supaya lolos: TP minimal 115",
+        "SL 90 · TP 112"]
     assert fmt_brakes("daily_loss", dict(pnl_pct=-5.2, max_pct=-5)) == \
-        "[PAPER] Daily Brake: aktif — PnL hari ini −5.20%, batas −5% (daily_loss)"
+        "AI: entry ditahan Daily Brake\nPnL hari ini −5.20%, batas −5%"
     assert fmt_brakes("daily_loss") == fmt_brakes("daily_loss", None)

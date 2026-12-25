@@ -115,7 +115,7 @@ async def test_recovery_expires_limit_and_applies_time_stop(session_factory):
     assert t.status == "CLOSED" and t.exit_reason == "TIME" and t.closed_ts == T0 + 3600
     assert feed.requests[0][0] == "Min1" and feed.requests[0][1] <= T0
     bot_down = [m for m in notifier.sent if "saat bot mati" in m]
-    assert any("kedaluwarsa" in m for m in bot_down) and any("TIME" in m for m in bot_down)
+    assert any("kedaluwarsa" in m for m in bot_down) and any("batas waktu habis" in m for m in bot_down)
     assert len(bot_down) == 2
 
 
@@ -127,7 +127,7 @@ async def test_recovery_sl_wins_when_both_touched(session_factory):
     await r.recover(T0 + 600)
     t = reload(session_factory, t.id)
     assert t.exit_reason == "SL" and t.closed_ts == T0 + 360
-    assert any("SL" in m and "saat bot mati" in m for m in notifier.sent)
+    assert any("kena SL" in m and m.endswith("\nTerjadi saat bot mati") for m in notifier.sent)
     assert any(ty == "activity" and "saat bot mati" in d["text"] for ty, d in hub.msgs)
 
 
@@ -178,11 +178,11 @@ async def test_feed_down_notifies_once_and_on_recovery(session_factory):
     assert notifier.sent == []
     await r._feed_step(T0 + 61)
     await r._feed_step(T0 + 120)
-    assert len(notifier.sent) == 1 and "[PAPER] Error" in notifier.sent[0]
+    assert len(notifier.sent) == 1 and notifier.sent[0] == "Error: data harga putus lebih dari 1 menit"
     r.stream.last_tick_ts = T0 + 125
     await r._feed_step(T0 + 126)
     await r._feed_step(T0 + 130)
-    assert len(notifier.sent) == 2 and "Data feed pulih" in notifier.sent[1]
+    assert len(notifier.sent) == 2 and notifier.sent[1] == "Data harga pulih"
     assert [ty for ty, _ in hub.msgs].count("status") == 2
 
 
@@ -394,7 +394,7 @@ async def test_spike_notifies_once_per_side_without_trading(session_factory):
     spike_feed(feed, at, PRICE + 1500)
     await r._spike_step(at + 10)
     assert len(notifier.sent) == 1 and "naik 3.8× ATR" in notifier.sent[0]
-    assert "101,500.0" in notifier.sent[0] and "bukan sinyal entry" in notifier.sent[0]
+    assert "sekarang 101,500\n" in notifier.sent[0] and "tidak membuka posisi" in notifier.sent[0]
     r2, feed2, notifier2, _ = make_runner(session_factory)  # setelah restart, jeda tetap diingat
     spike_feed(feed2, at + 900, PRICE + 1500)
     await r2._spike_step(at + 910)
