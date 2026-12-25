@@ -23,6 +23,16 @@
     </section>
     <div class="stack">
       <section class="section">
+        <div class="section-head"><h3>Koneksi AI</h3><span class="aside">berlaku tanpa restart</span></div>
+        <div class="sec-body">
+          <div id="llm-list"><div class="muted">Memuat&hellip;</div></div>
+          <p class="note" id="llm-msg" role="status"></p>
+          <div class="actions">
+            <button class="btn" type="button" id="llm-add">Tambah koneksi</button>
+          </div>
+        </div>
+      </section>
+      <section class="section">
         <div class="section-head"><h3>Periode paper</h3><span class="aside" id="period-head"></span></div>
         <div class="sec-body">
           <p class="note">Satu periode bersama untuk akun AI, T1, dan T1-LONG. Saldo ketiga akun kembali ke equity awal paper; histori tetap tersimpan dan bisa difilter per periode.</p>
@@ -33,17 +43,12 @@
         </div>
       </section>
       <section class="section">
-        <div class="section-head"><h3>Tes koneksi</h3><span class="aside">memakai setting yang tersimpan</span></div>
+        <div class="section-head"><h3>Tes Telegram</h3><span class="aside">memakai setting yang tersimpan</span></div>
         <div class="sec-body">
           <div class="actions">
             <button class="btn" type="button" id="test-telegram">Tes kirim Telegram</button>
             <span class="note" id="test-telegram-msg" role="status"></span>
           </div>
-          <div class="actions">
-            <button class="btn" type="button" id="test-llm">Tes model AI</button>
-            <span class="note" id="test-llm-msg" role="status"></span>
-          </div>
-          <p class="note" id="test-llm-reply"></p>
         </div>
       </section>
       <section class="section">

@@ -426,10 +426,10 @@ def test_ui_pages_and_assets_served(rig):
 
 
 def test_connection_tests_need_login_and_origin(rig):
-    for path in ("/api/test/telegram", "/api/test/llm"):
+    for path in ("/api/test/telegram", "/api/llm/1/test"):
         assert rig.client.post(path, headers=ORIGIN).status_code == 401
     login(rig.client)
-    for path in ("/api/test/telegram", "/api/test/llm"):
+    for path in ("/api/test/telegram", "/api/llm/1/test"):
         assert rig.client.post(path, headers={"Origin": "http://evil.example"}).status_code == 403
 
 
@@ -447,23 +447,46 @@ def test_telegram_test_uses_env_and_never_returns_secrets(rig, monkeypatch):
     assert not any(v in r.text for v in SECRETS.values())
 
 
-def test_llm_test_prefers_settings_model_over_env(rig, monkeypatch):
+CONN = {"name": "DeepInfra - Qwen", "kind": "openai", "base_url": "https://api.deepinfra.com/v1/openai",
+        "model": "Qwen/Q", "thinking": "off", "api_key": "di-SECRET-456"}
+
+
+def test_llm_connections_crud_and_activation(rig, sf, monkeypatch):
+    c = rig.client
+    assert c.get("/api/llm").status_code == 401
+    login(c)
+    assert c.get("/api/llm").json() == []
+    assert c.post("/api/llm", json=CONN, headers={"Origin": "http://evil.example"}).status_code == 403
+    r = c.post("/api/llm", json=CONN, headers=ORIGIN)
+    assert r.status_code == 201 and "SECRET" not in r.text
+    (a,) = r.json()
+    assert a["active"] is False and a["key_ok"] is True and a["base_url"].endswith("/v1/openai/chat/completions")
+    r = c.post("/api/llm", json={**CONN, "name": "Claude", "kind": "anthropic", "model": "claude-haiku-5-5",
+                                 "base_url": "https://api.anthropic.com"}, headers=ORIGIN)
+    b = r.json()[1]
+    r = c.post(f"/api/llm/{a['id']}/activate", headers=ORIGIN)
+    assert [x["active"] for x in r.json()] == [True, False]
+    assert c.get("/api/settings").json()["llm_model"] == "Qwen/Q"
+    assert c.delete(f"/api/llm/{a['id']}", headers=ORIGIN).status_code == 422  # sedang dipakai
+    body = {k: v for k, v in CONN.items() if k != "api_key"}
+    assert c.put(f"/api/llm/{a['id']}", json={**body, "model": "Qwen/R"}, headers=ORIGIN).status_code == 200
+    assert c.get("/api/settings").json()["llm_model"] == "Qwen/R"
+    r = c.put(f"/api/llm/{a['id']}", json={**body, "name": "claude"}, headers=ORIGIN)
+    assert r.status_code == 422 and r.json()["detail"].startswith("name: ")
+    assert [x["id"] for x in c.delete(f"/api/llm/{b['id']}", headers=ORIGIN).json()] == [a["id"]]
+    assert c.post("/api/llm/99/activate", headers=ORIGIN).status_code == 409
+    assert c.post("/api/settings", json={"llm_model": "x"}, headers=ORIGIN).status_code == 422
+
     seen = {}
 
-    async def fake(base_url, api_key, model, http=None):
-        seen.update(api_key=api_key, model=model)
+    async def fake(client, model):
+        seen.update(url=client.base_url, thinking=client.thinking, model=model)
         return {"ok": True, "detail": "ok", "model": model, "latency_ms": 5, "reply": "OK"}
     monkeypatch.setattr(api.diagnostics, "check_llm", fake)
-    rig.env.llm_model = "env-model"
-    login(rig.client)
-    r = rig.client.post("/api/test/llm", headers=ORIGIN)
-    assert r.status_code == 200 and seen["model"] == "env-model"
-    rig.client.post("/api/settings", json={"llm_model": "setting-model"}, headers=ORIGIN)
-    rig.app.state.diag_last.clear()
-    r = rig.client.post("/api/test/llm", headers=ORIGIN)
-    assert seen["model"] == "setting-model" and r.json()["model"] == "setting-model"
-    assert seen["api_key"] == SECRETS["nanogpt_api_key"]
-    assert not any(v in r.text for v in SECRETS.values())
+    r = c.post(f"/api/llm/{a['id']}/test", headers=ORIGIN)
+    assert r.json()["ok"] is True and "SECRET" not in r.text
+    assert seen == {"url": a["base_url"], "thinking": "off", "model": "Qwen/R"}
+    assert c.post(f"/api/llm/{a['id']}/test", headers=ORIGIN).status_code == 429
 
 
 def test_connection_tests_are_rate_limited(rig, monkeypatch):

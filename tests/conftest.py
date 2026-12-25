@@ -6,6 +6,14 @@ from bot.db import init_db, make_engine, make_session_factory
 NOW = 1_797_000_000
 
 
+@pytest.fixture(autouse=True)
+def llm_key_file(tmp_path, monkeypatch):
+    """Kunci enkripsi API key di folder sementara, bukan data/llm.key."""
+    path = tmp_path / "llm-key" / "llm.key"
+    monkeypatch.setattr("bot.secret_box.KEY_FILE", path)
+    return path
+
+
 @pytest.fixture
 def session_factory():
     engine = make_engine("sqlite://", poolclass=StaticPool)

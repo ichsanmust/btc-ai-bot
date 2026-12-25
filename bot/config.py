@@ -7,6 +7,7 @@ class Env(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = ""  # wajib MySQL, lihat require_mysql
+    # tiga ini hanya dibaca sekali, untuk membuat koneksi LLM pertama (bot/llm_connections.py init_from_env)
     nanogpt_api_key: str = ""
     llm_base_url: str = "https://nano-gpt.com/api/v1/chat/completions"
     llm_model: str = ""

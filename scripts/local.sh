@@ -41,7 +41,7 @@ cmd_env() {
   sed -e "s#^DATABASE_URL=.*#DATABASE_URL=mysql+pymysql://btc_user:${pw}@127.0.0.1:3306/btc_ai_bot#" \
       "$ROOT/.env.example" > "$ROOT/.env"
   chmod 600 "$ROOT/.env"
-  echo ".env dibuat (chmod 600). Isi NANOGPT_API_KEY, dan LLM_MODEL sendiri di file itu. Telegram dan mirror MEXC: halaman Setting."
+  echo ".env dibuat (chmod 600). Koneksi AI, Telegram, dan mirror MEXC: halaman Setting."
 }
 
 # Buat database + user MySQL sesuai DATABASE_URL di .env. Meminta password root MySQL (diketik di terminal).

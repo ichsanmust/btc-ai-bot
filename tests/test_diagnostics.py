@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from bot import diagnostics as d
+from bot.ai.llm import LLMClient
 
 TOKEN = "999:TG-SECRET-TOKEN"
 KEY = "sk-nano-SECRET-123"
@@ -50,50 +51,36 @@ async def test_telegram_network_error_names_type_only():
     assert TOKEN not in json.dumps(r)
 
 
-async def test_llm_not_configured_makes_no_request():
-    def handler(req):  # pragma: no cover
-        raise AssertionError("no request expected")
-    r = await d.check_llm("https://x/v1/chat/completions", "", "m", http=client(handler))
-    assert r["ok"] is False and "NANOGPT_API_KEY" in r["detail"]
-    r = await d.check_llm("https://x/v1/chat/completions", KEY, "", http=client(handler))
-    assert r["ok"] is False and "model" in r["detail"].lower()
+def llm(handler):
+    return LLMClient("https://x/v1/chat/completions", KEY, http=client(handler))
 
 
 async def test_llm_success_returns_model_latency_and_short_reply():
-    seen = {}
-
     def handler(req):
-        seen["auth"] = req.headers["authorization"]
-        seen["payload"] = json.loads(req.content)
         return httpx.Response(200, json={"choices": [{"message": {"content": "<think>hmm</think> OK" + "x" * 500}}],
                                          "usage": {"prompt_tokens": 12, "completion_tokens": 3}})
-    r = await d.check_llm("https://x/v1/chat/completions", KEY, "deepseek-test", http=client(handler))
-    assert r["ok"] is True
-    assert r["model"] == "deepseek-test"
+    r = await d.check_llm(llm(handler), "deepseek-test")
+    assert r["ok"] is True and r["model"] == "deepseek-test" and r["completion_tokens"] == 3
     assert isinstance(r["latency_ms"], int)
     assert r["reply"].startswith("OK") and len(r["reply"]) <= d.REPLY_MAX
-    assert seen["auth"] == f"Bearer {KEY}" and seen["payload"]["model"] == "deepseek-test"
-    assert KEY not in json.dumps(r)
 
 
 async def test_llm_http_error_shows_provider_message_without_key():
     def handler(req):
         return httpx.Response(404, json={"error": {"message": f"model 'nope' not found ({KEY})"}})
-    r = await d.check_llm("https://x/v1/chat/completions", KEY, "nope", http=client(handler))
+    r = await d.check_llm(llm(handler), "nope")
     assert r["ok"] is False and "HTTP 404" in r["detail"] and "not found" in r["detail"]
     assert KEY not in json.dumps(r)
 
 
 async def test_llm_unexpected_shape_is_reported():
-    def handler(req):
-        return httpx.Response(200, json={"weird": True})
-    r = await d.check_llm("https://x/v1/chat/completions", KEY, "m", http=client(handler))
-    assert r["ok"] is False and "format" in r["detail"]
+    r = await d.check_llm(llm(lambda req: httpx.Response(200, json={"weird": True})), "m")
+    assert r["ok"] is False and "shape" in r["detail"]
 
 
 async def test_llm_timeout_names_type_only():
     def handler(req):
         raise httpx.ReadTimeout(f"slow {KEY}")
-    r = await d.check_llm("https://x/v1/chat/completions", KEY, "m", http=client(handler))
+    r = await d.check_llm(llm(handler), "m")
     assert r["ok"] is False and "ReadTimeout" in r["detail"]
     assert KEY not in json.dumps(r)

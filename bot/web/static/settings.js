@@ -29,7 +29,7 @@ const GROUPS = [
     { key: "paper_start_equity", label: "Equity awal paper (USDT)", min: 100, max: 1000000, step: 1,
       hint: "dipakai saat periode paper baru dimulai" },
   ] },
-  { title: "Koneksi", summary: (s) => `Telegram ${s.telegram_bot_token_set && s.telegram_chat_id_set ? "terisi" : "belum diisi"} · ${hostOf(s.mexc_base_url)}`, fields: [
+  { title: "Telegram & MEXC", summary: (s) => `Telegram ${s.telegram_bot_token_set && s.telegram_chat_id_set ? "terisi" : "belum diisi"} · ${hostOf(s.mexc_base_url)}`, fields: [
     { key: "telegram_bot_token", label: "Token bot Telegram", secret: true },
     { key: "telegram_chat_id", label: "Chat ID Telegram", secret: true },
     { key: "mexc_base_url", label: "Alamat REST MEXC", scheme: "https://", restart: true },
@@ -37,7 +37,6 @@ const GROUPS = [
   ] },
 ];
 const FIELDS = GROUPS.flatMap((g) => g.fields);
-const MODEL_MAX = 100;
 
 function hostOf(url) {
   try { return new URL(url).host; } catch { return url; }
@@ -97,24 +96,18 @@ function groupBox(g, s, open) {
 function renderSettings(s) {
   const shown = new Map([...document.querySelectorAll("#settings-fields details")].map((d) => [d.dataset.group, d.open]));
   const enabled = el("input", { id: "s-bot_enabled", name: "bot_enabled", type: "checkbox", checked: s.bot_enabled });
-  const model = el("input", { id: "s-llm_model", name: "llm_model", type: "text", maxlength: MODEL_MAX,
-    value: s.llm_model, placeholder: "kosong = LLM_MODEL dari .env", autocomplete: "off" });
   $("settings-fields").replaceChildren(
     el("label", { class: "check", for: enabled.id }, enabled,
       el("span", {}, "Bot aktif ", el("span", { class: "muted", text: "· nonaktif = tanpa entry baru, posisi terbuka tetap dikelola" }))),
     el("p", { class: "error", "data-error": "bot_enabled" }),
-    el("div", { class: "field" },
-      el("label", { for: model.id, text: "Model LLM (NanoGPT)" }), model,
-      el("p", { class: "error", "data-error": "llm_model" })),
     ...GROUPS.map((g) => groupBox(g, s, shown.get(g.title) ?? false)));
   $("settings-save").disabled = false;
 }
 
 /** Reads the form; returns {values} or {errors: {key: message}}. Rahasia yang kosong = tidak diubah. */
 function readSettings(form) {
-  const values = { bot_enabled: form.elements.bot_enabled.checked, llm_model: form.elements.llm_model.value.trim() };
+  const values = { bot_enabled: form.elements.bot_enabled.checked };
   const errors = {};
-  if (values.llm_model.length > MODEL_MAX) errors.llm_model = `maks ${MODEL_MAX} karakter`;
   for (const f of FIELDS) {
     const raw = form.elements[f.key].value.trim();
     if (f.secret) {
@@ -269,22 +262,17 @@ async function changePassword(ev) {
   }
 }
 
-// ---- connection tests ------------------------------------------------------------------------
-async function runTest(kind) {
-  const btn = $(`test-${kind}`);
-  const msg = $(`test-${kind}-msg`);
-  const reply = kind === "llm" ? $("test-llm-reply") : null;
+// ---- tes Telegram ------------------------------------------------------------------------------
+async function testTelegram() {
+  const btn = $("test-telegram");
+  const msg = $("test-telegram-msg");
   btn.disabled = true;
   msg.className = "note";
-  msg.textContent = kind === "llm" ? "Menghubungi model AI…" : "Mengirim…";
-  if (reply) reply.textContent = "";
+  msg.textContent = "Mengirim…";
   try {
-    const r = await api(`/api/test/${kind}`, { body: {} });
+    const r = await api("/api/test/telegram", { body: {} });
     msg.className = r.ok ? "note" : "error";
     msg.textContent = `${r.ok ? "Berhasil" : "Gagal"}: ${r.detail}`;
-    if (reply && r.model) {
-      reply.textContent = `model ${r.model}` + (r.reply != null ? ` · jawaban: “${r.reply}”` : "");
-    }
   } catch (e) {
     msg.className = "error";
     msg.textContent = `Gagal: ${e.message}`;
@@ -293,12 +281,150 @@ async function runTest(kind) {
   }
 }
 
+// ---- koneksi AI ------------------------------------------------------------------------------
+const KINDS = {
+  openai: { label: "OpenAI-compatible", url: "https://api.deepinfra.com/v1/openai", model: "Qwen/Qwen3.5-397B-A17B" },
+  anthropic: { label: "Anthropic (Claude)", url: "https://api.anthropic.com", model: "claude-haiku-5-5" },
+};
+const THINKING = { auto: "bawaan model", on: "aktif", off: "mati" };
+
+function llmMsg(text, isError = false) {
+  $("llm-msg").className = isError ? "error" : "note";
+  $("llm-msg").textContent = text;
+}
+
+function llmRow(c) {
+  return el("div", { class: "llm-row" },
+    el("div", { class: "llm-head" },
+      el("span", { class: "llm-name", text: c.name }),
+      c.active ? el("span", { class: "st-badge st-accepted", text: "Dipakai" }) : null),
+    el("div", { class: "llm-sub", text: c.model }),
+    el("div", { class: "llm-sub", text: `${KINDS[c.kind].label} · ${hostOf(c.base_url)} · thinking ${THINKING[c.thinking]}` }),
+    c.key_ok ? null : el("div", { class: "llm-sub down", text: "API key tidak terbaca, isi ulang lewat Ubah" }),
+    el("div", { class: "llm-btns" },
+      c.active ? null : el("button", { class: "btn", type: "button", text: "Pakai", onclick: () => useLlm(c) }),
+      el("button", { class: "btn", type: "button", text: "Tes", onclick: (ev) => testLlm(c, ev.currentTarget) }),
+      el("button", { class: "btn", type: "button", text: "Ubah", onclick: () => editLlm(c) }),
+      c.active ? null : el("button", { class: "btn", type: "button", text: "Hapus", onclick: () => deleteLlm(c) })));
+}
+
+function renderLlm(list) {
+  $("llm-list").replaceChildren(...(list.length ? list.map(llmRow)
+    : [el("div", { class: "muted", text: "Belum ada koneksi. Tanpa koneksi aktif, AI tidak bisa memutuskan." })]));
+}
+
+async function loadLlm() {
+  try {
+    renderLlm(await api("/api/llm"));
+  } catch (e) {
+    $("llm-list").replaceChildren(el("div", { class: "error", text: e.message }));
+  }
+}
+
+async function useLlm(c) {
+  if (!await confirmDialog(`Pakai ${c.name}?`, `Entry Agent dan Position Manager memakai ${c.model} mulai panggilan berikutnya.`, "Pakai")) return;
+  try {
+    renderLlm(await api(`/api/llm/${c.id}/activate`, { body: {} }));
+    llmMsg(`${c.name} sekarang dipakai bot.`);
+  } catch (e) {
+    llmMsg(`Gagal: ${e.message}`, true);
+  }
+}
+
+async function deleteLlm(c) {
+  if (!await confirmDialog(`Hapus ${c.name}?`, "API key yang tersimpan ikut terhapus dan tidak bisa dikembalikan.", "Hapus")) return;
+  try {
+    renderLlm(await api(`/api/llm/${c.id}`, { method: "DELETE" }));
+    llmMsg(`${c.name} dihapus.`);
+  } catch (e) {
+    llmMsg(`Gagal: ${e.message}`, true);
+  }
+}
+
+async function testLlm(c, btn) {
+  btn.disabled = true;
+  llmMsg(`Menghubungi ${c.name}…`);
+  try {
+    const r = await api(`/api/llm/${c.id}/test`, { body: {} });
+    if (r.ok) {
+      const tokens = r.completion_tokens == null ? "" : ` · ${r.completion_tokens} token keluar`;
+      llmMsg(`${c.name} berhasil: ${r.detail} Jawaban: “${r.reply}”${tokens}`);
+    } else llmMsg(`${c.name} gagal: ${r.detail}`, true);
+  } catch (e) {
+    llmMsg(`${c.name} gagal: ${e.message}`, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function llmField(name, label, input, hint) {
+  input.id = `llm-${name}`;
+  input.name = name;
+  return el("div", { class: "field" }, el("label", { for: input.id, text: label }), input,
+    hint ? el("span", { class: "hint", text: hint }) : null,
+    el("p", { class: "error", "data-error": name }));
+}
+
+function options(map, selected) {
+  return Object.entries(map).map(([v, text]) => el("option", { value: v, text, selected: v === selected }));
+}
+
+/** Form tambah (c kosong) atau ubah koneksi. API key tersimpan tidak pernah ditampilkan. */
+function editLlm(c) {
+  const text = (value, attrs = {}) => el("input", { type: "text", autocomplete: "off", spellcheck: "false", value: value || "", ...attrs });
+  const kind = el("select", {}, options(Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.label])), c?.kind || "openai"));
+  const url = text(c?.base_url, { inputmode: "url", maxlength: 200 });
+  const model = text(c?.model, { maxlength: 100 });
+  const hints = () => { url.placeholder = KINDS[kind.value].url; model.placeholder = KINDS[kind.value].model; };
+  kind.addEventListener("change", hints);
+  hints();
+  const msg = el("p", { class: "error", role: "alert" });
+  const close = () => { dlg.close(); dlg.remove(); };
+  const saveBtn = el("button", { class: "btn primary", type: "submit", text: "Simpan" });
+  const form = el("form", { novalidate: true },
+    el("div", { class: "modal-body" },
+      el("h3", { class: "modal-title", text: c ? "Ubah koneksi AI" : "Tambah koneksi AI" }),
+      llmField("name", "Nama koneksi", text(c?.name, { maxlength: 60, placeholder: "DeepInfra - Qwen" })),
+      llmField("kind", "Tipe API", kind),
+      llmField("base_url", "URL", url),
+      llmField("model", "Model", model),
+      llmField("thinking", "Thinking", el("select", {}, options(
+        { auto: "Bawaan model (tidak dikirim)", on: "Aktif", off: "Mati" }, c?.thinking || "off")),
+        "Aktif lebih lambat dan memakai lebih banyak token. Kalau tes ditolak penyedia, pilih bawaan model."),
+      llmField("api_key", "API key", el("input", { type: "password", autocomplete: "new-password",
+        placeholder: c ? "tersimpan · isi untuk mengganti" : "" }), "disimpan terenkripsi"),
+      msg),
+    el("div", { class: "modal-actions" },
+      el("button", { class: "btn", type: "button", text: "Batal", onclick: close }), saveBtn));
+  const dlg = el("dialog", { class: "modal" }, form);
+  dlg.addEventListener("cancel", (ev) => { ev.preventDefault(); close(); });
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    clearErrors(form);
+    msg.textContent = "";
+    saveBtn.disabled = true;
+    const body = Object.fromEntries(new FormData(form));
+    try {
+      renderLlm(await api(c ? `/api/llm/${c.id}` : "/api/llm", { method: c ? "PUT" : "POST", body }));
+      close();
+      llmMsg(`${body.name.trim()} tersimpan.`);
+    } catch (e) {
+      if (!(e.status === 422 && showFieldError(form, e.message))) msg.textContent = `Gagal menyimpan: ${e.message}`;
+    } finally {
+      saveBtn.disabled = false;
+    }
+  });
+  document.body.append(dlg);
+  dlg.showModal();
+  form.elements.name.focus();
+}
+
 // ---- wiring ----------------------------------------------------------------------------------
 $("settings-form").addEventListener("submit", saveSettings);
 $("password-form").addEventListener("submit", changePassword);
 $("period-new").addEventListener("click", newPeriod);
-$("test-telegram").addEventListener("click", () => runTest("telegram"));
-$("test-llm").addEventListener("click", () => runTest("llm"));
+$("test-telegram").addEventListener("click", testTelegram);
+$("llm-add").addEventListener("click", () => editLlm(null));
 
 async function refreshPeriod() {
   try {
@@ -315,7 +441,7 @@ async function main() {
   connectWs(({ type }) => {
     if (type === "position") refreshPeriod();
   });
-  await loadSettings();
+  await Promise.all([loadSettings(), loadLlm()]);
 }
 
 main();

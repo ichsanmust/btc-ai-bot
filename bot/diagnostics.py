@@ -4,9 +4,10 @@ message (scrubbed) or the exception type only."""
 from __future__ import annotations
 
 import re
-import time
 
 import httpx
+
+from bot.ai.llm import LLMError
 
 TELEGRAM_API = "https://api.telegram.org"
 TIMEOUT_S = 30
@@ -56,30 +57,14 @@ async def check_telegram(token: str, chat_id: str, http: httpx.AsyncClient | Non
     return {"ok": True, "detail": "Pesan tes terkirim. Cek chat Telegram Anda."}
 
 
-async def check_llm(base_url: str, api_key: str, model: str, http: httpx.AsyncClient | None = None) -> dict:
-    out = {"ok": False, "model": model, "latency_ms": None, "reply": None}
-    if not api_key:
-        return {**out, "detail": "NANOGPT_API_KEY belum diisi di .env (restart bot setelah mengisi)."}
-    if not model:
-        return {**out, "detail": "Model LLM belum diisi (Setting atau LLM_MODEL di .env)."}
-    payload = {"model": model, "temperature": 0,
-               "messages": [{"role": "system", "content": "Ini tes koneksi. Jawab singkat."},
-                            {"role": "user", "content": "Balas persis dengan satu kata: OK"}]}
-    t0 = time.monotonic()
+async def check_llm(client, model: str) -> dict:
+    """Satu pertanyaan kecil lewat klien koneksi yang sama dengan yang dipakai bot."""
+    out = {"ok": False, "model": model, "latency_ms": None, "reply": None, "completion_tokens": None}
     try:
-        resp = await _post(http, base_url, json=payload,
-                           headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"})
-    except httpx.HTTPError as e:
-        return {**out, "detail": f"Gagal menghubungi LLM: {type(e).__name__}"}
-    latency = int((time.monotonic() - t0) * 1000)
-    if resp.status_code != 200:
-        msg = _scrub(_provider_message(resp), api_key)
-        return {**out, "latency_ms": latency, "detail": f"LLM HTTP {resp.status_code}" + (f": {msg}" if msg else "")}
-    try:
-        text = resp.json()["choices"][0]["message"]["content"]
-        assert isinstance(text, str)
-    except (ValueError, KeyError, IndexError, TypeError, AssertionError):
-        return {**out, "latency_ms": latency, "detail": "Jawaban LLM tidak sesuai format OpenAI (choices[0].message.content)."}
-    reply = _scrub(_THINK.sub("", text).strip(), api_key)[:REPLY_MAX]
-    return {"ok": True, "model": model, "latency_ms": latency, "reply": reply,
-            "detail": f"Model menjawab dalam {latency / 1000:.1f} dtk."}
+        r = await client.chat(model, "Ini tes koneksi. Jawab singkat.", "Balas persis dengan satu kata: OK")
+    except LLMError as e:
+        return {**out, "detail": f"{e}" + (f": {e.detail}" if e.detail else "")}
+    reply = _THINK.sub("", r.text).strip()[:REPLY_MAX]
+    return {"ok": True, "model": model, "latency_ms": r.latency_ms, "reply": reply,
+            "completion_tokens": r.completion_tokens,
+            "detail": f"Model menjawab dalam {r.latency_ms / 1000:.1f} dtk."}

@@ -88,6 +88,38 @@ def _settings_file(tmp_path):
     return str(p)
 
 
+def test_run_uses_named_connection_from_bot_database(monkeypatch, tmp_path, capsys):
+    llm = ScriptedLLM()
+    llm.thinking = "off"
+    seen = []
+
+    def fake(url, name=None):
+        seen.append(name)
+        return name or "aktif", "m-koneksi", llm
+    monkeypatch.setattr(cli.llm_connections, "open_from_db", fake)
+    _setup(monkeypatch)
+    args = [a for a in _args(tmp_path, "--yes", "--max-calls", "1", "--connection", "DeepInfra") if a not in ("--model", "m-uji")]
+    assert cli.main(args, env=_env()) == 0
+    run_dir = next((tmp_path / "out").iterdir())
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert (meta["connection"], meta["model"], meta["thinking"]) == ("DeepInfra", "m-koneksi", "off")
+    resume = ["run", "--resume", str(run_dir), "--yes", "--data-dir", str(tmp_path / "bin")]
+    llm.thinking = "on"  # koneksi diubah sejak run lama
+    assert cli.main(resume, env=_env()) == 2 and "berbeda" in capsys.readouterr().out
+    llm.thinking = "off"
+    assert cli.main(resume, env=_env()) == 0
+    assert seen == ["DeepInfra"] * 3
+
+
+def test_run_without_active_connection_stops_cleanly(monkeypatch, tmp_path, capsys):
+    def none(url, name=None):
+        raise cli.llm_connections.NotReady("belum ada koneksi LLM aktif; isi di Setting")
+    monkeypatch.setattr(cli.llm_connections, "open_from_db", none)
+    _setup(monkeypatch)
+    assert cli.main(_args(tmp_path, "--yes"), env=_env()) == 2
+    assert "belum ada koneksi" in capsys.readouterr().out
+
+
 def test_max_calls_skips_later_windows_but_reports(monkeypatch, tmp_path):
     run_dir = _run(monkeypatch, tmp_path, "cap", ScriptedLLM(), "--max-calls", "1", names=("w1", "w2"))
     meta = json.loads((run_dir / "meta.json").read_text())
