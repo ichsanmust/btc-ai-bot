@@ -34,6 +34,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
+- `ae27091` Pesan Telegram dirapikan: baris pertama (tebal) berisi akun, arah, kejadian, dan harga atau hasil; label [PAPER] dan kode internal dihapus; pesan di atas 4.096 karakter dipotong supaya tetap terkirim. Feed aktivitas Dashboard ikut memakai teks ini. Logika trading dan syarat pengiriman tidak berubah. Detail: [`bot/notifier.py`](../bot/notifier.py). Deploy: belum
 - `490bffd` Halaman Setting: ikon i di setiap isian (termasuk form koneksi AI dan ganti password); arahkan mouse atau klik untuk membaca maksud isian itu (hanya tampilan, perilaku bot tidak berubah). Deploy: lokal sejak 25 Des 08:51
 - `77b9de0` Persiapan VPS: `scripts/db.py` (backup, file update bertanggal, status, apply), folder `database/`, prompt untuk agent VPS (deploy pertama dan update rutin), dan aturan lokal atau VPS di `CLAUDE.md`. Panduan deploy mendukung impor database dari Mac, dan file backup harian hanya bisa dibaca root. Detail: [`database/README.md`](../database/README.md), [`prompt-agent-vps.md`](prompt-agent-vps.md). Deploy: tidak mengubah bot yang jalan; VPS belum
 - `88235ed` Halaman Setting: toggle Hapus token tersimpan dan Hapus chat ID tersimpan di grup Telegram & MEXC, berlaku saat Simpan tanpa restart. Tanpa salah satunya, bot tidak mengirim notifikasi Telegram. Detail: [`bot/env_settings.py`](../bot/env_settings.py). Deploy: lokal sejak 25 Des 08:05
