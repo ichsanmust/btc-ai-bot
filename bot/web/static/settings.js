@@ -288,36 +288,58 @@ const KINDS = {
 };
 const THINKING = { auto: "bawaan model", on: "aktif", off: "mati" };
 
-function llmMsg(text, isError = false) {
-  $("llm-msg").className = isError ? "error" : "note";
-  $("llm-msg").textContent = text;
+/** Pesan di bawah tabel, atau di kartu koneksi yang dipakai (where "llm-active-msg"). */
+function llmMsg(text, isError = false, where = "llm-list-msg") {
+  $(where).className = isError ? "error" : "note";
+  $(where).textContent = text;
 }
 
-function llmRow(c) {
-  return el("div", { class: "llm-row" },
-    el("div", { class: "llm-head" },
-      el("span", { class: "llm-name", text: c.name }),
-      c.active ? el("span", { class: "st-badge st-accepted", text: "Dipakai" }) : null),
+const llmType = (c) => `${KINDS[c.kind].label} · ${hostOf(c.base_url)}`;
+const llmKeyWarning = (c) => (c.key_ok ? null : el("div", { class: "llm-sub down", text: "API key tidak terbaca, isi ulang lewat Ubah" }));
+
+function llmActiveCard(c) {
+  return [
+    el("div", { class: "llm-name", text: c.name }),
     el("div", { class: "llm-sub", text: c.model }),
-    el("div", { class: "llm-sub", text: `${KINDS[c.kind].label} · ${hostOf(c.base_url)} · thinking ${THINKING[c.thinking]}` }),
-    c.key_ok ? null : el("div", { class: "llm-sub down", text: "API key tidak terbaca, isi ulang lewat Ubah" }),
-    el("div", { class: "llm-btns" },
-      c.active ? null : el("button", { class: "btn", type: "button", text: "Pakai", onclick: () => useLlm(c) }),
-      el("button", { class: "btn", type: "button", text: "Tes", onclick: (ev) => testLlm(c, ev.currentTarget) }),
-      el("button", { class: "btn", type: "button", text: "Ubah", onclick: () => editLlm(c) }),
-      c.active ? null : el("button", { class: "btn", type: "button", text: "Hapus", onclick: () => deleteLlm(c) })));
+    el("div", { class: "llm-sub", text: `${llmType(c)} · thinking ${THINKING[c.thinking]}` }),
+    llmKeyWarning(c),
+    el("div", { class: "actions" },
+      el("button", { class: "btn", type: "button", text: "Tes", onclick: (ev) => testLlm(c, ev.currentTarget, "llm-active-msg") })),
+  ].filter(Boolean);
+}
+
+function llmTable(list) {
+  const cell = (label, ...content) => el("td", { "data-label": label }, ...content);
+  const btn = (text, onclick) => el("button", { class: "btn", type: "button", text, onclick });
+  return el("table", { class: "llm-table" },
+    el("thead", {}, el("tr", {}, ["Nama", "Model", "Tipe", "Thinking", "Aksi"].map((t) => el("th", { text: t })))),
+    el("tbody", {}, list.map((c) => el("tr", {},
+      cell("Nama", el("span", { class: "llm-name", text: c.name }),
+        c.active ? el("span", { class: "st-badge st-accepted", text: "Dipakai" }) : null, llmKeyWarning(c)),
+      cell("Model", c.model),
+      cell("Tipe", KINDS[c.kind].label, el("div", { class: "llm-sub", text: hostOf(c.base_url) })),
+      cell("Thinking", THINKING[c.thinking]),
+      el("td", {}, el("div", { class: "llm-btns" },
+        c.active ? null : btn("Pakai", () => useLlm(c)),
+        btn("Tes", (ev) => testLlm(c, ev.currentTarget)),
+        btn("Ubah", () => editLlm(c)),
+        c.active ? null : btn("Hapus", () => deleteLlm(c))))))));
 }
 
 function renderLlm(list) {
-  $("llm-list").replaceChildren(...(list.length ? list.map(llmRow)
-    : [el("div", { class: "muted", text: "Belum ada koneksi. Tanpa koneksi aktif, AI tidak bisa memutuskan." })]));
+  const active = list.find((c) => c.active);
+  $("llm-sum").textContent = `${list.length} koneksi · ${active ? active.name : "belum ada yang dipakai"}`;
+  $("llm-active").replaceChildren(...(active ? llmActiveCard(active)
+    : [el("div", { class: "muted", text: "Belum ada koneksi yang dipakai, jadi AI tidak bisa memutuskan. Pilih di Kelola koneksi AI." })]));
+  llmMsg("", false, "llm-active-msg");
+  $("llm-list").replaceChildren(list.length ? llmTable(list) : el("div", { class: "muted", text: "Belum ada koneksi." }));
 }
 
 async function loadLlm() {
   try {
     renderLlm(await api("/api/llm"));
   } catch (e) {
-    $("llm-list").replaceChildren(el("div", { class: "error", text: e.message }));
+    for (const id of ["llm-active", "llm-list"]) $(id).replaceChildren(el("div", { class: "error", text: e.message }));
   }
 }
 
@@ -341,17 +363,17 @@ async function deleteLlm(c) {
   }
 }
 
-async function testLlm(c, btn) {
+async function testLlm(c, btn, where) {
   btn.disabled = true;
-  llmMsg(`Menghubungi ${c.name}…`);
+  llmMsg(`Menghubungi ${c.name}…`, false, where);
   try {
     const r = await api(`/api/llm/${c.id}/test`, { body: {} });
     if (r.ok) {
       const tokens = r.completion_tokens == null ? "" : ` · ${r.completion_tokens} token keluar`;
-      llmMsg(`${c.name} berhasil: ${r.detail} Jawaban: “${r.reply}”${tokens}`);
-    } else llmMsg(`${c.name} gagal: ${r.detail}`, true);
+      llmMsg(`${c.name} berhasil: ${r.detail} Jawaban: “${r.reply}”${tokens}`, false, where);
+    } else llmMsg(`${c.name} gagal: ${r.detail}`, true, where);
   } catch (e) {
-    llmMsg(`${c.name} gagal: ${e.message}`, true);
+    llmMsg(`${c.name} gagal: ${e.message}`, true, where);
   } finally {
     btn.disabled = false;
   }
