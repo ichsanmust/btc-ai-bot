@@ -197,7 +197,7 @@ Uji cepat (skrip sementara, bukan uji resmi `bot.backtest`), semuanya tidak lolo
 |---|---|
 | Mode scalp dengan aturan lain | SWEEP dan PULLBACK sudah gagal (§9.2). Pada SL 0,3%, biaya ±0,13R untuk fee simulasi saja, ±0,67R dengan fee API MEXC dan slippage |
 | Bot alt coin dengan AI ([§8](#8-rencana-berikutnya)) | Menunggu AI di BTC profit dan ide alt lain yang lolos backtest |
-| REENTRY menunggu konfirmasi: AI ditanya setelah candle 15 menit tutup kembali melewati level SL, bukan saat harga pertama kali menyentuhnya | Sekarang AI ditanya sekali per SL, kadang di menit yang sama dengan SL, saat arah belum jelas. Kasusnya jarang: 5 panggilan di 2 replay versi aktif, semuanya NO_TRADE, dan 0 trade REENTRY di live per 26 Des. Di replay versi lama, 21 trade REENTRY rata-rata −0,66R. Bila dikerjakan, uji lewat replay 2 seed dulu |
+| REENTRY menunggu konfirmasi: AI ditanya setelah candle 15 menit tutup kembali melewati level SL, bukan saat harga pertama kali menyentuhnya | Sekarang AI ditanya sekali per SL, kadang di menit yang sama dengan SL, saat arah belum jelas. Kasusnya jarang: 5 panggilan di 2 replay versi aktif, semuanya NO_TRADE, dan 0 trade REENTRY di live per 26 Des. Di replay versi lama, 21 trade REENTRY rata-rata −0,66R. Pemilik memilih langsung paper tanpa replay, di akun terpisah; [usulan](superpowers/specs/2026-12-26-paper-reentry-design.md) menunggu persetujuan |
 | Ganti model ke Claude API | Ditunda pemilik 19 Des; lihat [efisiensi-llm.md](efisiensi-llm.md) |
 
 ### 9.5 Dilewati, tidak dikerjakan

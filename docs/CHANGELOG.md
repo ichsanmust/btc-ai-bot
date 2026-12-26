@@ -40,7 +40,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Dokumen
 
-- Ide REENTRY menunggu konfirmasi candle 15 menit dicatat sebagai ditunda, belum diuji; perilaku bot tidak berubah. Detail: [`ringkasan-bot.md`](ringkasan-bot.md) §9.4.
+- Ide REENTRY menunggu konfirmasi candle 15 menit dicatat sebagai ditunda, belum diuji; perilaku bot tidak berubah. Usulan akun paper terpisah untuk mengujinya ditulis dan menunggu persetujuan. Detail: [`ringkasan-bot.md`](ringkasan-bot.md) §9.4, [spec](superpowers/specs/2026-12-26-paper-reentry-design.md).
 - Bot aktif di VPS sejak 2026-12-26 (commit `fe939a0`), dengan data pindahan dari lokal termasuk 2 posisi paper terbuka. Data di VPS sekarang yang utama, jadi perubahan database wajib lewat `database/update/`.
 - Panduan VPS: alamat bot menjadi `btc-ai-bot.<IP_VPS>.sslip.io` (IP lama diganti `<IP_VPS>`), berdampingan dengan Cashflow di alamat utama. `data/llm.key` tidak lagi wajib dikirim; tanpa file itu API key AI diisi ulang di Setting. Detail: [`deploy-vps-existing.md`](deploy-vps-existing.md)
 
