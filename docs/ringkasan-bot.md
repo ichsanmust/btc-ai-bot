@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-26 (pesan Telegram diawali judul BTC AI Bot; tampilan HP dan tablet dirapikan, koneksi AI di Setting jadi satu kartu; Dashboard disusun ulang: harga dan posisi AI paling atas, status satu baris, ketiga akun dalam satu tabel; margin dan hasil USDT di kartu posisi dan Audit; format pesan Telegram dirapikan; ikon info di setiap isian Setting; persiapan VPS: backup, update database, prompt agent; koneksi AI dikelola di halaman Setting; biaya, Telegram, dan alamat MEXC diatur di halaman Setting; notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
+Terakhir diperbarui: 2026-12-26 (ide REENTRY dengan konfirmasi 15 menit dicatat di §9.4; pesan Telegram diawali judul BTC AI Bot; tampilan HP dan tablet dirapikan, koneksi AI di Setting jadi satu kartu; Dashboard disusun ulang: harga dan posisi AI paling atas, status satu baris, ketiga akun dalam satu tabel; margin dan hasil USDT di kartu posisi dan Audit; format pesan Telegram dirapikan; ikon info di setiap isian Setting; persiapan VPS: backup, update database, prompt agent; koneksi AI dikelola di halaman Setting; biaya, Telegram, dan alamat MEXC diatur di halaman Setting; notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -197,6 +197,7 @@ Uji cepat (skrip sementara, bukan uji resmi `bot.backtest`), semuanya tidak lolo
 |---|---|
 | Mode scalp dengan aturan lain | SWEEP dan PULLBACK sudah gagal (§9.2). Pada SL 0,3%, biaya ±0,13R untuk fee simulasi saja, ±0,67R dengan fee API MEXC dan slippage |
 | Bot alt coin dengan AI ([§8](#8-rencana-berikutnya)) | Menunggu AI di BTC profit dan ide alt lain yang lolos backtest |
+| REENTRY menunggu konfirmasi: AI ditanya setelah candle 15 menit tutup kembali melewati level SL, bukan saat harga pertama kali menyentuhnya | Sekarang AI ditanya sekali per SL, kadang di menit yang sama dengan SL, saat arah belum jelas. Kasusnya jarang: 5 panggilan di 2 replay versi aktif, semuanya NO_TRADE, dan 0 trade REENTRY di live per 26 Des. Di replay versi lama, 21 trade REENTRY rata-rata −0,66R. Bila dikerjakan, uji lewat replay 2 seed dulu |
 | Ganti model ke Claude API | Ditunda pemilik 19 Des; lihat [efisiensi-llm.md](efisiensi-llm.md) |
 
 ### 9.5 Dilewati, tidak dikerjakan
