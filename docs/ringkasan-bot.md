@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-26 (ide REENTRY dengan konfirmasi 15 menit dicatat di §9.4; pesan Telegram diawali judul BTC AI Bot; tampilan HP dan tablet dirapikan, koneksi AI di Setting jadi satu kartu; Dashboard disusun ulang: harga dan posisi AI paling atas, status satu baris, ketiga akun dalam satu tabel; margin dan hasil USDT di kartu posisi dan Audit; format pesan Telegram dirapikan; ikon info di setiap isian Setting; persiapan VPS: backup, update database, prompt agent; koneksi AI dikelola di halaman Setting; biaya, Telegram, dan alamat MEXC diatur di halaman Setting; notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
+Terakhir diperbarui: 2026-12-26 (syarat Risk Guard sebelum uang asli dicatat di §8; ide REENTRY dengan konfirmasi 15 menit dicatat di §9.4; pesan Telegram diawali judul BTC AI Bot; tampilan HP dan tablet dirapikan, koneksi AI di Setting jadi satu kartu; Dashboard disusun ulang: harga dan posisi AI paling atas, status satu baris, ketiga akun dalam satu tabel; margin dan hasil USDT di kartu posisi dan Audit; format pesan Telegram dirapikan; ikon info di setiap isian Setting; persiapan VPS: backup, update database, prompt agent; koneksi AI dikelola di halaman Setting; biaya, Telegram, dan alamat MEXC diatur di halaman Setting; notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -121,6 +121,27 @@ Kesimpulan saat ini: AI masih di sekitar impas dan belum mengalahkan T1. Fokus: 
 | 2026-12-24 | cek level dasar SL (AI menyebut level, kode memeriksa) | −0,320 / −0,365R, DD 4,9 / 5,5R | Tidak lolos, tidak di-merge |
 
 ## 8. Rencana berikutnya
+
+### Syarat Risk Guard sebelum uang asli (dicatat 2026-12-26, belum dikerjakan)
+
+Kode Risk Guard sudah dicek dengan 300 ribu usulan entry acak: 17.955 lolos, tidak ada yang melanggar aturan arah, jarak SL, R:R, ukuran risiko, leverage, atau likuidasi. Celahnya ada di aturan. Selama paper test aturannya tidak diubah, supaya hasilnya tetap sebanding. Keempat hal ini wajib selesai sebelum bot memakai uang asli. Angka usulan diputuskan pemilik saat dikerjakan.
+
+| No | Celah sekarang | Usulan |
+|---|---|---|
+| 1 | Biaya tidak dihitung. Risiko 3% menjadi 3,2–4,6% dengan fee simulasi dan 3,5–7,0% dengan fee API MEXC (tabel di bawah) | Ukuran posisi menghitung fee dan slippage, sehingga rugi di SL maksimal tetap 3%. Entry ditolak bila R:R bersih terlalu kecil |
+| 2 | Tidak ada batas penurunan total. Hitungan 3 rugi berturut-turut mulai lagi tiap hari WIB, jadi tiga hari buruk bisa berarti turun ±25% | Entry berhenti bila saldo turun 20% dari puncak, sampai pemilik menyalakan lagi |
+| 3 | Batas rugi harian 20% hampir tidak pernah aktif: 3 rugi berturut-turut berhenti duluan di ±10%. Saat rugi sudah 19%, entry baru masih diizinkan | Batas 10%, dan risiko trade berikutnya ikut dihitung |
+| 4 | Margin bisa memakai 100% saldo, sehingga order asli bisa ditolak karena tidak ada sisa untuk fee | Margin maksimal 90% saldo |
+
+Contoh celah 1, dengan TP di batas minimum 1,5R dan risiko 3%:
+
+| Kondisi | Rugi di SL (simulasi / MEXC) | R:R bersih (simulasi / MEXC) |
+|---|---|---|
+| ATR 1h 1,1% harga, SL 1× ATR | 3,2% / 3,5% | 1,36 / 1,15 |
+| ATR 1h 0,6% harga, SL 0,5× ATR | 3,8% / 5,0% | 1,08 / 0,58 |
+| ATR 1h 0,3% harga, SL 0,5× ATR | 4,6% / 7,0% | 0,80 / 0,19 |
+
+Fee API MEXC di hitungan ini: maker 0,06%, taker 0,08%, slippage 0,02%; angkanya masih perlu dicek di akun. ATR di bawah 0,3% terjadi di 9% jam pada 2025.
 
 ### Bot alt coin (ditunda; backtest tanpa AI 2026-12-22 tidak lolos)
 
