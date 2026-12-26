@@ -69,7 +69,7 @@ def test_fmt_manage():
         "AI LONG #7: SL diperketat ke 100,500\nPosition Manager: kunci profit"
     assert m("CLOSE_NOW").startswith("AI LONG #7: ditutup Position Manager\n")
     rev = EntryDecision(action="SHORT", entry=100, stop_loss=110, take_profit=80)
-    assert m("CLOSE_NOW", reverse=rev).startswith("AI LONG #7: ditutup, balik ke SHORT\n")
+    assert m("CLOSE_NOW", reverse=rev).startswith("AI LONG #7: ditutup Position Manager\n")  # FLIP dimatikan
     assert m("PARTIAL_CLOSE").startswith("AI LONG #7: tutup 50%\n")
     assert m("RELEASE_TP").startswith("AI LONG #7: TP dilepas\n")
     assert fmt_tp_released(trade()) == "AI LONG #7: trailing aktif, SL 99,000\nTP awal: 102,000 (dilepas)"
