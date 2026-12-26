@@ -193,25 +193,26 @@ async def test_brakes_block_after_three_losses(rig):
     brakes = [m for m in notifier.sent if "Daily Brake" in m]
     assert len(brakes) == 1 and "Rugi berturut 3/3" in brakes[0]
     assert state(runner, "brakes_notified")["reasons"] == ["losing_streak"]
-    # The PM sees the brake as active for a reverse (FLIP), with the code and the live limit.
+    # The PM sees the brake as active, with the code and the live limit.
     db = runner._status(T0 + 4 * 3600, "FLIP")["daily_brake"]
     assert db["active"] is True and db["reason"] == "losing_streak" and db["max_losing_streak"] == 3
 
 
-async def test_close_now_with_reverse_opens_flip(rig):
+async def test_close_now_with_reverse_only_closes(rig):
+    """FLIP dimatikan: usulan balik arah diabaikan, posisi tetap ditutup dan tidak ada order baru."""
     runner, broker, ea, pm, notifier, *_ = rig
     first = await open_long(runner, ea)
     rev = EntryDecision(action="SHORT", entry=99_000, stop_loss=99_700, take_profit=97_600, reason="balik")
     pm.answers.append(manage("CLOSE_NOW", reverse=rev))
     await runner.on_hour_close(T0 + 3600, 99_000)
     with runner.session_factory() as s:
+        assert s.query(Trade).count() == 1
         assert s.get(Trade, first.id).exit_reason == "AI_CLOSE"
-    t = broker.active_trade()
-    assert (t.side, t.category, t.status, t.entry_decision_id) == ("SHORT", "FLIP", "OPEN", 1001)
+    assert broker.active_trade() is None
     assert pm.marks[1001] == ("ACCEPTED", None)
     assert len(ea.calls) == 1
-    assert any(m.startswith("AI LONG #") and ": ditutup, balik ke SHORT" in m for m in notifier.sent)
-    assert any(m.startswith("AI LONG #") and ": ditutup AI, " in m and "Saldo: " in m for m in notifier.sent)
+    assert any(": ditutup Position Manager" in m for m in notifier.sent)
+    assert not any("balik ke" in m for m in notifier.sent)
 
 
 def spike_candles(now):
@@ -573,21 +574,6 @@ async def test_trade_closed_rejection_has_no_detail(rig, rec_fmt):
     await hour
     assert pm.marks[1001] == ("REJECTED", "trade_closed") and pm.details[1001] is None
     assert rec_fmt["rejected"] == [("trade_closed", t.id, None)]
-
-
-async def test_reverse_rejection_uses_colon_prefix_and_detail(rig, rec_fmt):
-    runner, broker, ea, pm, notifier, hub, market = rig
-    await open_long(runner, ea)
-    rev = EntryDecision(action="SHORT", entry=99_000, stop_loss=99_700, take_profit=98_500, reason="balik")
-    pm.answers.append(manage("CLOSE_NOW", reverse=rev))
-    await runner.on_hour_close(T0 + 3600, 99_000)
-    assert broker.active_trade() is None
-    assert pm.marks[1001] == ("ACCEPTED", "reverse: rr_too_low")
-    d = pm.details[1001]
-    assert d["rr"] == pytest.approx(500 / 700) and d["side"] == "SHORT"
-    assert rec_fmt["rejected"] == [("reverse: rr_too_low", None, d)]
-    acts = [m for t, m in hub.msgs if t == "activity" and m["guard_reason"] == "reverse: rr_too_low"]
-    assert len(acts) == 1 and acts[0]["guard_detail"] == d
 
 
 FLAT = {"trend_4h": "FLAT", "trend_1d": "UP", "allowed": None}

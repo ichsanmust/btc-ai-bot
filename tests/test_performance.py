@@ -44,15 +44,15 @@ def test_summary_split_by_category_and_period(session):
     session.commit()
     add_trade(session, 2.0, category="FIRST")
     add_trade(session, -1.0, category="REENTRY")
-    add_trade(session, 1.0, category="FLIP")
+    add_trade(session, 1.0, category="FIRST")
     add_trade(session, 0.5, account="T1", category="T1")
     add_trade(session, 9.0, period_id=2, closed_ts=NOW + 10)
     add_trade(session, None, status="OPEN", closed_ts=NOW)  # open trade ignored
     p1 = performance_summary(session, 1)
     assert p1["stats"]["AI"]["trades"] == 3 and p1["stats"]["AI"]["total_r"] == pytest.approx(2.0)
-    assert p1["stats"]["AI_FIRST"]["trades"] == 1
+    assert p1["stats"]["AI_FIRST"]["trades"] == 2
     assert p1["stats"]["AI_REENTRY"]["total_r"] == pytest.approx(-1.0)
-    assert p1["stats"]["AI_FLIP"]["trades"] == 1
+    assert "AI_FLIP" not in p1["stats"]
     assert p1["stats"]["T1"]["trades"] == 1
     assert p1["t1_expected"]["pf"] == 1.24
     allp = performance_summary(session, None)

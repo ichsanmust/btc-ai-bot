@@ -163,7 +163,7 @@ def performance_summary(session: Session, period_id: int | None) -> dict:
         return asdict(compute_stats([t.r_multiple for t in ts]))
 
     st = {"AI": stats(ai),
-          **{f"AI_{c}": stats([t for t in ai if t.category == c]) for c in ("FIRST", "REENTRY", "FLIP")},
+          **{f"AI_{c}": stats([t for t in ai if t.category == c]) for c in ("FIRST", "REENTRY")},
           "T1": stats(t1), "T1L": stats(t1l)}
     ai_pf, t1_pf = st["AI"]["pf"], st["T1"]["pf"]
     return {

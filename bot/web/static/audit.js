@@ -268,7 +268,6 @@ function decisionText(d) {
     return `${label} ${fmtPrice(p.entry)} dengan SL ${fmtPrice(p.stop_loss)} dan TP ${fmtPrice(p.take_profit)}`;
   }
   if (d.action === "TIGHTEN_SL" && p.new_stop_loss != null) return `${label} ke ${fmtPrice(p.new_stop_loss)}`;
-  if (d.action === "CLOSE_NOW" && p.reverse) return `${label} lalu balik ${p.reverse.action}`;
   return label;
 }
 

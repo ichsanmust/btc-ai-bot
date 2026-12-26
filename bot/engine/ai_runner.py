@@ -303,9 +303,7 @@ class AIRunner:
         self.position_manager.mark(did, "ACCEPTED")
         self._counterfactual(t.id, d.action, now)
         self._publish_position()
-        await self._emit(msgs)
-        if d.action == "CLOSE_NOW" and d.reverse is not None:
-            await self._flip(d, did, price, now)
+        await self._emit(msgs)  # `reverse` sengaja diabaikan: balik arah (FLIP) dimatikan sejak 2026-12-26
 
     def _apply(self, trade_id: int, d, did: int, trigger: str, price: float,
                now: int) -> tuple[str | None, dict | None, BrokerEvent | None]:
@@ -341,12 +339,6 @@ class AIRunner:
             return None, None, self.broker.release_tp(t.id, new_sl, price, now, decision_id=did)
         except ValueError:  # closed underneath us
             return "trade_closed", None, None
-
-    async def _flip(self, d, did: int, price: float, now: int) -> None:
-        trade, reason, detail = await self._open(d.reverse, "FLIP", did, price, now)
-        if trade is None:
-            self.position_manager.mark(did, "ACCEPTED", f"reverse: {reason}", detail)
-            await self._rejected(d.reverse, f"reverse: {reason}", now, detail=detail)
 
     def _counterfactual(self, trade_id: int, action: str, now: int) -> None:
         with self.session_factory() as s:
@@ -423,7 +415,8 @@ class AIRunner:
                 "tighten_min_dist": dist(TIGHTEN_MIN_ATR)}
 
     def _status(self, now: int, category: str) -> dict:
-        """Bot status for the prompt. `category` is the entry the answer could open (FLIP for a PM reverse)."""
+        """Bot status for the prompt. `category`: entry category checked by Daily Brake (FLIP for the PM: skips the
+        SL cooldown; no FLIP order is ever opened)."""
         with self.session_factory() as s:
             settings = load_settings(s)
             day = load_day_state(s, ACCOUNT, now)

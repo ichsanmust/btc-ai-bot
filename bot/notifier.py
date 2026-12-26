@@ -183,8 +183,6 @@ def fmt_manage(trade, decision) -> str:
     act = decision.action
     if act == "TIGHTEN_SL":
         what = f"SL diperketat ke {_px(decision.new_stop_loss)}"
-    elif act == "CLOSE_NOW" and getattr(decision, "reverse", None) is not None:
-        what = f"ditutup, balik ke {decision.reverse.action}"
     else:
         what = {"CLOSE_NOW": "ditutup Position Manager", "PARTIAL_CLOSE": "tutup 50%",
                 "RELEASE_TP": "TP dilepas"}.get(act, act)
