@@ -1,5 +1,7 @@
-// Dashboard "Status sistem" card: what the bot is doing now and what it checks next.
+// Dashboard status line: one quiet line while all is well, a red or bright box when something needs attention.
+// "Rincian" opens what the bot is doing now and what it checks next.
 // Data from GET /api/status; live updates from WS events (tick, process, position, activity, status).
+import { actionLabel } from "/static/labels.js";
 import { api, el, fmtWib } from "/static/shell.js";
 
 const POLL_MS = 15_000;
@@ -7,7 +9,9 @@ const STATUS_LABEL = {
   ACCEPTED: "diterima", REJECTED: "ditolak Risk Guard", FAILED: "gagal", NO_ACTION: "", PENDING: "menunggu Risk Guard",
 };
 
-const view = { data: null, skew: 0, lastTick: null, loading: false, timer: null };
+const TICK_STALE_S = 60;  // sama dengan FEED_STALE_S di bot/engine/runner.py
+
+const view = { data: null, health: null, error: null, skew: 0, lastTick: null, loading: false, timer: null };
 const $ = (id) => document.getElementById(id);
 const nowS = () => Date.now() / 1000 + view.skew;  // server clock
 
@@ -27,7 +31,7 @@ function secs(ms) {
 function lastText(d) {
   if (!d) return "belum ada";
   const status = STATUS_LABEL[d.status] ?? d.status;
-  return [fmtWib(d.ts, true), d.action, status, d.latency_ms != null ? secs(d.latency_ms) : null]
+  return [fmtWib(d.ts, true), actionLabel(d.action), status, d.latency_ms != null ? secs(d.latency_ms) : null]
     .filter(Boolean).join(", ");
 }
 
@@ -50,53 +54,83 @@ function linkTradeIds(text) {
   });
 }
 
+/** Masalah yang perlu dilihat pemilik: "bad" = ada yang rusak, "warn" = bot sengaja atau sementara tidak entry. */
+function problems(d, age) {
+  const bad = [];
+  const warn = [];
+  if (view.error) bad.push(`Status gagal dimuat (${view.error})`);
+  if (view.health && view.health.loops_ok === false) bad.push("Proses bot bermasalah, cek log");
+  if (!d.feed.connected) bad.push("Feed WebSocket putus, harga diambil lewat REST");
+  if (age == null) bad.push("Belum ada harga masuk");
+  else if (age > TICK_STALE_S) bad.push(`Harga tidak diperbarui sejak ${fmtCountdown(age)} lalu`);
+  for (const [agent, last] of Object.entries(d.last)) {
+    if (last && last.status === "FAILED") bad.push(`${agent} gagal menjawab pukul ${fmtWib(last.ts)} WIB`);
+  }
+  if (!d.bot_enabled) warn.push("Bot nonaktif: tidak ada entry baru, posisi terbuka tetap dijaga");
+  else if (d.next_ai.blocked) warn.push(`Entry ditahan. ${d.next_ai.blocked}`);
+  return { bad, warn };
+}
+
 function render() {
   const d = view.data;
-  const body = $("status-body");
   if (!d) return;
-  body.className = "sec-body";
   const llm = d.llm_today;
-  const t1 = d.t1;
-  body.replaceChildren(
-    el("div", { class: "kv status-kv" }, [
+  $("status-body").replaceChildren(
+    el("div", { class: "st-grid" }, [
       ...row("Feed", "", "st-feed"),
       ...row("AI sekarang", "", "st-busy"),
       ...row("Cek AI berikutnya", "", "st-next"),
       ...row("Entry Agent terakhir", lastText(d.last["Entry Agent"])),
-      ...row("Position Mgr terakhir", lastText(d.last["Position Manager"])),
-      ...row("T1 Baseline", `${t1.note}, cek 4h ${fmtWib(t1.next_ts)} WIB`),
+      ...row("Position Manager terakhir", lastText(d.last["Position Manager"])),
+      ...row("T1 Baseline", `${d.t1.note}, cek 4h ${fmtWib(d.t1.next_ts)} WIB`),
       ...(d.t1l ? row("T1-LONG", `${d.t1l.note}, cek 4h ${fmtWib(d.t1l.next_ts)} WIB`) : []),
       ...row("LLM hari ini", `${llm.calls} panggilan, ${llm.failed} gagal, rata-rata ${secs(llm.avg_latency_ms)}`),
-    ]),
-    el("div", { class: `status-watch${d.watch.length ? " active" : ""}` }, d.watch.length
-      ? d.watch.map((w) => el("div", { class: "note" }, ...linkTradeIds(w)))
-      : [el("div", { class: "note", text: "Tidak ada pantauan khusus saat ini." })]),
-  );
+      ...row("Pantauan", d.watch.length ? d.watch.map((w) => el("div", {}, ...linkTradeIds(w))) : "tidak ada"),
+    ]));
   tickClock();
+}
+
+/** Ganti isi hanya kalau teksnya berubah, supaya link di dalamnya tidak kehilangan fokus tiap detik. */
+function setText(node, text) {
+  if (node.dataset.text === text) return;
+  node.dataset.text = text;
+  node.replaceChildren(...linkTradeIds(text));
 }
 
 // Re-renders only the time-dependent values once a second.
 function tickClock() {
   const d = view.data;
-  if (!d || !$("st-feed")) return;
+  if (!d) {
+    if (view.error) {
+      $("status").className = "status bad";
+      setText($("st-line"), `Status gagal dimuat (${view.error})`);
+    }
+    return;
+  }
   const now = nowS();
   const last = view.lastTick ?? (d.feed.last_tick_age_s != null ? d.now - d.feed.last_tick_age_s : null);
   const age = last != null ? Math.max(0, Math.round(now - last)) : null;
-  $("st-feed").textContent = `${d.feed.source}, tick ${age != null ? `${age} dtk lalu` : "belum ada"}`;
+  setText($("st-feed"), `${d.feed.source}, harga terakhir ${age != null ? `${age} dtk lalu` : "belum ada"}`);
 
   const busy = d.ai_busy;
-  $("st-busy").textContent = busy
-    ? `${busy.agent} memanggil AI… ${Math.max(0, Math.round(now - busy.started_ts))} dtk (${busy.trigger})`
-    : (d.bot_enabled ? "menunggu jadwal" : "bot nonaktif");
+  const busyText = busy
+    ? `${busy.agent} memanggil AI… ${Math.max(0, Math.round(now - busy.started_ts))} dtk (${busy.trigger})` : "";
+  setText($("st-busy"), busyText || (d.bot_enabled ? "menunggu jadwal" : "bot nonaktif"));
 
   const n = d.next_ai;
   let next = n.note;
+  let line = `Semua normal. ${n.note[0].toUpperCase()}${n.note.slice(1)}`;
   if (n.ts != null) {
     next = `${fmtWib(n.ts)} WIB (${fmtCountdown(n.ts - now)} lagi), ${n.agent}: ${n.note}`;
     if (n.blocked) next += ` (ditahan: ${n.blocked})`;
+    line = `Semua normal. Cek AI berikutnya ${fmtWib(n.ts)} WIB: ${n.note}`;
     if (now > n.ts + 8 && !busy) scheduleLoad(0);  // the check ran: fetch the new schedule
   }
-  $("st-next").replaceChildren(...linkTradeIds(next));
+  setText($("st-next"), next);
+
+  const { bad, warn } = problems(d, age);
+  $("status").className = `status ${bad.length ? "bad" : warn.length ? "warn" : "ok"}`;
+  setText($("st-line"), [...bad, ...warn].join(". ") || (busy ? `Semua normal. ${busyText}` : line));
 }
 
 async function load() {
@@ -107,9 +141,13 @@ async function load() {
     view.skew = d.now - Date.now() / 1000;
     view.data = d;
     view.lastTick = null;
+    view.error = null;
     render();
   } catch (e) {
-    if (e.status !== 401) $("status-head").textContent = `gagal memuat: ${e.message}`;
+    if (e.status !== 401) {
+      view.error = e.message;
+      tickClock();
+    }
   } finally {
     view.loading = false;
   }
@@ -135,9 +173,12 @@ export function onStatusMessage(type, data) {
       }
       if (!data.ai) scheduleLoad(1000);  // a call finished: refresh "terakhir" and counters
       break;
+    case "status":
+      view.health = data;
+      scheduleLoad(1500);
+      break;
     case "open":
     case "position":
-    case "status":
     case "activity":
       scheduleLoad(1500);
       break;

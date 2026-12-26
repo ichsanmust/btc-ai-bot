@@ -1,6 +1,7 @@
 // Audit (spec 6.10): trade list + filters, trade chart with decision markers and stepped SL, decision trail,
 // actual vs held, and the separate "Keputusan tanpa trade" list.
 import { bindDotsToggle, createCandleChart } from "/static/chart.js";
+import { actionLabel, exitLabel } from "/static/labels.js";
 import { api, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, marginUsdt, PALETTE } from "/static/shell.js";
 
 const WIB_OFFSET = 7 * 3600;
@@ -10,7 +11,7 @@ const ACTION_LABEL = {
   CLOSE_NOW: "TUTUP", NO_TRADE: "NO_TRADE", LONG: "LONG", SHORT: "SHORT",
 };
 const STATUS_LABEL = { PENDING: "menunggu Risk Guard", ACCEPTED: "diterima", REJECTED: "ditolak Risk Guard", FAILED: "gagal", NO_ACTION: "tanpa aksi" };
-const ND_STATUS = { NO_ACTION: "NO_TRADE", REJECTED: "Ditolak", FAILED: "Gagal" };
+const ND_STATUS = { NO_ACTION: "Tanpa trade", REJECTED: "Ditolak", FAILED: "Gagal" };
 const SHORT_TF_MAX = 12 * 3600;  // trades up to 12 hours default to 5m candles, longer ones 15m
 const STEP = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
 
@@ -42,7 +43,7 @@ function exitBadge(t) {
     : (r === "SL" || r === "LIQUIDATION") ? "st-rejected"
     : (r === "AI_CLOSE" || r === "TRAIL") ? (t.r_multiple > 0 ? "st-accepted" : t.r_multiple < 0 ? "st-rejected" : "st-none")
     : "st-none";
-  return el("span", { class: `st-badge ${cls}`, text: r });
+  return el("span", { class: `st-badge ${cls}`, text: exitLabel(r) });
 }
 
 function outcomeCell(t) {
@@ -72,7 +73,7 @@ function tradeRow(t) {
     el("td", { class: "c-time num", text: fmtWib(t.filled_ts || t.created_ts, true, true) }),
     el("td", { class: "c-acct", text: t.account }),
     el("td", { class: "c-side" }, sideSpan(t.side)),
-    el("td", { class: "c-cat", text: t.category }),
+    el("td", { class: `c-cat${t.category === t.account ? " same" : ""}`, text: t.category }),
     el("td", { class: "c-exit", "data-label": "Keluar" }, exitBadge(t)),
     outcomeCell(t));
 }
@@ -376,7 +377,7 @@ function ndRows(d) {
     el("td", { class: "c-time num", text: fmtWib(d.ts, true, true) }),
     el("td", { class: "c-role", text: d.role }),
     el("td", { class: "c-trig muted", text: d.trigger }),
-    el("td", { class: "c-act", text: d.action }),
+    el("td", { class: "c-act", text: actionLabel(d.action) }),
     el("td", { class: "c-status" }, statusBadge(d.status, ND_STATUS[d.status] || d.status)),
     el("td", { class: "c-reason txt" }, reasonOf(d) || "", d.guard_reason
       ? el("div", { class: "feed-guard" }, el("span", { class: "guard-tag", text: "Risk Guard: " }), fmtGuardReason(d.guard_reason, d.guard_text))
@@ -493,7 +494,7 @@ function initDateRangePicker() {
     const headVal = pop.querySelector(".drp-v");
     if (headVal) headVal.textContent = drp.picking ? rangeText(drp.picking, drp.hover) : rangeText(drp.from, drp.to);
     const foot = pop.querySelector(".drp-foot");
-    if (foot) foot.textContent = drp.picking ? "Klik tanggal akhir untuk menyelesaikan rentang." : "Klik tanggal mulai lalu klik tanggal akhir.";
+    if (foot) foot.textContent = drp.picking ? "Klik tanggal akhir untuk menyelesaikan rentang." : "Pilih tanggal mulai, lalu tanggal akhir.";
     for (const d of pop.querySelectorAll(".drp-day")) {
       const iso = d.dataset.iso;
       const out = d.classList.contains("out");
@@ -594,7 +595,7 @@ function initDateRangePicker() {
         el("button", { type: "button", class: "drp-arrow", "aria-label": "Bulan sebelumnya", text: "‹", onclick: () => shiftMonth(-1) }),
         el("div", { class: "drp-cals" }, cals),
         el("button", { type: "button", class: "drp-arrow", "aria-label": "Bulan berikutnya", text: "›", onclick: () => shiftMonth(1) })),
-      el("div", { class: "drp-foot", text: drp.picking ? "Klik tanggal akhir untuk menyelesaikan rentang." : "Klik tanggal mulai lalu klik tanggal akhir." }));
+      el("div", { class: "drp-foot", text: drp.picking ? "Klik tanggal akhir untuk menyelesaikan rentang." : "Pilih tanggal mulai, lalu tanggal akhir." }));
   }
 
   function positionPop() {

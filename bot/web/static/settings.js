@@ -338,7 +338,7 @@ const llmKeyWarning = (c) => (c.key_ok ? null : el("div", { class: "llm-sub down
 
 function llmActiveCard(c) {
   return [
-    el("div", { class: "llm-name", text: c.name }),
+    el("div", {}, el("span", { class: "llm-name", text: c.name }), el("span", { class: "st-badge st-accepted", text: "Dipakai" })),
     el("div", { class: "llm-sub", text: c.model }),
     el("div", { class: "llm-sub", text: `${llmType(c)}, thinking ${THINKING[c.thinking]}` }),
     llmKeyWarning(c),
@@ -369,7 +369,7 @@ function renderLlm(list) {
   const active = list.find((c) => c.active);
   $("llm-sum").textContent = `${list.length} koneksi, ${active ? active.name : "belum ada yang dipakai"}`;
   $("llm-active").replaceChildren(...(active ? llmActiveCard(active)
-    : [el("div", { class: "muted", text: "Belum ada koneksi yang dipakai, jadi AI tidak bisa memutuskan. Pilih di Kelola koneksi AI." })]));
+    : [el("div", { class: "muted", text: "Belum ada koneksi yang dipakai, jadi AI tidak bisa memutuskan. Pilih di Kelola koneksi." })]));
   llmMsg("", false, "llm-active-msg");
   $("llm-list").replaceChildren(list.length ? llmTable(list) : el("div", { class: "muted", text: "Belum ada koneksi." }));
 }

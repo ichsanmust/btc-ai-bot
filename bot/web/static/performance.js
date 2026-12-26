@@ -76,7 +76,7 @@ function expectedRow(e, label) {
 
 function renderStats(perf) {
   const st = perf.stats;
-  $("stats").replaceChildren(el("table", { class: "table-blocks" },
+  $("stats").replaceChildren(el("table", { class: "table-cols" },
     el("thead", {}, el("tr", {}, ["", "Trade", "Win", "Total R", "Avg R", "PF", "Max DD R"].map((h, i) =>
       el("th", { class: i ? "r" : "", text: h })))),
     el("tbody", {},
@@ -103,7 +103,7 @@ function mvhRow(label, d, muted = false) {
 }
 
 function renderMvh(m) {
-  $("mvh").replaceChildren(el("table", { class: "table-blocks" },
+  $("mvh").replaceChildren(el("table", { class: "table-cols cols-4" },
     el("thead", {}, el("tr", {}, ["Tindakan", "Jumlah", "R aktual", "R jika ditahan", "Selisih"].map((h, i) =>
       el("th", { class: i ? "r" : "", text: h })))),
     el("tbody", {},

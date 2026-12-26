@@ -11,32 +11,34 @@
 <header id="nav"></header>
 <main class="page settings">
   <div class="grid-main">
+    <div class="stack">
     <section class="section">
-      <div class="section-head"><h3>Pengaturan bot</h3><span class="aside">berlaku tanpa restart, kecuali yang ditandai</span></div>
+      <div class="section-head"><h3>Pengaturan bot</h3><span class="aside">tanpa restart, kecuali ditandai</span></div>
       <form class="sec-body" id="settings-form" novalidate>
         <div id="settings-fields"><div class="muted">Memuat&hellip;</div></div>
-        <details class="set-group" id="llm-manage">
-          <summary><span class="set-title">Kelola koneksi AI</span><span class="set-sum" id="llm-sum"></span></summary>
-          <div class="set-body">
-            <div id="llm-list"><div class="muted">Memuat&hellip;</div></div>
-            <p class="note" id="llm-list-msg" role="status"></p>
-            <button class="btn" type="button" id="llm-add">Tambah koneksi</button>
-          </div>
-        </details>
         <div class="actions save-bar">
           <button class="btn primary" type="submit" id="settings-save" disabled>Simpan</button>
           <span class="note" id="settings-msg" role="status"></span>
         </div>
       </form>
     </section>
-    <div class="stack">
-      <section class="section">
-        <div class="section-head"><h3>Koneksi AI</h3><span class="aside">sedang dipakai</span></div>
-        <div class="sec-body">
-          <div id="llm-active"><div class="muted">Memuat&hellip;</div></div>
-          <p class="note" id="llm-active-msg" role="status"></p>
-        </div>
-      </section>
+    <section class="section">
+      <div class="section-head"><h3>Koneksi AI</h3><span class="aside">langsung berlaku, tanpa Simpan</span></div>
+      <div class="sec-body">
+        <div id="llm-active"><div class="muted">Memuat&hellip;</div></div>
+        <p class="note" id="llm-active-msg" role="status"></p>
+        <details class="set-group" id="llm-manage">
+          <summary><span class="set-title">Kelola koneksi</span><span class="set-sum" id="llm-sum"></span></summary>
+          <div class="set-body">
+            <div id="llm-list"><div class="muted">Memuat&hellip;</div></div>
+            <p class="note" id="llm-list-msg" role="status"></p>
+            <button class="btn" type="button" id="llm-add">Tambah koneksi</button>
+          </div>
+        </details>
+      </div>
+    </section>
+    </div>
+    <div class="stack stack-side">
       <section class="section">
         <div class="section-head"><h3>Periode paper</h3><span class="aside" id="period-head"></span></div>
         <div class="sec-body">
