@@ -13,21 +13,19 @@ Lewati bagian ini bila ingin mulai dengan database kosong (periode paper baru da
 .venv/bin/python scripts/db.py backup
 ```
 
-3. Kirim database dan kunci API AI ke VPS:
+3. Kirim database ke VPS:
 
 ```bash
 scp "$(ls database/init/*_full.sql.gz | tail -1)" <user_ssh>@<IP_VPS>:btcbot_full.sql.gz
 ```
 
-```bash
-scp data/llm.key <user_ssh>@<IP_VPS>:btcbot_llm.key
-```
+`data/llm.key` tidak dikirim. Akibatnya API key AI diisi ulang di Setting → **Kelola koneksi AI** setelah bot jalan; sampai itu dilakukan, AI tidak bisa membuka trade atau mengelola posisi. Histori, setting, dan token Telegram tetap terbawa.
 
 ---
 
 ## Prompt 1: deploy pertama
 
-Isi empat baris di bagian PILIHAN.
+Isi bagian PILIHAN (ganti semua `<...>`).
 
 ```text
 Deploy BTC AI Bot (paper trading) di VPS ini.
@@ -37,8 +35,10 @@ PILIHAN
   baru = VPS kosong, pakai docs/deploy-vps.md
   existing = VPS sudah menjalankan aplikasi lain, pakai docs/deploy-vps-existing.md
 - IP publik VPS: <IP_VPS>
+- Alamat bot: https://btc-ai-bot.<IP_VPS>.sslip.io
 - Isi database: <impor | kosong>
-  impor = ~/btcbot_full.sql.gz dan ~/btcbot_llm.key sudah saya kirim, bot di Mac sudah saya matikan
+  impor = ~/btcbot_full.sql.gz sudah saya kirim, bot di Mac sudah saya matikan. llm.key tidak saya bawa:
+  jangan memintanya, API key AI saya isi ulang di Setting
 - Backup harian: <ya | tidak>
 
 LANGKAH

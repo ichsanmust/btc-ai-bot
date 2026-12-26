@@ -1,10 +1,10 @@
 # Panduan Deploy ke VPS yang Sudah Menjalankan App Lain: BTC AI Bot
 
-Untuk VPS yang **sudah** punya Caddy + MySQL + systemd, misalnya karena sudah menjalankan BTC Trade and Investment. BTC AI Bot dipasang **berdampingan**, tanpa mengganggu aplikasi lain:
+Untuk VPS yang **sudah** punya Caddy + MySQL + systemd, misalnya karena sudah menjalankan Cashflow (di alamat utama `<IP_VPS>.sslip.io`) atau BTC Trade and Investment. BTC AI Bot dipasang **berdampingan**, tanpa mengganggu aplikasi lain:
 
 | | BTC AI Bot (baru) | BTC Trade and Investment (bila ada, jangan disentuh) |
 |---|---|---|
-| Alamat | `https://btc.139.190.110.105.sslip.io` | `https://ti.139.190.110.105.sslip.io` |
+| Alamat | `https://btc-ai-bot.<IP_VPS>.sslip.io` | `https://btc-trade-investment.<IP_VPS>.sslip.io` |
 | Port lokal (sama seperti di Mac) | `127.0.0.1:8001` | `127.0.0.1:8002` |
 | Folder | `/opt/btc-ai-bot` | `/opt/btc-trade-investment` |
 | User Linux | `btcbot` | `btcti` |
@@ -12,7 +12,7 @@ Untuk VPS yang **sudah** punya Caddy + MySQL + systemd, misalnya karena sudah me
 | Database | `btc_ai_bot` / `btc_user` | `btc_trade_investment` / `btc_ti_user` (server MySQL yang sama) |
 | Reverse proxy | **blok baru ditambahkan** di Caddyfile yang sama | blok Caddy yang sudah ada |
 
-Subdomain `btc.139.190.110.105.sslip.io` otomatis mengarah ke IP yang sama tanpa setting DNS; Caddy mengambil sertifikat HTTPS terpisah untuknya. Bot tidak bisa dipasang di sub-path (`.../btc`) karena dashboard memakai path absolut (`/static`, `/api`, `/ws`).
+`<IP_VPS>` adalah IP publik VPS, mis. `203.0.113.10`. Subdomain `btc-ai-bot.<IP_VPS>.sslip.io` otomatis mengarah ke IP yang sama tanpa setting DNS; Caddy mengambil sertifikat HTTPS terpisah untuknya. Bot tidak bisa dipasang di sub-path (`.../btc-ai-bot`) karena dashboard memakai path absolut (`/static`, `/api`, `/ws`).
 
 Untuk VPS kosong, pakai [`deploy-vps.md`](deploy-vps.md).
 
@@ -65,7 +65,7 @@ done
 
 **Tanyakan ke pemilik sebelum eksekusi:**
 
-1. Konfirmasi alamat bot `btc.139.190.110.105.sslip.io` (atau subdomain lain).
+1. Konfirmasi alamat bot `btc-ai-bot.<IP_VPS>.sslip.io` (atau subdomain lain).
 2. Akses clone repo `https://github.com/ichsanmust/btc-ai-bot` (bila private: deploy key SSH atau token, disiapkan pemilik).
 3. Boleh membuat password DB acak (tidak ditampilkan, hanya di `.env`)?
 4. Username login dashboard (default `admin`).
@@ -100,7 +100,7 @@ Jalankan juga **cek kesehatan semua app** dari [Peta aplikasi di VPS](#peta-apli
 - Port **8001** sudah dipakai proses lain: laporkan prosesnya, jangan dimatikan sendiri.
 - `/etc/caddy/Caddyfile` punya blok lama yang mengarah ke `127.0.0.1:8001`: alamat itu akan ikut membuka bot. Tunjukkan bloknya ke pemilik dan tanyakan apakah boleh dinonaktifkan di Tahap 5.
 - `caddy` atau `mysql` tidak `active`. (`btc-trade-investment` boleh tidak ada.)
-- `/etc/caddy/Caddyfile` sudah punya blok `btc.139.190.110.105.sslip.io`, atau user `btcbot` / folder `/opt/btc-ai-bot` / database `btc_ai_bot` sudah ada (instalasi sebelumnya): tanyakan apakah dilanjutkan atau dibersihkan dulu.
+- `/etc/caddy/Caddyfile` sudah punya blok `btc-ai-bot.<IP_VPS>.sslip.io`, atau user `btcbot` / folder `/opt/btc-ai-bot` / database `btc_ai_bot` sudah ada (instalasi sebelumnya): tanyakan apakah dilanjutkan atau dibersihkan dulu.
 - `free -h` kolom *available* < 400 MB: usulkan swap (lihat Lampiran A) dan tunggu persetujuan.
 - `sudo mysql` gagal (root MySQL tidak memakai auth socket): minta pemilik menjalankan perintah Tahap 2 sendiri dengan password root MySQL.
 
@@ -154,7 +154,7 @@ sudo install -d -m 700 -o btcbot -g btcbot data   # wajib ada sebelum service st
 
 Tanyakan pemilik. **Impor hanya untuk pemasangan pertama ke database kosong**: file dump memuat `DROP TABLE`, jadi mengimpornya ke database yang sudah dipakai menghapus data di VPS. Dengan impor, saldo paper, histori trade, posisi terbuka, setting, dan akun login ikut pindah. Mulai kosong = periode paper baru dari nol.
 
-Pemilik menyiapkan filenya di Mac dengan urutan di [`prompt-agent-vps.md`](prompt-agent-vps.md) (**bot di Mac dimatikan dulu**), lalu mengirim `btcbot_full.sql.gz` dan `btcbot_llm.key` ke folder home user SSH. Keduanya rahasia dan sengaja tidak ada di git.
+Pemilik menyiapkan filenya di Mac dengan urutan di [`prompt-agent-vps.md`](prompt-agent-vps.md) (**bot di Mac dimatikan dulu**), lalu mengirim `btcbot_full.sql.gz` ke folder home user SSH. File itu rahasia dan sengaja tidak ada di git.
 
 Agent mengimpor di VPS. Blok ini berhenti sendiri bila database tidak kosong:
 
@@ -168,7 +168,7 @@ elif (set -o pipefail; gunzip -c "$FILE" | sudo mysql btc_ai_bot); then echo "im
 else echo "STOP: impor gagal"; fi
 ```
 
-Kunci API AI (hanya bila impor). Tanpa file ini API key yang ikut terimpor tidak bisa dibuka dan harus diisi ulang di Setting:
+Kunci API AI: **dilewati** kecuali pemilik mengirim `btcbot_llm.key`. Tanpa file ini API key yang ikut terimpor tidak bisa dibuka, jadi AI belum bisa mengambil keputusan sampai pemilik mengisi ulang API key di Setting → **Kelola koneksi AI**; bot membuat kunci baru sendiri saat itu. Bila filenya dikirim:
 
 ```bash
 sudo install -m 600 -o btcbot -g btcbot "$HOME/btcbot_llm.key" /opt/btc-ai-bot/data/llm.key
@@ -182,7 +182,7 @@ sudo -u btcbot .venv/bin/python -m alembic upgrade head
 sudo -u btcbot .venv/bin/python scripts/db.py apply
 ```
 
-Setelah impor: akun login sama dengan di Mac (tahap Akun Login dilewati), token Telegram dan koneksi AI ikut terbawa. **Bot di Mac jangan dinyalakan lagi**: dua bot berjalan berarti dua histori yang berbeda, notifikasi ganda, dan kuota AI terpakai dua kali. Setelah pemilik memastikan datanya benar, hapus `~/btcbot_full.sql.gz` dan `~/btcbot_llm.key` di VPS.
+Setelah impor: akun login sama dengan di Mac (tahap Akun Login dilewati), token Telegram dan koneksi AI ikut terbawa, tetapi API key AI diisi ulang bila `llm.key` tidak dikirim. **Bot di Mac jangan dinyalakan lagi**: dua bot berjalan berarti dua histori yang berbeda, notifikasi ganda, dan kuota AI terpakai dua kali. Setelah pemilik memastikan datanya benar, hapus `~/btcbot_full.sql.gz` (dan `~/btcbot_llm.key` bila dikirim) di VPS.
 
 Cek tanpa membuka rahasia:
 
@@ -232,12 +232,15 @@ cd /opt/btc-ai-bot && sudo -u btcbot .venv/bin/python -c "from sqlalchemy import
 
 ## Tahap 5: Tambah Blok Caddy (tanpa mengganggu aplikasi lain)
 
+Ganti `203.0.113.10` di baris pertama dengan IP publik VPS:
+
 ```bash
+IP_VPS=203.0.113.10
 sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak-$(date +%F-%H%M)
-sudo tee -a /etc/caddy/Caddyfile >/dev/null <<'CADDY'
+sudo tee -a /etc/caddy/Caddyfile >/dev/null <<CADDY
 
 # BTC AI Bot (paper trading)
-btc.139.190.110.105.sslip.io {
+btc-ai-bot.${IP_VPS}.sslip.io {
     encode gzip
     reverse_proxy 127.0.0.1:8001
 }
@@ -264,14 +267,14 @@ Caddy meneruskan header `Host` dan WebSocket (`/ws`) otomatis. Sertifikat subdom
 
 ```bash
 curl -s http://127.0.0.1:8001/api/health; echo
-curl -s -o /dev/null -w "bot publik: %{http_code}\n" https://btc.139.190.110.105.sslip.io/login
+curl -s -o /dev/null -w "bot publik: %{http_code}\n" https://btc-ai-bot.<IP_VPS>.sslip.io/login
 systemctl is-active btc-trade-investment && curl -s -o /dev/null -w "BTC Trade and Investment: %{http_code}\n" http://127.0.0.1:8002/api/health
 curl -sI https://contract.mexc.com/api/v1/contract/ping | head -n 1
 sudo journalctl -u btc-ai-bot -n 50 --no-pager
 free -h
 ```
 
-Harus: health bot `"status":"ok"` dengan `db`, `feed_connected`, `loops_ok` = true; bot publik `200`; BTC Trade and Investment (bila ada) sama seperti di Tahap 0. Ulangi juga **cek kesehatan semua app** dari [Peta aplikasi di VPS](#peta-aplikasi-di-vps-saling-melindungi); hasil app lain harus sama seperti di Tahap 0. Pemilik lalu membuka `https://btc.139.190.110.105.sslip.io`, login, dan memastikan header menunjukkan **Feed live** serta tombol **Setting → Tes koneksi** (Telegram dan model AI) berhasil.
+Harus: health bot `"status":"ok"` dengan `db`, `feed_connected`, `loops_ok` = true; bot publik `200`; BTC Trade and Investment (bila ada) sama seperti di Tahap 0. Ulangi juga **cek kesehatan semua app** dari [Peta aplikasi di VPS](#peta-aplikasi-di-vps-saling-melindungi); hasil app lain harus sama seperti di Tahap 0. Pemilik lalu membuka `https://btc-ai-bot.<IP_VPS>.sslip.io`, login, dan memastikan header menunjukkan **Feed live** serta tombol **Setting → Tes koneksi** (Telegram dan model AI) berhasil.
 
 ---
 
@@ -331,7 +334,7 @@ File backup berisi token Telegram dan API key terenkripsi, jadi hanya root yang 
 ```bash
 sudo systemctl disable --now btc-ai-bot
 sudo rm /etc/systemd/system/btc-ai-bot.service && sudo systemctl daemon-reload
-# hapus blok "btc.139.190.110.105.sslip.io { ... }" dari Caddyfile saja (jangan kembalikan backup lama: blok app lain bisa ikut hilang), lalu:
+# hapus blok "btc-ai-bot.<IP_VPS>.sslip.io { ... }" dari Caddyfile saja (jangan kembalikan backup lama: blok app lain bisa ikut hilang), lalu:
 sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
 ```
 
@@ -362,8 +365,8 @@ Lewati bila `swapon --show` sudah menampilkan swap.
 | Aplikasi lain ikut tidak bisa diakses | Caddyfile rusak / Caddy di-restart | kembalikan backup Caddyfile, `sudo systemctl reload caddy`; cek `journalctl -u caddy` |
 | `502 Bad Gateway` di alamat bot | bot tidak jalan / port beda dengan blok Caddy | `systemctl status btc-ai-bot`; samakan `APP_PORT` di `.env` dengan `reverse_proxy` |
 | `address already in use` di log bot | port 8001 dipakai proses lain | `sudo ss -ltnp` untuk melihat prosesnya; laporkan ke pemilik |
-| Sertifikat subdomain tidak terbit | IP di nama sslip.io salah | pastikan `btc.<IP_VPS>.sslip.io` memakai IP publik VPS yang benar |
-| Login / Setting dibalas 403 | dashboard dibuka lewat alamat lain (IP langsung) | selalu buka lewat `https://btc.139.190.110.105.sslip.io` |
+| Sertifikat subdomain tidak terbit | IP di nama sslip.io salah | pastikan `btc-ai-bot.<IP_VPS>.sslip.io` memakai IP publik VPS yang benar |
+| Login / Setting dibalas 403 | dashboard dibuka lewat alamat lain (IP langsung) | selalu buka lewat `https://btc-ai-bot.<IP_VPS>.sslip.io` |
 | Login berhasil lalu keluar lagi | akses lewat HTTP dengan `COOKIE_SECURE=true` | akses lewat HTTPS |
 | `Access denied for user 'btc_user'` | password `.env` tidak sama dengan MySQL | ulangi blok database Tahap 2 (password baru, `.env` ditulis ulang), restart bot |
 | Feed putus / TLS handshake gagal | `contract.mexc.com` diblokir dari VPS | pakai mirror `.fm` di Setting → Telegram & MEXC, restart bot |
