@@ -112,7 +112,7 @@ function decisionDot(d) {
   return {
     time: d.ts, price, kind: "manage",
     who: d.agent, timeText: `${fmtWib(d.ts, true, true)} WIB`,
-    title: `${decisionText(d)} · ${d.trigger} · ${st}`,
+    title: `${decisionText(d)}, ${st} (${d.trigger})`,
     tone: d.status === "REJECTED" || d.status === "FAILED" ? "down" : "",
     body: reasonOf(d) || (d.guard_reason ? `Risk Guard: ${fmtGuardReason(d.guard_reason, d.guard_text)}` : ""),
   };
@@ -125,12 +125,12 @@ function eventDot(e, t) {
       who: e.actor, timeText: `${fmtWib(e.ts, true, true)} WIB`,
       title: `Entry ${t.side} @ ${fmtPrice(e.price ?? t.fill_price)}`,
       tone: t.side === "LONG" ? "up" : "down",
-      body: t.ai_reason || `SL ${fmtPrice(t.sl_initial)} · TP ${fmtPrice(t.tp_initial)}`,
+      body: t.ai_reason || `SL ${fmtPrice(t.sl_initial)} dan TP ${fmtPrice(t.tp_initial)}`,
     };
   }
   if (CLOSE_KINDS.includes(e.kind)) {
     const r = e.detail.r;
-    const rText = r == null ? "" : ` · ${r > 0 ? "+" : ""}${fmtNum(r, 2)}R`;
+    const rText = r == null ? "" : ` (${r > 0 ? "+" : ""}${fmtNum(r, 2)}R)`;
     const kind = r == null ? "exit" : r >= 0 ? "exit-up" : "exit-down";
     return {
       time: e.ts, price: e.price, kind,
@@ -180,12 +180,12 @@ async function drawChart(detail, token) {
   const padBefore = Math.max(Math.round((end - start) * 0.5), 120 * step);
   const padAfter = Math.max(Math.round((end - start) * 0.25), 60 * step);
   const q = new URLSearchParams({ tf, start: start - padBefore, end: Math.min(now(), end + padAfter) });
-  $("chart-note").textContent = `${tf === "1d" ? "1D" : tf} · waktu WIB`;
+  $("chart-note").textContent = `${tf === "1d" ? "1D" : tf}, waktu WIB`;
   let candles = [];
   try {
     candles = await api(`/api/candles?${q}`);
   } catch (e) {
-    $("chart-note").textContent = `${tf === "1d" ? "1D" : tf} · ${e.message}`;
+    $("chart-note").textContent = `${tf === "1d" ? "1D" : tf}: ${e.message}`;
   }
   if (token !== view.token) return;
   chart.setCandles(candles, step);
@@ -264,9 +264,9 @@ function decisionText(d) {
   const p = d.parsed || {};
   const label = ACTION_LABEL[d.action] || d.action;
   if (d.agent === "Entry Agent" && (d.action === "LONG" || d.action === "SHORT")) {
-    return `${label} ${fmtPrice(p.entry)} · SL ${fmtPrice(p.stop_loss)} · TP ${fmtPrice(p.take_profit)}`;
+    return `${label} ${fmtPrice(p.entry)} dengan SL ${fmtPrice(p.stop_loss)} dan TP ${fmtPrice(p.take_profit)}`;
   }
-  if (d.action === "TIGHTEN_SL" && p.new_stop_loss != null) return `${label} → ${fmtPrice(p.new_stop_loss)}`;
+  if (d.action === "TIGHTEN_SL" && p.new_stop_loss != null) return `${label} ke ${fmtPrice(p.new_stop_loss)}`;
   if (d.action === "CLOSE_NOW" && p.reverse) return `${label} lalu balik ${p.reverse.action}`;
   return label;
 }
@@ -276,7 +276,7 @@ function eventText(e) {
   switch (e.kind) {
     case "FILLED": return `fill ${fmtPrice(e.price)}`;
     case "SL_MOVED": return `SL ${fmtPrice(d.old)} → ${fmtPrice(d.new)}`;
-    case "TP_RELEASED": return `lepas TP ${fmtPrice(d.old_tp)} · SL ${fmtPrice(d.old_sl)} → ${fmtPrice(d.new_sl)} · trailing aktif`;
+    case "TP_RELEASED": return `lepas TP ${fmtPrice(d.old_tp)}, lalu SL ${fmtPrice(d.old_sl)} → ${fmtPrice(d.new_sl)}, trailing aktif`;
     case "PARTIAL": return `tutup ${fmtNum(d.qty, 4)} BTC @ ${fmtPrice(e.price)}`;
     default:
       if (CLOSE_KINDS.includes(e.kind)) return `keluar ${e.kind} @ ${fmtPrice(e.price)}`;
@@ -291,7 +291,7 @@ function traceRow(ts, who, main, extra = [], warn = false) {
 }
 
 function decisionRow(d) {
-  const meta = el("span", { class: "muted", text: ` · ${d.role} · ${d.trigger} ` });
+  const meta = el("span", { class: "muted", text: ` ${d.role}, ${d.trigger} ` });
   const status = statusBadge(d.status, STATUS_LABEL[d.status] || d.status);
   const extra = [];
   if (reasonOf(d)) extra.push(el("div", { class: "reason", text: reasonOf(d) }));
@@ -303,7 +303,7 @@ function decisionRow(d) {
 
 function eventRow(e) {
   const extra = [];
-  if (CLOSE_KINDS.includes(e.kind) && e.detail.r != null) extra.push(" · ", fmtR(e.detail.r));
+  if (CLOSE_KINDS.includes(e.kind) && e.detail.r != null) extra.push(" ", fmtR(e.detail.r));
   return traceRow(e.ts, e.actor, el("span", { text: eventText(e) }), extra);
 }
 
@@ -318,7 +318,7 @@ function renderTrace(detail) {
     }),
   ];
   if (!detail.decisions.length) {
-    const text = `order ${t.order_type} ${t.side} ${fmtPrice(t.entry_price)} · SL ${fmtPrice(t.sl_initial)} · TP ${fmtPrice(t.tp_initial)}`;
+    const text = `order ${t.order_type} ${t.side} ${fmtPrice(t.entry_price)} dengan SL ${fmtPrice(t.sl_initial)} dan TP ${fmtPrice(t.tp_initial)}`;
     rows.push({ ts: t.created_ts, order: -1, node: traceRow(t.created_ts, t.account === "T1" ? "T1 Baseline" : t.account === "T1L" ? "T1-LONG" : t.account, text) });
   }
   rows.sort((a, b) => a.ts - b.ts || a.order - b.order);
@@ -330,10 +330,13 @@ function renderHead(t) {
   const closed = t.status === "CLOSED";
   $("detail-title").replaceChildren(
     el("span", { class: "pos-badge num", text: `#${t.id}` }), " ",
-    sideSpan(t.side), ` · ${t.account} · ${t.category} · ${fmtWib(start, true)}`,
-    closed ? ` → ${fmtWib(end, true)} (${fmtDuration(end - start)}) · ` : ` · ${t.status}`, closed ? fmtR(t.r_multiple) : "");
-  $("detail-sub").textContent =
-    `entry ${fmtPrice(t.fill_price ?? t.entry_price)} · SL awal ${fmtPrice(t.sl_initial)} · TP awal ${fmtPrice(t.tp_initial)}`;
+    sideSpan(t.side), ` ${t.account} `, closed ? fmtR(t.r_multiple) : "",
+    el("span", { class: "head-meta" }, closed
+      ? `${t.category}, ${fmtWib(start, true)} sampai ${fmtWib(end, true)} (${fmtDuration(end - start)})`
+      : `${t.category}, ${fmtWib(start, true)}, ${t.status}`));
+  $("detail-sub").replaceChildren(
+    ...[["Entry", t.fill_price ?? t.entry_price], ["SL awal", t.sl_initial], ["TP awal", t.tp_initial]]
+      .map(([k, v]) => el("span", { class: "num", text: `${k} ${fmtPrice(v)}` })));
 }
 
 async function selectTrade(id, scroll = true) {
@@ -446,8 +449,8 @@ function initDateRangePicker() {
 
   function rangeText(a, b) {
     if (!a && !b) return "Semua waktu";
-    if (a && !b) return `${fmtIso(a)} → …`;
-    return `${fmtIso(a)} → ${fmtIso(b)}`;
+    if (a && !b) return `${fmtIso(a)} – …`;
+    return `${fmtIso(a)} – ${fmtIso(b)}`;
   }
 
   function applyRange(from, to, presetId = null, closeAfter = true) {
@@ -577,7 +580,7 @@ function initDateRangePicker() {
     pop.replaceChildren(
       el("div", { class: "drp-head" },
         el("div", { class: "drp-selected" },
-          el("span", { class: "drp-k", text: "RENTANG TERPILIH" }),
+          el("span", { class: "drp-k", text: "Rentang terpilih" }),
           el("span", { class: "drp-v num", text: headText })),
         el("button", { type: "button", class: "drp-close", "aria-label": "Tutup", text: "×", onclick: closePop })),
       el("div", { class: "drp-presets" }, presets().map((p) =>

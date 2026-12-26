@@ -92,13 +92,13 @@ function decisionDot(d) {
   const p = d.parsed || {};
   const label = ACTION_LABEL[d.action] || d.action;
   const st = STATUS_LABEL[d.status] || d.status;
-  const text = d.action === "TIGHTEN_SL" && p.new_stop_loss != null ? `${label} → ${fmtPrice(p.new_stop_loss)}` : label;
+  const text = d.action === "TIGHTEN_SL" && p.new_stop_loss != null ? `${label} ke ${fmtPrice(p.new_stop_loss)}` : label;
   const price = p.new_stop_loss ?? p.price ?? null;
   const reason = (p && p.reason) || "";
   return {
     time: d.ts, price, kind: "manage",
     who: d.agent, timeText: `${fmtWib(d.ts, true, true)} WIB`,
-    title: `${text} · ${d.trigger} · ${st}`,
+    title: `${text}, ${st} (${d.trigger})`,
     tone: d.status === "REJECTED" || d.status === "FAILED" ? "down" : "",
     body: reason || (d.guard_reason ? `Risk Guard: ${fmtGuardReason(d.guard_reason, d.guard_text)}` : ""),
   };
@@ -112,12 +112,12 @@ function eventDot(e, t) {
       who: e.actor, timeText,
       title: `Entry ${t.side} @ ${fmtPrice(e.price ?? t.fill_price)}`,
       tone: t.side === "LONG" ? "up" : "down",
-      body: t.ai_reason || `SL ${fmtPrice(t.sl_initial)} · TP ${fmtPrice(t.tp_initial)}`,
+      body: t.ai_reason || `SL ${fmtPrice(t.sl_initial)} dan TP ${fmtPrice(t.tp_initial)}`,
     };
   }
   if (CLOSE_KINDS.includes(e.kind)) {
     const r = e.detail.r;
-    const rText = r == null ? "" : ` · ${r > 0 ? "+" : ""}${fmtNum(r, 2)}R`;
+    const rText = r == null ? "" : ` (${r > 0 ? "+" : ""}${fmtNum(r, 2)}R)`;
     const kind = r == null ? "exit" : r >= 0 ? "exit-up" : "exit-down";
     return {
       time: e.ts, price: e.price, kind, who: e.actor, timeText,
@@ -128,7 +128,7 @@ function eventDot(e, t) {
   if (e.kind === "PARTIAL" || e.kind === "SL_MOVED" || e.kind === "TP_RELEASED") {
     const d = e.detail || {};
     const title = e.kind === "SL_MOVED" ? `SL ${fmtPrice(d.old)} → ${fmtPrice(d.new)}`
-      : e.kind === "TP_RELEASED" ? `lepas TP ${fmtPrice(d.old_tp)} · SL ${fmtPrice(d.old_sl)} → ${fmtPrice(d.new_sl)}`
+      : e.kind === "TP_RELEASED" ? `lepas TP ${fmtPrice(d.old_tp)}, lalu SL ${fmtPrice(d.old_sl)} → ${fmtPrice(d.new_sl)}`
       : `tutup ${fmtNum(d.qty, 4)} BTC @ ${fmtPrice(e.price)}`;
     return {
       time: e.ts, price: e.price ?? d.new ?? d.new_sl ?? null, kind: "action",
@@ -173,7 +173,7 @@ async function loadChart() {
     candles = await api(`/api/candles?tf=${tf}`);
   } catch (e) {
     if (token !== view.chartToken) return;
-    $("chart-note").textContent = `· ${e.message}`;
+    $("chart-note").textContent = e.message;
     candles = [];
   }
   if (token !== view.chartToken) return;  // a newer timeframe was picked meanwhile
@@ -251,7 +251,7 @@ function tradeRows(t, account) {
     [pending ? `Entry (${t.order_type.toLowerCase()})` : "Entry", fmtPrice(pending ? t.entry_price : t.fill_price)],
     ["SL", t.sl_current !== t.sl_initial ? `${fmtPrice(t.sl_current)} / awal ${fmtPrice(t.sl_initial)}` : fmtPrice(t.sl_current)],
     ["TP", t.tp == null ? (t.tp_initial != null ? `trailing / awal ${fmtPrice(t.tp_initial)}` : "trailing") : fmtPrice(t.tp)],
-    ["Size · Lev", `${fmtNum(t.qty_open, 4)} BTC · ${t.leverage}x`],
+    ["Size (leverage)", `${fmtNum(t.qty_open, 4)} BTC (${t.leverage}x)`],
     ["Margin", `${fmtNum(marginUsdt(t, t.qty_open), 2)} USDT`],
     ["Hasil di SL", resultSpan(resultAt(t, account, t.sl_current))],
     t.tp == null ? ["Hasil di harga live", el("span", { "data-live-usdt": account })]
@@ -284,7 +284,7 @@ function renderAI(t) {
     chart.setSetupBox(null);
     return;
   }
-  head.replaceChildren(sideSpan(t.side), ` · ${t.category}`, t.status === "PENDING" ? " · menunggu fill" : "");
+  head.replaceChildren(sideSpan(t.side), ` ${t.category}`, t.status === "PENDING" ? ", menunggu fill" : "");
   body.className = "sec-body";
   const reason = t.ai_reason
     ? el("div", { class: "reason" }, el("span", { class: "who", text: "Entry Agent" }), el("div", { text: t.ai_reason })) : null;
@@ -323,8 +323,8 @@ function renderT1(t, arm, account = "T1") {
     return;
   }
   body.className = "sec-body";
-  body.replaceChildren(kv(longOnly ? [["Stop beli (kanal 55 · 4h)", fmtPrice(arm.hi)]]
-    : [["Stop beli (kanal 55 · 4h)", fmtPrice(arm.hi)], ["Stop jual", fmtPrice(arm.lo)]]));
+  body.replaceChildren(kv(longOnly ? [["Stop beli (kanal 55, 4h)", fmtPrice(arm.hi)]]
+    : [["Stop beli (kanal 55, 4h)", fmtPrice(arm.hi)], ["Stop jual", fmtPrice(arm.lo)]]));
 }
 
 function usd(v, sign = false) {
@@ -346,7 +346,7 @@ function renderWallet(account, a) {
     ["Inflow / Outflow", el("span", {},
       el("span", { class: a.inflow > 0 ? "up" : "", text: `+${fmtNum(a.inflow, 2)}` }), " / ",
       el("span", { class: a.outflow > 0 ? "down" : "", text: `−${fmtNum(a.outflow, 2)}` }))],
-    ["Fee · funding", `${usd(a.fees)} · ${usd(a.funding)} (${a.closed} trade tutup)`],
+    ["Fee / funding", `${usd(a.fees)} / ${usd(a.funding)} (${a.closed} trade tutup)`],
   ]));
 }
 
@@ -422,7 +422,7 @@ function activityRow(a) {
     el("div", { class: "feed-top" },
       el("span", { class: "who", text: a.actor }),
       el("span", { class: "num muted", title: `${fmtWib(a.ts, true, true)} WIB`,
-        text: ` · ${fmtWib(a.ts, false, true)}` }),
+        text: fmtWib(a.ts, false, true) }),
       failed ? el("span", { class: "fail-tag", text: failTag }) : null),
     el("div", { class: "txt", text: a.text }),
     guarded
@@ -484,7 +484,7 @@ async function loadSummary() {
         el("td", { class: "r", "data-label": "Selisih R", title: `aktual ${fmtNum(mvh.actual_r)}R, jika ditahan ${fmtNum(mvh.hold_r)}R` },
           mvh.trades ? fmtR(mvh.delta_r, "") : "—"),
         el("td", {})),
-      el("tr", { class: "group-row" }, el("td", { colspan: "5", text: "Tanpa AI · pembanding" })),
+      el("tr", { class: "group-row" }, el("td", { colspan: "5", text: "Tanpa AI (pembanding)" })),
       statRow("T1 Baseline", perf.stats.T1),
       perf.stats.T1L ? statRow("T1-LONG", perf.stats.T1L) : null)));
 }

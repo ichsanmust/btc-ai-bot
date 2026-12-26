@@ -28,7 +28,7 @@ function lastText(d) {
   if (!d) return "belum ada";
   const status = STATUS_LABEL[d.status] ?? d.status;
   return [fmtWib(d.ts, true), d.action, status, d.latency_ms != null ? secs(d.latency_ms) : null]
-    .filter(Boolean).join(" · ");
+    .filter(Boolean).join(", ");
 }
 
 function row(k, v, id) {
@@ -64,9 +64,9 @@ function render() {
       ...row("Cek AI berikutnya", "", "st-next"),
       ...row("Entry Agent terakhir", lastText(d.last["Entry Agent"])),
       ...row("Position Mgr terakhir", lastText(d.last["Position Manager"])),
-      ...row("T1 Baseline", `cek 4h ${fmtWib(t1.next_ts)} WIB · ${t1.note}`),
-      ...(d.t1l ? row("T1-LONG", `cek 4h ${fmtWib(d.t1l.next_ts)} WIB · ${d.t1l.note}`) : []),
-      ...row("LLM hari ini", `${llm.calls} panggilan · ${llm.failed} gagal · rata-rata ${secs(llm.avg_latency_ms)}`),
+      ...row("T1 Baseline", `${t1.note}, cek 4h ${fmtWib(t1.next_ts)} WIB`),
+      ...(d.t1l ? row("T1-LONG", `${d.t1l.note}, cek 4h ${fmtWib(d.t1l.next_ts)} WIB`) : []),
+      ...row("LLM hari ini", `${llm.calls} panggilan, ${llm.failed} gagal, rata-rata ${secs(llm.avg_latency_ms)}`),
     ]),
     el("div", { class: `status-watch${d.watch.length ? " active" : ""}` }, d.watch.length
       ? d.watch.map((w) => el("div", { class: "note" }, ...linkTradeIds(w)))
@@ -82,7 +82,7 @@ function tickClock() {
   const now = nowS();
   const last = view.lastTick ?? (d.feed.last_tick_age_s != null ? d.now - d.feed.last_tick_age_s : null);
   const age = last != null ? Math.max(0, Math.round(now - last)) : null;
-  $("st-feed").textContent = `${d.feed.source} · tick ${age != null ? `${age} dtk lalu` : "belum ada"}`;
+  $("st-feed").textContent = `${d.feed.source}, tick ${age != null ? `${age} dtk lalu` : "belum ada"}`;
 
   const busy = d.ai_busy;
   $("st-busy").textContent = busy
@@ -92,7 +92,7 @@ function tickClock() {
   const n = d.next_ai;
   let next = n.note;
   if (n.ts != null) {
-    next = `${fmtWib(n.ts)} WIB · dalam ${fmtCountdown(n.ts - now)} · ${n.agent}: ${n.note}`;
+    next = `${fmtWib(n.ts)} WIB (${fmtCountdown(n.ts - now)} lagi), ${n.agent}: ${n.note}`;
     if (n.blocked) next += ` (ditahan: ${n.blocked})`;
     if (now > n.ts + 8 && !busy) scheduleLoad(0);  // the check ran: fetch the new schedule
   }

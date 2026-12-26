@@ -25,6 +25,16 @@ git log --oneline -- bot/risk_guard.py
 
 ---
 
+## 2026-12-26
+
+### Perbaikan bug
+
+- `22c6cae` Halaman web di tablet selebar 800px tidak lagi melebar ke samping; header dirapatkan (hanya tampilan, perilaku bot tidak berubah). Deploy: lokal sejak 26 Des 09:32
+
+### Fitur
+
+- `22c6cae` Tampilan web memakai aksen oranye Bitcoin di atas hitam pekat; hijau dan merah khusus untung/rugi, TP/SL, dan status. Titik di chart dibedakan lewat bentuk: lingkaran entry, wajik Position Manager (terisi = posisi diubah), kotak keluar. Garis warna-warni, label huruf besar, dan animasi berpendar dihapus; kontras teks minimal 4,5:1 dan dijaga test (hanya tampilan, perilaku bot tidak berubah). Deploy: lokal sejak 26 Des 09:32
+
 ## 2026-12-25
 
 ### Perbaikan bug
