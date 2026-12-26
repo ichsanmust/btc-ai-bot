@@ -42,7 +42,7 @@ Dipanggil setiap candle 1h tutup selama ada posisi, dan langsung bila ada pemicu
 | Aksi | Aturan |
 |---|---|
 | HOLD | — |
-| CLOSE_NOW | Boleh disertai `reverse` (balik arah langsung, dicek Daily Brake setelah posisi ditutup) |
+| CLOSE_NOW | Hanya menutup posisi. Balik arah (`reverse`, kategori FLIP) dimatikan pemilik 26 Des: usulan AI diabaikan kode. Prompt belum diubah, supaya jawaban Position Manager tetap sebanding |
 | PARTIAL_CLOSE | Tutup 50%, sekali per posisi |
 | TIGHTEN_SL | SL hanya mendekat, minimal 0,3× ATR dari harga. Pada pemicu rutin hanya bila posisi ≥ +1R dan SL baru mengunci > +0,5R |
 | RELEASE_TP | Hanya bila ≥ +1,5R, sekali per posisi. SL dikunci minimal +1R, lalu Trailing Stop 1,5× ATR mengikuti setiap candle 1h |
