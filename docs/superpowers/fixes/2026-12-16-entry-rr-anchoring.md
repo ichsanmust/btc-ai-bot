@@ -1,6 +1,6 @@
 # Bug: Entry Agent berulang kali ditolak `rr_too_low` karena menghitung TP pas di `1.5×`
 
-Status: Aktif di lokal sejak 2026-12-16 14:31 WIB (VPS belum); belum cukup, lihat [entry-rr-market-drift](2026-12-16-entry-rr-market-drift.md)
+Status: Aktif di lokal sejak 2026-12-16 14:31 WIB (VPS sejak 2026-12-26); belum cukup, lihat [entry-rr-market-drift](2026-12-16-entry-rr-market-drift.md)
 Ditemukan: 2026-12-16, dari halaman Audit (Keputusan tanpa trade)
 Diperbaiki: 2026-12-16, commit `787278f`
 Tingkat: sedang (prompt & konteks `risk_rules`; Risk Guard tidak diubah)

@@ -71,10 +71,10 @@ Bug fix:
 
 | Tanggal | Bug | Catatan | Status | Commit |
 |---|---|---|---|---|
-| 2026-12-15 | Sinyal ditolak `rr_too_low` padahal R:R 1.5 (pembulatan) | [rr-rounding](fixes/2026-12-15-rr-rounding.md) | Aktif di lokal (VPS down) | `d011732` |
-| 2026-12-15 | Position Manager ditolak `bep_zone` saat `TIGHTEN_SL` (salah hitung batas +0.25R) | [pm-bep-zone](fixes/2026-12-15-pm-bep-zone.md) | Aktif di lokal sejak 16 Des 14:31 | `824847e` |
-| 2026-12-16 | Entry Agent ditolak `rr_too_low` (menghitung TP pas 1.5x lalu kena slippage market) | [entry-rr-anchoring](fixes/2026-12-16-entry-rr-anchoring.md) | Aktif di lokal sejak 16 Des 14:31 (belum cukup) | `787278f` |
-| 2026-12-16 | Entry MARKET ditolak `rr_too_low` saat harga geser ke arah TP di dalam band market | [entry-rr-market-drift](fixes/2026-12-16-entry-rr-market-drift.md) | Aktif di lokal sejak 16 Des 22:19 | `9705219` |
-| 2026-12-16 | Entry Agent memilih NO_TRADE karena membaca `market_band` sebagai larangan | [entry-market-band-prompt](fixes/2026-12-16-entry-market-band-prompt.md) | Aktif di lokal sejak 16 Des 22:19 | `cff1f7f` |
-| 2026-12-17 | Entry Agent memilih NO_TRADE "Daily Brake aktif" saat `losing_streak` 2 (batas 3), karena batas tidak dikirim ke AI | [ai-brake-limits-in-status](fixes/2026-12-17-ai-brake-limits-in-status.md) | Aktif di lokal sejak 17 Des 06:22 | `ee6d9a7`, `63b03b0` |
-| 2026-12-25 | Restore backup lama gagal, dan update VPS tetap lanjut saat backup gagal | [restore-dan-update-aman](fixes/2026-12-25-restore-dan-update-aman.md) | Aktif di lokal sejak 2026-12-25; VPS belum | `70fa839` |
+| 2026-12-15 | Sinyal ditolak `rr_too_low` padahal R:R 1.5 (pembulatan) | [rr-rounding](fixes/2026-12-15-rr-rounding.md) | Aktif di lokal (VPS sejak 2026-12-26) | `d011732` |
+| 2026-12-15 | Position Manager ditolak `bep_zone` saat `TIGHTEN_SL` (salah hitung batas +0.25R) | [pm-bep-zone](fixes/2026-12-15-pm-bep-zone.md) | Aktif di lokal sejak 16 Des 14:31; VPS sejak 2026-12-26 | `824847e` |
+| 2026-12-16 | Entry Agent ditolak `rr_too_low` (menghitung TP pas 1.5x lalu kena slippage market) | [entry-rr-anchoring](fixes/2026-12-16-entry-rr-anchoring.md) | Aktif di lokal sejak 16 Des 14:31 (belum cukup); VPS sejak 2026-12-26 | `787278f` |
+| 2026-12-16 | Entry MARKET ditolak `rr_too_low` saat harga geser ke arah TP di dalam band market | [entry-rr-market-drift](fixes/2026-12-16-entry-rr-market-drift.md) | Aktif di lokal sejak 16 Des 22:19; VPS sejak 2026-12-26 | `9705219` |
+| 2026-12-16 | Entry Agent memilih NO_TRADE karena membaca `market_band` sebagai larangan | [entry-market-band-prompt](fixes/2026-12-16-entry-market-band-prompt.md) | Aktif di lokal sejak 16 Des 22:19; VPS sejak 2026-12-26 | `cff1f7f` |
+| 2026-12-17 | Entry Agent memilih NO_TRADE "Daily Brake aktif" saat `losing_streak` 2 (batas 3), karena batas tidak dikirim ke AI | [ai-brake-limits-in-status](fixes/2026-12-17-ai-brake-limits-in-status.md) | Aktif di lokal sejak 17 Des 06:22; VPS sejak 2026-12-26 | `ee6d9a7`, `63b03b0` |
+| 2026-12-25 | Restore backup lama gagal, dan update VPS tetap lanjut saat backup gagal | [restore-dan-update-aman](fixes/2026-12-25-restore-dan-update-aman.md) | Aktif di lokal sejak 2026-12-25; VPS sejak 2026-12-26 | `70fa839` |
