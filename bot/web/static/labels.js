@@ -1,4 +1,4 @@
-// Kalimat biasa untuk kode aksi AI dan kejadian trade (dipakai di Dashboard).
+// Kalimat biasa untuk kode aksi AI dan kejadian trade (dipakai di Dashboard dan Audit).
 const LABEL = {
   LONG: "Buka LONG", SHORT: "Buka SHORT", NO_TRADE: "Tidak masuk posisi",
   HOLD: "Tahan posisi", TIGHTEN_SL: "Perketat SL", PARTIAL_CLOSE: "Tutup 50%", RELEASE_TP: "Lepas TP", CLOSE_NOW: "Tutup posisi",
@@ -7,6 +7,13 @@ const LABEL = {
   SL: "Keluar, kena SL", TP: "Keluar, kena TP", TRAIL: "Keluar, kena trailing stop", LIQUIDATION: "Terlikuidasi",
   TIME: "Keluar, batas waktu habis", AI_CLOSE: "Ditutup AI",
 };
+
+// Versi pendek untuk badge "Keluar" di tabel Audit.
+const EXIT = { SL: "Kena SL", TP: "Kena TP", TRAIL: "Trailing stop", LIQUIDATION: "Likuidasi", TIME: "Batas waktu", AI_CLOSE: "Ditutup AI" };
+
+export function exitLabel(code) {
+  return EXIT[code] || code;
+}
 
 export function actionLabel(code) {
   return LABEL[code] || code;

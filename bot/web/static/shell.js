@@ -8,7 +8,13 @@ export const PALETTE = {
 };
 const WIB_OFFSET = 7 * 3600;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-const TABS = [["/", "Dashboard"], ["/audit", "Audit"], ["/performance", "Performa"], ["/settings", "Setting"]];
+// Halaman, label, dan ikon menu bawah di HP (garis 24x24).
+const TABS = [
+  ["/", "Dashboard", "M7 4v3M7 15v5M17 3v5M17 16v4M5 7h4v8H5zM15 8h4v8h-4z"],
+  ["/audit", "Audit", "M4 6h2M4 12h2M4 18h2M10 6h10M10 12h10M10 18h10"],
+  ["/performance", "Performa", "M4 20h16M5 14l4-5 4 3 6-7"],
+  ["/settings", "Setting", "M4 7h9M19 7h1M4 17h1M11 17h9M19 7a3 3 0 1 1-6 0a3 3 0 1 1 6 0M11 17a3 3 0 1 1-6 0a3 3 0 1 1 6 0"],
+];
 
 // ---- DOM helper ---------------------------------------------------------------
 export function el(tag, attrs = {}, ...children) {
@@ -166,6 +172,16 @@ async function logout() {
   }
 }
 
+function tabIcon(d) {
+  const NS = "http://www.w3.org/2000/svg";
+  const icon = document.createElementNS(NS, "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  icon.append(document.createElementNS(NS, "path"));
+  icon.firstChild.setAttribute("d", d);
+  return icon;
+}
+
 /** Renders the nav into <header id="nav"> and loads /api/state once; resolves to that state (or null). */
 export async function initShell() {
   if ("serviceWorker" in navigator) {
@@ -184,8 +200,9 @@ export async function initShell() {
   nav.priceWrap = el("span", { class: "nav-pricewrap" }, "BTC ", nav.price);
   const cachedBase = Number(sessionStorage.getItem("btcbot.base24"));
   if (cachedBase > 0) nav.base24 = cachedBase;
-  const tabs = (cls, label) => el("nav", { class: cls, "aria-label": label },
-    TABS.map(([href, label]) => el("a", { class: `tab${href === here ? " on" : ""}`, href, text: label })));
+  const tabs = (cls, label, icons = false) => el("nav", { class: cls, "aria-label": label },
+    TABS.map(([href, text, d]) => el("a", { class: `tab${href === here ? " on" : ""}`, href, ...(href === here ? { "aria-current": "page" } : {}) },
+      icons ? tabIcon(d) : null, text)));
   host.replaceWith(el("header", { class: "nav", id: "nav" },
     el("span", { class: "brand", text: "BTC AI Bot" }),
     el("span", { class: "mode", text: "Paper" }),
@@ -195,7 +212,7 @@ export async function initShell() {
       nav.priceWrap,
       nav.dot,
       el("button", { class: "linkbtn", type: "button", text: "Logout", onclick: logout }))));
-  document.body.append(tabs("bottom-nav", "Menu bawah"));
+  document.body.append(tabs("bottom-nav", "Menu bawah", true));
   renderBot();
   renderFeed();
   try {
