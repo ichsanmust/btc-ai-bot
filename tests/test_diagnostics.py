@@ -31,6 +31,7 @@ async def test_telegram_success_sends_test_message():
     r = await d.check_telegram(TOKEN, "-100123", http=client(handler))
     assert r["ok"] is True
     assert "sendMessage" in seen["url"] and "chat_id=-100123" in seen["body"]
+    assert "text=BTC+AI+Bot%0ATelegram+tersambung" in seen["body"] and "entities=" in seen["body"]
     assert TOKEN not in json.dumps(r)
 
 

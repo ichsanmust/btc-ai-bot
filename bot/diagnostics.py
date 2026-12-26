@@ -8,12 +8,13 @@ import re
 import httpx
 
 from bot.ai.llm import LLMError
+from bot.notifier import payload
 
 TELEGRAM_API = "https://api.telegram.org"
 TIMEOUT_S = 30
 DETAIL_MAX = 200
 REPLY_MAX = 120
-TEST_TEXT = "Tes BTC AI Bot: Telegram tersambung"
+TEST_TEXT = "Telegram tersambung\nNotifikasi aplikasi ini akan masuk ke chat ini."
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
 
@@ -48,7 +49,7 @@ async def check_telegram(token: str, chat_id: str, http: httpx.AsyncClient | Non
     if not token or not chat_id:
         return {"ok": False, "detail": "Token bot atau chat ID Telegram belum diisi di Setting."}
     try:
-        resp = await _post(http, f"{TELEGRAM_API}/bot{token}/sendMessage", data={"chat_id": chat_id, "text": TEST_TEXT})
+        resp = await _post(http, f"{TELEGRAM_API}/bot{token}/sendMessage", data={"chat_id": chat_id, **payload(TEST_TEXT)})
     except httpx.HTTPError as e:
         return {"ok": False, "detail": f"Gagal menghubungi Telegram: {type(e).__name__}"}
     if resp.status_code != 200:

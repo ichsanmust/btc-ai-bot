@@ -12,7 +12,7 @@ GUARD_REASON_ID = {
     "not_tighter": "SL baru tidak lebih ketat dari SL sekarang (tidak boleh melebar)",
     "wrong_side": "SL baru melewati harga sekarang (salah sisi)",
     "too_close_to_price": "SL baru terlalu dekat dengan harga sekarang (< 0.3x ATR 1h)",
-    "bep_zone": "area BEP — pada cek rutin, SL baru harus mengunci profit > +0.5R",
+    "bep_zone": "area BEP: pada cek rutin, SL baru harus mengunci profit > +0.5R",
     "r_too_low": "pada cek rutin, SL baru boleh diperketat setelah posisi minimal +1.0R",
     "already_released": "TP sudah dilepas sebelumnya (trailing stop sudah aktif)",
     "not_enough_profit": "profit berjalan belum mencapai +1.5R untuk melepas TP",

@@ -13,6 +13,7 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 API = "https://api.telegram.org"
 
 
+APP_NAME = "BTC AI Bot"  # judul setiap pesan: bot Telegram dipakai bersama aplikasi lain
 MAX_LEN = 4096  # batas teks sendMessage, dihitung dalam unit UTF-16
 
 
@@ -20,13 +21,17 @@ def _utf16(s: str) -> int:
     return len(s.encode("utf-16-le")) // 2
 
 
-def _payload(text: str) -> dict:
-    """Teks polos dengan baris pertama tebal lewat entities, jadi teks AI dan error tidak perlu di-escape."""
+def payload(text: str) -> dict:
+    """Judul aplikasi, baris pertama pesan, lalu rincian setelah satu baris kosong. Judul dan baris pertama tebal
+    lewat entities (teks polos), jadi teks AI dan error tidak perlu di-escape."""
+    first, _, rest = text.partition("\n")
+    head = f"{APP_NAME}\n{first}"
+    text = f"{head}\n\n{rest}" if rest else head
     if _utf16(text) > MAX_LEN:
         cut = text.encode("utf-16-le")[:(MAX_LEN - 3) * 2].decode("utf-16-le", errors="ignore")
         text = cut.rstrip() + "..."
-    head = text.split("\n", 1)[0]
-    return {"text": text, "entities": json.dumps([{"type": "bold", "offset": 0, "length": _utf16(head)}])}
+    bold = min(_utf16(head), _utf16(text))
+    return {"text": text, "entities": json.dumps([{"type": "bold", "offset": 0, "length": bold}])}
 
 
 class Notifier:
@@ -42,7 +47,7 @@ class Notifier:
         if not self._token or not self._chat_id:
             return
         url = f"{API}/bot{self._token}/sendMessage"
-        data = {"chat_id": self._chat_id, **_payload(text)}
+        data = {"chat_id": self._chat_id, **payload(text)}
         try:
             if self._http is not None:
                 resp = await self._http.post(url, data=data)
@@ -70,7 +75,7 @@ _CATEGORY_NOTE = {"REENTRY": " (entry ulang)", "FLIP": " (balik arah)"}
 
 
 def _who(trade) -> str:
-    return {"T1L": "T1-LONG"}.get(trade.account, trade.account)
+    return "T1-LONG" if trade.account == "T1L" else f"{trade.account} {trade.side}"  # T1L selalu LONG
 
 
 def _px(v) -> str:
@@ -84,9 +89,9 @@ def _usdt(v, signed: bool = False) -> str:
 
 
 def _head(trade, text: str) -> str:
-    """Baris pertama: akun, arah, kejadian, nomor trade. Ini yang terlihat di notifikasi HP."""
+    """Baris pertama: akun, arah, nomor trade, kejadian. Ini yang terlihat di notifikasi HP."""
     tid = getattr(trade, "id", None)
-    return f"{_who(trade)} {trade.side}: {text}" + (f" · #{tid}" if tid is not None else "")
+    return _who(trade) + (f" #{tid}" if tid is not None else "") + f": {text}"
 
 
 def _note(trade) -> str:
@@ -107,7 +112,7 @@ def _dur(start, end) -> str:
         return ""
     sec = int(end - start)
     h, m = sec // 3600, (sec % 3600) // 60
-    return f" ({h}j {m}m)" if h > 0 else f" ({m}m)"
+    return f" (setelah {h}j {m}m)" if h > 0 else f" (setelah {m}m)"
 
 
 def _size_lines(trade, price) -> list[str]:
@@ -116,23 +121,22 @@ def _size_lines(trade, price) -> list[str]:
         qty = getattr(trade, "qty", None)
     lev = getattr(trade, "leverage", None)
     risk = getattr(trade, "risk_usdt", None)
-    money, size = [], []
+    lines = []
     if risk is not None:
-        money.append(f"Risiko {_usdt(risk)}")
-    if qty is not None and price is not None and lev:
-        money.append(f"margin {_usdt(qty * price / lev)}")
+        lines.append(f"Risiko: {_usdt(risk)}")
     if qty is not None:
-        size.append(f"Size {qty:.4f} BTC")
-    if lev is not None:
-        size.append(f"{lev}x")
-    return [" · ".join(parts) for parts in (money, size) if parts]
+        lines.append(f"Ukuran: {qty:.4f} BTC")
+    if qty is not None and price is not None and lev:
+        lines.append(f"Margin: {_usdt(qty * price / lev)} ({lev}x)")
+    return lines
 
 
 def fmt_order(trade) -> str:
     entry = trade.entry_price
     lines = [
         _head(trade, f"order {trade.order_type.lower()} {_px(entry)}{_note(trade)}"),
-        f"SL {_px(trade.sl_initial)} · TP {_px(trade.tp_initial)}{_rr(entry, trade.sl_initial, trade.tp_initial)}",
+        f"SL: {_px(trade.sl_initial)}",
+        f"TP: {_px(trade.tp_initial)}{_rr(entry, trade.sl_initial, trade.tp_initial)}",
         *_size_lines(trade, entry),
     ]
     if getattr(trade, "ai_reason", None):
@@ -145,7 +149,8 @@ def fmt_filled(trade) -> str:
     tp = "trailing" if trade.tp is None else f"{_px(trade.tp)}{_rr(entry, trade.sl_initial, trade.tp)}"
     return "\n".join([
         _head(trade, f"terisi {trade.order_type.lower()} di {_px(entry)}{_note(trade)}"),
-        f"SL {_px(trade.sl_current)} · TP {tp}",
+        f"SL: {_px(trade.sl_current)}",
+        f"TP: {tp}",
         *_size_lines(trade, entry),
     ])
 
@@ -163,12 +168,13 @@ def fmt_closed(trade, balance: float | None = None) -> str:
     result = f"{r:+.2f}R" + (f" ({_usdt(pnl, signed=True)})" if pnl is not None else "")
     lines = [
         _head(trade, f"{_EXIT_LABEL.get(trade.exit_reason, f'ditutup ({trade.exit_reason})')}, {result}"),
-        f"Entry {_px(entry)} → keluar {_px(trade.exit_price)}{dur}",
+        f"Entry: {_px(entry)}",
+        f"Keluar: {_px(trade.exit_price)}{dur}",
     ]
     if fees:
-        lines.append(f"Fee + funding {_usdt(fees)}")
+        lines.append(f"Fee dan funding: {_usdt(fees)}")
     if balance is not None:
-        lines.append(f"Saldo {_usdt(balance)}")
+        lines.append(f"Saldo: {_usdt(balance)}")
     return "\n".join(lines)
 
 
@@ -198,7 +204,7 @@ def _with_pm_reason(head: str, decision) -> str:
 def fmt_tp_released(trade) -> str:
     head = _head(trade, f"trailing aktif, SL {_px(trade.sl_current)}")
     tp_init = getattr(trade, "tp_initial", None)
-    return f"{head}\nTP awal {_px(tp_init)} dilepas" if tp_init is not None else head
+    return f"{head}\nTP awal: {_px(tp_init)} (dilepas)" if tp_init is not None else head
 
 
 def _rejected_action(decision, reason: str) -> str:
@@ -215,11 +221,11 @@ def fmt_rejected(decision, reason: str, trade_id: int | None = None, detail: dic
                  side: str | None = None) -> str:
     """`side`: arah posisi yang dikelola; untuk entry, arahnya dari keputusan itu sendiri."""
     is_entry = decision.action in ("LONG", "SHORT")
-    who = " ".join(x for x in ("AI", decision.action if is_entry else side) if x)
-    tid = f" · #{trade_id}" if trade_id is not None else ""
-    lines = [f"{who}: {_rejected_action(decision, reason)} ditolak Risk Guard{tid}", *guard_lines(reason, detail)]
+    tid = f"#{trade_id}" if trade_id is not None else None
+    who = " ".join(x for x in ("AI", decision.action if is_entry else side, tid) if x)
+    lines = [f"{who}: {_rejected_action(decision, reason)} ditolak Risk Guard", *guard_lines(reason, detail)]
     if is_entry:
-        lines.append(f"SL {_px(decision.stop_loss)} · TP {_px(decision.take_profit)}")
+        lines += [f"SL: {_px(decision.stop_loss)}", f"TP: {_px(decision.take_profit)}"]
     return "\n".join(lines)
 
 
@@ -231,7 +237,7 @@ def fmt_spike(spike) -> str:
     word, edge = ("naik", "high") if spike.side == "UP" else ("turun", "low")
     return "\n".join([
         f"BTC {word} {spike.move_atr:.1f}× ATR dalam 1 jam, sekarang {_px(spike.close)}",
-        f"Menembus {edge} 24 jam {_px(spike.level)}",
+        f"Menembus {edge} 24 jam: {_px(spike.level)}",
         "Hanya info, bot tidak membuka posisi dari pesan ini.",
     ])
 

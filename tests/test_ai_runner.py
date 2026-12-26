@@ -150,8 +150,8 @@ async def test_hour_close_opens_first_entry(rig, session_factory):
     t = broker.active_trade()
     assert (t.category, t.side, t.order_type, t.status) == ("FIRST", "LONG", "MARKET", "OPEN")
     assert t.entry_decision_id == 1 and ea.marks[1] == ("ACCEPTED", None)
-    assert any(m.startswith("AI LONG: order market ") for m in notifier.sent)
-    assert any(m.startswith("AI LONG: terisi market di ") for m in notifier.sent)
+    assert any(m.startswith("AI LONG #") and ": order market " in m for m in notifier.sent)
+    assert any(m.startswith("AI LONG #") and ": terisi market di " in m for m in notifier.sent)
     assert pm.calls == []
 
 
@@ -211,7 +211,7 @@ async def test_close_now_with_reverse_opens_flip(rig):
     assert pm.marks[1001] == ("ACCEPTED", None)
     assert len(ea.calls) == 1
     assert any(m.startswith("AI LONG: ditutup, balik ke SHORT") for m in notifier.sent)
-    assert any(m.startswith("AI LONG: ditutup AI, ") and "Saldo " in m for m in notifier.sent)
+    assert any(m.startswith("AI LONG: ditutup AI, ") and "Saldo: " in m for m in notifier.sent)
 
 
 def spike_candles(now):
@@ -226,7 +226,7 @@ async def test_tighten_bep_zone_rejected_on_routine_allowed_on_emergency(rig):
     await runner.on_hour_close(T0 + 3600, 100_800)
     assert pm.marks[1001] == ("REJECTED", "bep_zone")
     assert broker.active_trade().sl_current == t.sl_current
-    assert any(m.startswith("AI LONG: perketat SL ke ") and "ditolak Risk Guard" in m and "mengunci" in m for m in notifier.sent)
+    assert any(m.startswith("AI LONG #") and ": perketat SL ke " in m and "ditolak Risk Guard" in m and "mengunci" in m for m in notifier.sent)
 
     await runner.on_5m_close(spike_candles(T0 + 3900), T0 + 3900, 100_800)
     assert pm.calls[-1]["trigger"] == "EMERGENCY_VOLUME"
@@ -265,7 +265,7 @@ async def test_stop_hunt_triggers_single_reentry(rig):
     assert broker.active_trade() is None
     pr = state(runner, "pending_reentry")
     assert pr == {"trade_id": t.id, "side": "LONG", "sl_price": 99_300, "ts": T0 + 600, "used": False}
-    assert any("kena SL" in m and "Saldo " in m for m in notifier.sent)
+    assert any("kena SL" in m and "Saldo: " in m for m in notifier.sent)
 
     await tick(runner, 99_280, T0 + 700)  # still below SL: no stop hunt
     assert len(ea.calls) == 1
