@@ -38,6 +38,10 @@ git log --oneline -- bot/risk_guard.py
 - `03329f9` Dashboard disusun ulang: harga dan posisi AI (R berjalan, perkiraan USDT, letak harga di antara SL dan TP) paling atas; status cukup satu baris dan menjadi kotak merah saat ada masalah; akun AI, T1 Baseline, dan T1-LONG digabung dalam satu tabel perbandingan; aktivitas ditulis dalam kalimat biasa (hanya tampilan, perilaku bot tidak berubah). Deploy: lokal sejak 26 Des 09:47
 - `22c6cae` Tampilan web memakai aksen oranye Bitcoin di atas hitam pekat; hijau dan merah khusus untung/rugi, TP/SL, dan status. Titik di chart dibedakan lewat bentuk: lingkaran entry, wajik Position Manager (terisi = posisi diubah), kotak keluar. Garis warna-warni, label huruf besar, dan animasi berpendar dihapus; kontras teks minimal 4,5:1 dan dijaga test (hanya tampilan, perilaku bot tidak berubah). Deploy: lokal sejak 26 Des 09:32
 
+### Dokumen
+
+- Panduan VPS: alamat bot menjadi `btc-ai-bot.<IP_VPS>.sslip.io` (IP lama diganti `<IP_VPS>`), berdampingan dengan Cashflow di alamat utama. `data/llm.key` tidak lagi wajib dikirim; tanpa file itu API key AI diisi ulang di Setting. Detail: [`deploy-vps-existing.md`](deploy-vps-existing.md)
+
 ## 2026-12-25
 
 ### Perbaikan bug

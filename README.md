@@ -97,4 +97,4 @@ Lihat [`docs/deploy-local.md`](docs/deploy-local.md): `scripts/local.sh` menyiap
 
 ## Deploy ke VPS
 
-Lihat [`docs/deploy-vps.md`](docs/deploy-vps.md) (VPS baru) atau [`docs/deploy-vps-existing.md`](docs/deploy-vps-existing.md) (VPS yang sudah menjalankan aplikasi lain, bot di `btc.<IP>.sslip.io`). Port bot sama di Mac dan VPS: **8001** (BTC Trade and Investment: 8002). File contoh ada di `deploy/` (`btc-ai-bot.service`, `Caddyfile.example`).
+Lihat [`docs/deploy-vps.md`](docs/deploy-vps.md) (VPS baru) atau [`docs/deploy-vps-existing.md`](docs/deploy-vps-existing.md) (VPS yang sudah menjalankan aplikasi lain, bot di `btc-ai-bot.<IP>.sslip.io`). Port bot sama di Mac dan VPS: **8001** (BTC Trade and Investment: 8002). File contoh ada di `deploy/` (`btc-ai-bot.service`, `Caddyfile.example`).

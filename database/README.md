@@ -8,7 +8,7 @@
 
 `<waktu>` adalah `YYYY-MM-DD_HHMM` (WIB), misalnya `2026-12-25_0918`. Urutan nama file sama dengan urutan waktunya, jadi yang paling bawah selalu yang terbaru.
 
-**Repo ini publik.** File `_full` berisi token Telegram, hash password login, API key AI terenkripsi, dan histori trade, jadi di-ignore oleh git. Kirim ke VPS lewat `scp`. Sesi login tidak ikut di-dump. Kunci pembuka API key ada di `data/llm.key`, tidak pernah ikut di-dump, dan dikirim terpisah.
+**Repo ini publik.** File `_full` berisi token Telegram, hash password login, API key AI terenkripsi, dan histori trade, jadi di-ignore oleh git. Kirim ke VPS lewat `scp`. Sesi login tidak ikut di-dump. Kunci pembuka API key ada di `data/llm.key`, tidak pernah ikut di-dump. Bila tidak dikirim ke VPS, API key AI diisi ulang di Setting.
 
 ## Backup awal dari Mac
 
