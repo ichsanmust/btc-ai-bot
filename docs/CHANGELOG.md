@@ -33,6 +33,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
+- `1de95b9` Tampilan iPhone 15 Pro dan Legion Tab Gen 3 dirapikan: tombol 32-36px dengan area sentuh 44px, ikon di menu bawah, filter dan daftar trade Audit lebih ringkas, tabel Performa sejajar di HP, isian Setting dua kolom, dan koneksi AI jadi satu kartu; kode seperti NO_TRADE dan AI_CLOSE di Audit ditulis dalam kalimat biasa (hanya tampilan). Deploy: belum
 - `03329f9` Dashboard disusun ulang: harga dan posisi AI (R berjalan, perkiraan USDT, letak harga di antara SL dan TP) paling atas; status cukup satu baris dan menjadi kotak merah saat ada masalah; akun AI, T1 Baseline, dan T1-LONG digabung dalam satu tabel perbandingan; aktivitas ditulis dalam kalimat biasa (hanya tampilan, perilaku bot tidak berubah). Deploy: belum
 - `22c6cae` Tampilan web memakai aksen oranye Bitcoin di atas hitam pekat; hijau dan merah khusus untung/rugi, TP/SL, dan status. Titik di chart dibedakan lewat bentuk: lingkaran entry, wajik Position Manager (terisi = posisi diubah), kotak keluar. Garis warna-warni, label huruf besar, dan animasi berpendar dihapus; kontras teks minimal 4,5:1 dan dijaga test (hanya tampilan, perilaku bot tidak berubah). Deploy: lokal sejak 26 Des 09:32
 
