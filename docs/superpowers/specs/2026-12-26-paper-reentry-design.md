@@ -1,6 +1,6 @@
 # Akun paper keempat: Re-entry dengan konfirmasi 15 menit (usulan)
 
-Status: Draft (2026-12-26; menunggu persetujuan pemilik, belum ada kode)
+Status: Draft (2026-12-26; cek cepat tidak lolos: −0,48R di 22 kasus replay dan −0,09R di 1.601 kasus 2020–2025; disarankan batal, menunggu keputusan pemilik; belum ada kode)
 
 ## 1. Maksud
 
@@ -65,7 +65,23 @@ Akun paper baru yang hanya **mengamati** akun AI. Keputusan masuk dibuat kode, b
 
 Matikan toggle di Setting. Untuk menghapus kodenya, tunggu posisi RE selesai, lalu `git revert` dan restart bot.
 
-## 8. Yang perlu diputuskan pemilik
+## 8. Hasil cek cepat (2026-12-26)
 
-1. Entry diputuskan kode (usulan) atau tetap ditanyakan ke AI?
-2. Cek cepat dulu memakai data SL dari replay lama? Ini tanpa AI dan tanpa token, dan bisa memberi gambaran jauh lebih cepat daripada menunggu paper.
+Skrip sementara dengan aturan §2, tanpa AI dan tanpa token. Biaya sama dengan simulasi bot (taker 0,02%, maker 0%, slippage 0,02%) ditambah funding. Bila SL dan TP tersentuh di candle 5 menit yang sama, dihitung SL.
+
+| Sumber SL | Trade re-entry | Menang | Rata-rata R | PF |
+|---|---|---|---|---|
+| SL akun AI di semua replay lama (183 SL, kasus kembar dihitung sekali, satu posisi sekaligus) | 22 | 5 | −0,483 | 0,43 |
+| SL dari entry tiap jam searah tren, 2020–2025 (SL 1× ATR, TP 1,7×, tanpa AI) | 1.601 | 617 | −0,092 | 0,86 |
+| Pembanding: entry pertama di uji 2020–2025 | 4.442 | 1.738 | −0,039 | 0,94 |
+
+- Di sampel 2020–2025 semua tahun rugi, dan re-entry lebih buruk daripada entry pertamanya. LONG −0,052R, SHORT −0,147R.
+- Tanpa biaya hasilnya hampir impas (+0,024R), jadi hampir tidak ada edge untuk menutup biaya.
+- Rentang 95% untuk 22 kasus replay adalah −0,96 sampai +0,01R; sampelnya kecil, tetapi arahnya sama dengan sampel besar.
+- Batas cek: skrip sementara, bukan `bot.backtest` resmi. Entry di sampel besar bukan entry AI. Belum menguji AI yang memilih re-entry.
+
+**Saran:** tidak dibuat sebagai akun paper. Jangan menyetel ulang angka 15 menit, 0,1× ATR, atau 1,7× di data yang sama.
+
+## 9. Yang perlu diputuskan pemilik
+
+Batalkan usulan ini (saran), atau tetap jalankan di paper?

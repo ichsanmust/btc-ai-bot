@@ -182,6 +182,7 @@ Uji cepat (skrip sementara, bukan uji resmi `bot.backtest`), semuanya tidak lolo
 | 19 Des | Teori cycle (DCL/WCL) untuk arah intraday, scalp di DCL, dan filter T1 | Tidak ada edge intraday; sebagai filter T1 tidak menambah apa pun selain membuang short |
 | 21 Des | Momentum intraday, premium index ekstrem, RSI(2) 1h, musiman jam | PF OOS di bawah 1 |
 | 21 Des | Opening range breakout New York | PF OOS 1,20 dengan fee MEXC simulasi, ±1,0 dengan fee Binance |
+| 26 Des | Re-entry setelah SL dengan konfirmasi candle 15 menit | −0,48R di 22 kasus SL replay; −0,09R, PF 0,86 di 1.601 kasus 2020–2025, semua tahun rugi |
 
 ### 9.3 Dianalisa, tidak diubah
 
@@ -197,7 +198,7 @@ Uji cepat (skrip sementara, bukan uji resmi `bot.backtest`), semuanya tidak lolo
 |---|---|
 | Mode scalp dengan aturan lain | SWEEP dan PULLBACK sudah gagal (§9.2). Pada SL 0,3%, biaya ±0,13R untuk fee simulasi saja, ±0,67R dengan fee API MEXC dan slippage |
 | Bot alt coin dengan AI ([§8](#8-rencana-berikutnya)) | Menunggu AI di BTC profit dan ide alt lain yang lolos backtest |
-| REENTRY menunggu konfirmasi: AI ditanya setelah candle 15 menit tutup kembali melewati level SL, bukan saat harga pertama kali menyentuhnya | Sekarang AI ditanya sekali per SL, kadang di menit yang sama dengan SL, saat arah belum jelas. Kasusnya jarang: 5 panggilan di 2 replay versi aktif, semuanya NO_TRADE, dan 0 trade REENTRY di live per 26 Des. Di replay versi lama, 21 trade REENTRY rata-rata −0,66R. Pemilik memilih langsung paper tanpa replay, di akun terpisah; [usulan](superpowers/specs/2026-12-26-paper-reentry-design.md) menunggu persetujuan |
+| REENTRY menunggu konfirmasi: AI ditanya setelah candle 15 menit tutup kembali melewati level SL, bukan saat harga pertama kali menyentuhnya | Sekarang AI ditanya sekali per SL, kadang di menit yang sama dengan SL, saat arah belum jelas. Kasusnya jarang: 5 panggilan di 2 replay versi aktif, semuanya NO_TRADE, dan 0 trade REENTRY di live per 26 Des. Di replay versi lama, 21 trade REENTRY rata-rata −0,66R. Pemilik memilih langsung paper tanpa replay, di akun terpisah; [usulan](superpowers/specs/2026-12-26-paper-reentry-design.md). Cek cepat tanpa AI tidak lolos (lihat §9.2), disarankan batal, menunggu keputusan pemilik |
 | Ganti model ke Claude API | Ditunda pemilik 19 Des; lihat [efisiensi-llm.md](efisiensi-llm.md) |
 
 ### 9.5 Dilewati, tidak dikerjakan
