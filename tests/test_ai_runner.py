@@ -210,8 +210,8 @@ async def test_close_now_with_reverse_opens_flip(rig):
     assert (t.side, t.category, t.status, t.entry_decision_id) == ("SHORT", "FLIP", "OPEN", 1001)
     assert pm.marks[1001] == ("ACCEPTED", None)
     assert len(ea.calls) == 1
-    assert any(m.startswith("AI LONG: ditutup, balik ke SHORT") for m in notifier.sent)
-    assert any(m.startswith("AI LONG: ditutup AI, ") and "Saldo: " in m for m in notifier.sent)
+    assert any(m.startswith("AI LONG #") and ": ditutup, balik ke SHORT" in m for m in notifier.sent)
+    assert any(m.startswith("AI LONG #") and ": ditutup AI, " in m and "Saldo: " in m for m in notifier.sent)
 
 
 def spike_candles(now):
