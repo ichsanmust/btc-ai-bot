@@ -1,6 +1,6 @@
 # Bug: Entry MARKET tetap ditolak `rr_too_low` saat harga bergeser ke arah TP di dalam band market
 
-Status: Aktif di lokal sejak 2026-12-16 22:19 WIB (VPS belum)
+Status: Aktif di lokal sejak 2026-12-16 22:19 WIB (VPS sejak 2026-12-26)
 Diperbaiki: 2026-12-16, commit `9705219`
 Ditemukan: 2026-12-16, saat meninjau perbaikan 15–16 Des (`824847e`, `787278f`)
 Tingkat: sulit (Risk Guard, logika uang)

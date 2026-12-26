@@ -9,7 +9,7 @@ Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap per
 - Bot **paper trading** BTC_USDT futures intraday, data publik MEXC. Tidak ada order sungguhan dan tidak ada API key MEXC.
 - Tiga akun paper: **AI**, **T1** (pembanding), dan **T1-LONG** (T1 tanpa short). Modal simulasi awal $1.000 per akun (`paper_start_equity`).
 - AI lewat NanoGPT, model `qwen/qwen3.5-397b-a17b`. Koneksi AI dikelola di Setting: beberapa koneksi bisa disimpan (OpenAI-compatible atau Anthropic, thinking bawaan/aktif/mati), satu yang dipakai, ganti tanpa restart. API key terenkripsi di database, kuncinya di `data/llm.key`. Setiap keputusan mencatat modelnya, jadi hasil paper bisa dipisah per model.
-- Dijalankan di Mac lokal (manual: `caffeinate -is .venv/bin/python -m bot`); VPS belum. Persiapannya sudah ada: [`prompt-agent-vps.md`](prompt-agent-vps.md) (deploy pertama dan update rutin) dan [`database/README.md`](../database/README.md) (backup dan update database).
+- Dijalankan di VPS sejak 2026-12-26; bot di Mac dimatikan. Panduannya: [`prompt-agent-vps.md`](prompt-agent-vps.md) (deploy pertama dan update rutin) dan [`database/README.md`](../database/README.md) (backup dan update database).
 
 Pembagian dengan aplikasi lain: **BTC Trade and Investment** untuk spot dan spot plus (leverage ≤10×, patokan cycle). **btc-ai-bot** untuk futures intraday dengan AI.
 

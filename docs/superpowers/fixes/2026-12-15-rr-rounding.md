@@ -1,6 +1,6 @@
 # Bug: sinyal SHORT ditolak `rr_too_low` padahal R:R 1.5
 
-Status: Aktif di lokal sejak 2026-12-15 06:49 WIB (VPS down, belum di-deploy)
+Status: Aktif di lokal sejak 2026-12-15 06:49 WIB (VPS sejak 2026-12-26)
 Ditemukan: 2026-12-15, dari halaman Audit (Keputusan tanpa trade)
 Diperbaiki: 2026-12-15, commit `d011732`
 Tingkat: sulit (Risk Guard, uang)

@@ -1,6 +1,6 @@
 # Bug: Position Manager berulang kali ditolak `bep_zone` saat `TIGHTEN_SL`
 
-Status: Aktif di lokal sejak 2026-12-16 14:31 WIB (VPS belum)
+Status: Aktif di lokal sejak 2026-12-16 14:31 WIB (VPS sejak 2026-12-26)
 Ditemukan: 2026-12-15, dari halaman Audit pada posisi LONG `#3`
 Diperbaiki: 2026-12-15, commit `824847e`
 Tingkat: sedang (prompt & konteks Position Manager; Risk Guard tidak diubah)
