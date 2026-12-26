@@ -1,5 +1,6 @@
-// Dashboard (spec 6.10): live chart, AI / T1 / Daily Brake cards, recent activity, period summary.
+// Dashboard (spec 6.10): price and AI position first, then status line, chart, account comparison, Daily Brake, activity.
 import { bindDotsToggle, createCandleChart } from "/static/chart.js";
+import { activityText } from "/static/labels.js";
 import { onStatusMessage, startStatusCard } from "/static/status-card.js";
 import { api, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, marginUsdt, PALETTE } from "/static/shell.js";
 
@@ -26,8 +27,11 @@ const view = {
   price: null,
   rBase: { AI: null, T1: null, T1L: null },  // {r0, p0, dir, qty, risk}: R is linear in price
   posId: { AI: null, T1: null, T1L: null },  // last seen active trade id per account
+  perf: null,          // /api/performance of the current period (comparison table)
+  openAccounts: new Set(),  // account rows whose details are open
   base24: null,        // close of the 1h candle 24 candles back (for the 24h change)
 };
+const ACCOUNTS = [{ key: "AI", name: "AI" }, { key: "T1", name: "T1 Baseline" }, { key: "T1L", name: "T1-LONG" }];
 const chart = createCandleChart($("chart"), { step: STEP[view.tf] });
 
 function debounce(fn, ms) {
@@ -221,14 +225,16 @@ function liveR(account) {
 
 function renderLiveR() {
   const positions = view.state ? view.state.positions : {};
-  for (const account of ["AI", "T1", "T1L"]) {
+  for (const account of ACCOUNTS.map((a) => a.key)) {
     const t = positions[account];
-    if (t && t.status === "OPEN" && !view.rBase[account] && view.price != null) refreshState();  // no base yet
-    const slot = document.querySelector(`[data-live-r="${account}"]`);
-    if (slot) slot.replaceChildren(fmtR(liveR(account)));
-    const live = document.querySelector(`[data-live-usdt="${account}"]`);  // hanya ada kalau TP dilepas
-    if (live && t) live.replaceChildren(resultSpan(resultAt(t, account, view.price)));
+    if (!t) continue;
+    if (t.status === "OPEN" && !view.rBase[account] && view.price != null) refreshState();  // no base yet
+    for (const slot of document.querySelectorAll(`[data-live-r="${account}"]`)) slot.replaceChildren(fmtR(liveR(account)));
+    for (const slot of document.querySelectorAll(`[data-live-usdt="${account}"]`)) {
+      slot.replaceChildren(resultSpan(resultAt(t, account, view.price)));
+    }
   }
+  if (positions.AI) moveTrack(positions.AI);
 }
 
 /** Perkiraan hasil USDT kalau posisi ditutup di `price`: sudah termasuk bagian yang ditutup, fee, dan funding
@@ -245,26 +251,18 @@ function resultSpan(v) {
   return el("span", { class: v > 0 ? "up" : v < 0 ? "down" : "", text: `≈ ${usd(v, true)} USDT` });
 }
 
-function tradeRows(t, account) {
-  const pending = t.status === "PENDING";
-  const rows = [
-    [pending ? `Entry (${t.order_type.toLowerCase()})` : "Entry", fmtPrice(pending ? t.entry_price : t.fill_price)],
-    ["SL", t.sl_current !== t.sl_initial ? `${fmtPrice(t.sl_current)} / awal ${fmtPrice(t.sl_initial)}` : fmtPrice(t.sl_current)],
-    ["TP", t.tp == null ? (t.tp_initial != null ? `trailing / awal ${fmtPrice(t.tp_initial)}` : "trailing") : fmtPrice(t.tp)],
+function ageText(t) {
+  const limit = t.deadline_ts && t.filled_ts ? t.deadline_ts - t.filled_ts : null;
+  return `${fmtDuration(now() - t.filled_ts)}${limit ? ` dari maks ${fmtDuration(limit)}` : ""}`;
+}
+
+/** Ukuran dan waktu posisi, sama untuk semua akun. */
+function sizeRows(t) {
+  return [
     ["Size (leverage)", `${fmtNum(t.qty_open, 4)} BTC (${t.leverage}x)`],
     ["Margin", `${fmtNum(marginUsdt(t, t.qty_open), 2)} USDT`],
-    ["Hasil di SL", resultSpan(resultAt(t, account, t.sl_current))],
-    t.tp == null ? ["Hasil di harga live", el("span", { "data-live-usdt": account })]
-      : ["Hasil di TP", resultSpan(resultAt(t, account, t.tp))],
+    t.status === "PENDING" ? ["Kedaluwarsa", t.expires_ts ? fmtWib(t.expires_ts, true) : "—"] : ["Umur", ageText(t)],
   ];
-  if (pending) {
-    rows.push(["Kedaluwarsa", t.expires_ts ? fmtWib(t.expires_ts, true) : "—"]);
-  } else {
-    rows.push(["R berjalan", el("span", { class: "r-strong", "data-live-r": account })]);
-    const limit = t.deadline_ts && t.filled_ts ? t.deadline_ts - t.filled_ts : null;
-    rows.push(["Umur", `${fmtDuration(now() - t.filled_ts)} / ${limit ? fmtDuration(limit) : "—"}`]);
-  }
-  return rows;
 }
 
 function ageBar(t) {
@@ -273,22 +271,74 @@ function ageBar(t) {
   return el("div", { class: "bar" }, el("i", { style: `width:${pct.toFixed(1)}%` }));
 }
 
-function renderAI(t) {
-  const head = $("ai-head");
-  const body = $("ai-body");
+// ---- headline: AI position next to the price ----------------------------------------------
+/** Letak harga di antara SL (0) dan TP (1); LONG dan SHORT sama-sama rugi di kiri, untung di kanan. */
+function trackPos(t, price) {
+  const end = t.tp ?? t.tp_initial;
+  if (price == null || end == null || end === t.sl_current) return null;
+  return Math.min(1, Math.max(0, (price - t.sl_current) / (end - t.sl_current)));
+}
+
+function moveTrack(t) {
+  const mark = document.querySelector(".track-now");
+  const at = trackPos(t, view.price);
+  if (!mark) return;
+  mark.hidden = at == null;
+  if (at != null) mark.style.left = `${(100 * at).toFixed(2)}%`;
+}
+
+function renderHeadline(t) {
+  const pos = $("hl-pos");
+  const track = $("hl-track");
   if (!t) {
-    head.replaceChildren("tanpa posisi");
-    body.className = "empty";
-    body.replaceChildren("Entry Agent menunggu setup.");
+    pos.replaceChildren(el("div", { class: "label", text: "Posisi AI" }),
+      el("div", { class: "hl-none", text: "Tanpa posisi" }), el("div", { class: "muted", text: "Entry Agent menunggu setup." }));
+    track.hidden = true;
+    return;
+  }
+  const pending = t.status === "PENDING";
+  const entry = pending ? t.entry_price : t.fill_price;
+  pos.replaceChildren(
+    el("div", { class: "label" }, "Posisi AI ", sideSpan(t.side), " ",
+      el("a", { class: "pos-badge num", href: `/audit#trade=${t.id}`, title: "Lihat di Audit", text: `#${t.id}` })),
+    pending
+      ? el("div", { class: "hl-none" }, "Menunggu terisi di ", el("span", { class: "num", text: fmtPrice(entry) }))
+      : el("div", { class: "price-row" }, el("span", { class: "hl-r", "data-live-r": "AI" }), el("span", { class: "hl-usdt num", "data-live-usdt": "AI" })));
+  const split = 100 * (trackPos(t, entry) ?? 0);
+  const end = (label, price, cls) => el("div", { class: `track-end ${cls}` },
+    el("span", { class: "num" }, `${label} `, el("b", { text: fmtPrice(price) })),
+    el("span", { class: "num" }, resultSpan(resultAt(t, "AI", price))));
+  track.hidden = false;
+  track.replaceChildren(
+    el("div", { class: "track", role: "img",
+      "aria-label": `Harga di antara SL ${fmtPrice(t.sl_current)} dan ${t.tp == null ? "TP awal" : "TP"} ${fmtPrice(t.tp ?? t.tp_initial)}` },
+      el("i", { class: "track-loss", style: `width:${split.toFixed(2)}%` }),
+      el("i", { class: "track-gain", style: `width:${(100 - split).toFixed(2)}%` }),
+      el("i", { class: "track-now", hidden: true })),
+    el("div", { class: "track-ends" },
+      end("SL", t.sl_current, ""),
+      t.tp == null ? el("div", { class: "track-end right" }, el("span", { text: "TP dilepas" }), el("span", { class: "muted", text: "trailing stop aktif" }))
+        : end("TP", t.tp, "right")));
+}
+
+function renderAI(t) {
+  renderHeadline(t);
+  $("ai-card").hidden = !t;
+  if (!t) {
     chart.setPriceLines({});
     chart.setSetupBox(null);
     return;
   }
-  head.replaceChildren(sideSpan(t.side), ` ${t.category}`, t.status === "PENDING" ? ", menunggu fill" : "");
-  body.className = "sec-body";
+  const pending = t.status === "PENDING";
+  $("ai-head").textContent = t.category;
   const reason = t.ai_reason
-    ? el("div", { class: "reason" }, el("span", { class: "who", text: "Entry Agent" }), el("div", { text: t.ai_reason })) : null;
-  body.replaceChildren(...[kv(tradeRows(t, "AI")), ageBar(t), reason].filter(Boolean));  // null akan tampil sebagai teks
+    ? el("div", { class: "reason" }, el("span", { class: "who", text: "Alasan Entry Agent" }), el("div", { text: t.ai_reason })) : null;
+  $("ai-body").replaceChildren(...[kv([
+    [pending ? `Entry (${t.order_type.toLowerCase()})` : "Entry", fmtPrice(pending ? t.entry_price : t.fill_price)],
+    ["SL awal", fmtPrice(t.sl_initial)],
+    ["TP awal", fmtPrice(t.tp_initial)],
+    ...sizeRows(t),
+  ]), ageBar(t), reason].filter(Boolean));  // null akan tampil sebagai teks
   const entryPrice = t.status === "PENDING" ? t.entry_price : t.fill_price;
   const trailing = t.trail_active || t.tp == null;
   const slLocked = t.sl_current != null && (t.side === "LONG" ? t.sl_current >= entryPrice : t.sl_current <= entryPrice);
@@ -304,50 +354,78 @@ function renderAI(t) {
   });
 }
 
-function renderT1(t, arm, account = "T1") {
-  const longOnly = account === "T1L";
-  const prefix = longOnly ? "t1l" : "t1";
-  const head = $(`${prefix}-head`);
-  const body = $(`${prefix}-body`);
-  if (!head || !body) return;
-  if (t) {
-    head.replaceChildren(sideSpan(t.side));
-    body.className = "sec-body";
-    body.replaceChildren(kv(tradeRows(t, account)));
-    return;
-  }
-  head.replaceChildren("tanpa posisi");
-  if (!arm) {
-    body.className = "empty";
-    body.replaceChildren("Level stop belum terpasang (menunggu close 4h).");
-    return;
-  }
-  body.className = "sec-body";
-  body.replaceChildren(kv(longOnly ? [["Stop beli (kanal 55, 4h)", fmtPrice(arm.hi)]]
-    : [["Stop beli (kanal 55, 4h)", fmtPrice(arm.hi)], ["Stop jual", fmtPrice(arm.lo)]]));
-}
-
 function usd(v, sign = false) {
   const s = sign && v > 0 ? "+" : v < 0 ? "−" : "";
   return `${s}${fmtNum(Math.abs(v), 2)}`;
 }
 
-/** Paper balance of one account this period, with inflow (winning closes) and outflow (losing closes). */
-function renderWallet(account, a) {
-  const box = $(`${account.toLowerCase()}-wallet`);
-  if (!box || !a) return;
-  const chg = a.balance - a.start;
-  const pct = a.start ? (100 * chg) / a.start : 0;
-  const cls = chg > 0 ? "up" : chg < 0 ? "down" : "";
-  box.replaceChildren(kv([
-    ["Saldo paper", el("span", {}, `${usd(a.balance)} USDT `,
-      el("span", { class: cls, text: `(${pct > 0 ? "+" : ""}${fmtNum(pct, 2)}%)` }))],
-    ["Modal awal periode", `${usd(a.start)} USDT`],
-    ["Inflow / Outflow", el("span", {},
-      el("span", { class: a.inflow > 0 ? "up" : "", text: `+${fmtNum(a.inflow, 2)}` }), " / ",
-      el("span", { class: a.outflow > 0 ? "down" : "", text: `−${fmtNum(a.outflow, 2)}` }))],
-    ["Fee / funding", `${usd(a.fees)} / ${usd(a.funding)} (${a.closed} trade tutup)`],
-  ]));
+// ---- account comparison: AI, T1 Baseline, T1-LONG ------------------------------------------
+function signClass(v) {
+  return v > 0 ? "up" : v < 0 ? "down" : "";
+}
+
+function accountRow({ key, name }, open) {
+  const t = view.state.positions[key];
+  const a = view.state.accounts[key];
+  const s = view.perf && view.perf.stats[key];
+  const pct = a.start ? (100 * (a.balance - a.start)) / a.start : 0;
+  const toggle = () => {
+    if (!view.openAccounts.delete(key)) view.openAccounts.add(key);
+    renderAccounts();
+  };
+  return el("tr", { class: "acc-row" },
+    el("td", {}, el("button", { class: "acc-btn", type: "button", "data-acc": key, "aria-expanded": String(open), onclick: toggle, text: name })),
+    el("td", { "data-label": "Posisi" }, !t ? el("span", { class: "muted", text: "tidak ada" })
+      : el("span", {}, sideSpan(t.side), t.status === "PENDING" ? " menunggu terisi" : "")),
+    el("td", { class: "r", "data-label": "Berjalan" }, t && t.status === "OPEN" ? el("span", { "data-live-r": key }) : "—"),
+    el("td", { class: "r", "data-label": "Saldo" }, el("span", { class: "num", text: `${fmtNum(a.balance, 2)} ` }),
+      el("span", { class: `num ${signClass(pct)}`, text: `${pct > 0 ? "+" : ""}${fmtNum(pct, 2)}%` })),
+    el("td", { class: "r num", "data-label": "Trade", text: s ? String(s.trades) : "—" }),
+    el("td", { class: "r num", "data-label": "Win", text: s && s.trades ? `${fmtNum(s.win_rate, 0)}%` : "—" }),
+    el("td", { class: "r", "data-label": "Total" }, s && s.trades ? fmtR(s.total_r) : "—"),
+    el("td", { class: "r num", "data-label": "PF", text: !s || s.pf == null ? "—" : fmtNum(s.pf, 2) }));
+}
+
+function accountDetail({ key }) {
+  const t = view.state.positions[key];
+  const a = view.state.accounts[key];
+  const arm = key === "T1" ? view.state.t1_arm : key === "T1L" ? view.state.t1l_arm : null;
+  const rows = [];
+  if (t && key !== "AI") {  // posisi AI sudah dirinci di atas dan di kartunya sendiri
+    rows.push(["Entry", fmtPrice(t.fill_price ?? t.entry_price)],
+      ["SL", el("span", {}, `${fmtPrice(t.sl_current)} `, resultSpan(resultAt(t, key, t.sl_current)))],
+      ["TP", t.tp == null ? "dilepas, trailing stop aktif" : el("span", {}, `${fmtPrice(t.tp)} `, resultSpan(resultAt(t, key, t.tp)))],
+      ...sizeRows(t));
+  } else if (!t && key !== "AI") {
+    if (!arm) rows.push(["Level stop", "menunggu candle 4h tutup"]);
+    else {
+      rows.push(["Stop beli (kanal 55, 4h)", fmtPrice(arm.hi)]);
+      if (key === "T1") rows.push(["Stop jual", fmtPrice(arm.lo)]);
+    }
+  }
+  rows.push(["Modal awal", `${fmtNum(a.start, 2)} USDT`],
+    ["Untung / rugi trade", el("span", {}, el("span", { class: a.inflow > 0 ? "up" : "", text: usd(a.inflow, true) }), " / ",
+      el("span", { class: a.outflow > 0 ? "down" : "", text: usd(-a.outflow) }))],
+    ["Fee / funding", `${usd(a.fees)} / ${usd(a.funding)} USDT`]);
+  return el("tr", { class: "acc-detail" }, el("td", { colspan: "8" }, kv(rows)));
+}
+
+function renderAccounts() {
+  if (!view.state || !view.state.accounts) return;
+  const box = $("accounts");
+  const focused = box.contains(document.activeElement) ? document.activeElement.dataset.acc : null;
+  const mvh = view.perf && view.perf.manage_vs_hold.total;
+  box.replaceChildren(el("table", { class: "table-blocks table-acc" },
+    el("thead", {}, el("tr", {}, ["Akun", "Posisi", "Berjalan", "Saldo (USDT)", "Trade", "Win", "Total", "PF"].map((h, i) =>
+      el("th", { class: i > 1 ? "r" : "", text: h })))),
+    el("tbody", {}, ACCOUNTS.filter(({ key }) => view.state.accounts[key]).flatMap((acc) => {
+      const open = view.openAccounts.has(acc.key);
+      return open ? [accountRow(acc, true), accountDetail(acc)] : [accountRow(acc, false)];
+    }))),
+  mvh && mvh.trades ? el("p", { class: "acc-note" }, "Dibanding menahan posisi sampai SL/TP awal, Position Manager menghasilkan ",
+    fmtR(mvh.delta_r), ` dari ${mvh.trades} trade AI.`) : "");
+  if (focused) box.querySelector(`[data-acc="${focused}"]`)?.focus();
+  renderLiveR();
 }
 
 function renderBrake(b) {
@@ -392,11 +470,7 @@ function applyState(state) {
   setBase("T1", T1, T1 && T1.unrealized_r, state.price);
   setBase("T1L", T1L, T1L && T1L.unrealized_r, state.price);
   renderAI(AI);
-  renderT1(T1, state.t1_arm);
-  renderT1(T1L, state.t1l_arm, "T1L");
-  renderWallet("AI", state.accounts && state.accounts.AI);
-  renderWallet("T1", state.accounts && state.accounts.T1);
-  renderWallet("T1L", state.accounts && state.accounts.T1L);
+  renderAccounts();
   renderBrake(state.brakes);
   renderLiveR();
 }
@@ -410,7 +484,7 @@ async function loadState() {
 }
 const refreshState = throttle(loadState, 2000);
 
-// ---- activity and summary -----------------------------------------------------------
+// ---- activity and period stats -----------------------------------------------------------
 const AI_AGENTS = new Set(["Entry Agent", "Position Manager"]);
 function activityRow(a) {
   const guarded = Boolean(a.guard_reason);
@@ -424,7 +498,7 @@ function activityRow(a) {
       el("span", { class: "num muted", title: `${fmtWib(a.ts, true, true)} WIB`,
         text: fmtWib(a.ts, false, true) }),
       failed ? el("span", { class: "fail-tag", text: failTag }) : null),
-    el("div", { class: "txt", text: a.text }),
+    el("div", { class: "txt", text: activityText(a.text) }),
     guarded
       ? el("div", { class: "feed-guard" },
           el("span", { class: "guard-tag", text: "Ditolak Risk Guard: " }),
@@ -452,41 +526,14 @@ async function loadActivity() {
   }
 }
 
-function statRow(label, s) {
-  return el("tr", {},
-    el("td", { class: "who", text: label }),
-    el("td", { class: "r num", "data-label": "Trade", text: String(s.trades) }),
-    el("td", { class: "r num", "data-label": "Win", text: s.trades ? `${fmtNum(s.win_rate, 0)}%` : "—" }),
-    el("td", { class: "r", "data-label": "Total R" }, s.trades ? fmtR(s.total_r, "") : "—"),
-    el("td", { class: "r num", "data-label": "PF", text: s.pf == null ? "—" : fmtNum(s.pf, 2) }));
-}
-
 async function loadSummary() {
-  let perf;
   try {
-    perf = await api("/api/performance?period=current");
+    view.perf = await api("/api/performance?period=current");
   } catch (e) {
     console.warn("performance:", e.message);
     return;
   }
-  const mvh = perf.manage_vs_hold.total;
-  $("summary").replaceChildren(el("table", { class: "table-blocks" },
-    el("thead", {}, el("tr", {},
-      el("th", {}), el("th", { class: "r", text: "Trade" }), el("th", { class: "r", text: "Win" }),
-      el("th", { class: "r", text: "Total R" }), el("th", { class: "r", text: "PF" }))),
-    el("tbody", {},
-      el("tr", { class: "group-row" }, el("td", { colspan: "5", text: "Akun AI" })),
-      statRow("AI", perf.stats.AI),
-      el("tr", {},
-        el("td", { class: "muted sub", text: "Position Manager vs tahan" }),
-        el("td", { class: "r num", "data-label": "Trade", text: String(mvh.trades) }),
-        el("td", {}),
-        el("td", { class: "r", "data-label": "Selisih R", title: `aktual ${fmtNum(mvh.actual_r)}R, jika ditahan ${fmtNum(mvh.hold_r)}R` },
-          mvh.trades ? fmtR(mvh.delta_r, "") : "—"),
-        el("td", {})),
-      el("tr", { class: "group-row" }, el("td", { colspan: "5", text: "Tanpa AI (pembanding)" })),
-      statRow("T1 Baseline", perf.stats.T1),
-      perf.stats.T1L ? statRow("T1-LONG", perf.stats.T1L) : null)));
+  renderAccounts();
 }
 
 let summaryDue = false;

@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-25 (margin dan hasil USDT di kartu posisi dan Audit; format pesan Telegram dirapikan; ikon info di setiap isian Setting; persiapan VPS: backup, update database, prompt agent; koneksi AI dikelola di halaman Setting; biaya, Telegram, dan alamat MEXC diatur di halaman Setting; notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
+Terakhir diperbarui: 2026-12-26 (Dashboard disusun ulang: harga dan posisi AI paling atas, status satu baris, ketiga akun dalam satu tabel; margin dan hasil USDT di kartu posisi dan Audit; format pesan Telegram dirapikan; ikon info di setiap isian Setting; persiapan VPS: backup, update database, prompt agent; koneksi AI dikelola di halaman Setting; biaya, Telegram, dan alamat MEXC diatur di halaman Setting; notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -78,7 +78,7 @@ Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/e
 ## 5. Fitur
 
 - **Web app berlogin** (`http://127.0.0.1:8001`):
-  - Dashboard: chart, status sistem, posisi (termasuk margin serta perkiraan hasil USDT di SL dan TP; SL mengikuti posisi SL terkini, dan harga live dipakai kalau TP dilepas), aktivitas AI.
+  - Dashboard: paling atas harga dan posisi AI (R berjalan, perkiraan USDT, letak harga di antara SL terkini dan TP); status satu baris yang menjadi kotak merah saat ada masalah (feed putus, harga berhenti, proses bot bermasalah, AI gagal menjawab), dengan rincian yang bisa dibuka; chart; rincian posisi AI (margin, size, umur, alasan); Daily Brake; tabel perbandingan akun AI, T1 Baseline, dan T1-LONG yang barisnya bisa dibuka; aktivitas dalam kalimat biasa.
   - Audit: setiap keputusan AI dengan prompt, jawaban, dan alasan penolakan Risk Guard; tiap trade menampilkan hasil, harga keluar, leverage, size, dan margin.
   - Performa: AI vs T1, Position Manager vs hold (counterfactual).
   - Setting: setiap isian punya ikon i berisi penjelasannya (hover atau klik); dikelompokkan dan terlipat (Risiko, Waktu, Simulasi paper, Telegram & MEXC dengan toggle hapus token dan chat ID), dan Kelola koneksi AI (tabel: tambah, tes, pakai, ubah, hapus). Kartu kanan menampilkan koneksi AI yang dipakai dengan tombol Tes, plus tes Telegram. Biaya simulasi, buffer likuidasi, MMR cadangan, Telegram, dan alamat MEXC disimpan di database ([`bot/env_settings.py`](../bot/env_settings.py)): nilai `.env` disalin sekali saat start pertama, sesudah itu Setting yang berlaku. Alamat MEXC dan MMR cadangan butuh restart. Token dan chat ID Telegram tidak pernah ditampilkan lagi setelah disimpan.

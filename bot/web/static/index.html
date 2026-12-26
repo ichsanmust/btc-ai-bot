@@ -11,14 +11,22 @@
 <header id="nav"></header>
 <main class="page">
   <div class="dash">
-    <div class="col-main">
-      <section class="price-head" id="price-head">
+    <section class="headline" aria-label="Harga dan posisi AI">
+      <div class="hl-price">
         <div class="label">BTC_USDT Perpetual <span id="chart-note"></span></div>
         <div class="price-row">
           <span class="price-big num" id="price-big">&mdash;</span>
           <span class="price-chg num" id="price-chg"></span>
         </div>
-      </section>
+      </div>
+      <div class="hl-pos" id="hl-pos"><div class="label">Posisi AI</div><div class="hl-none">Memuat&hellip;</div></div>
+      <div class="hl-track" id="hl-track" hidden></div>
+    </section>
+    <details class="status" id="status">
+      <summary><span class="st-dot" aria-hidden="true"></span><span class="st-line" id="st-line">Memuat status&hellip;</span><span class="st-more">Rincian</span></summary>
+      <div id="status-body"></div>
+    </details>
+    <div class="col-main">
       <section class="section chart-sec">
         <div class="pills" id="tf">
           <button type="button" class="pill" data-tf="1m">1m</button>
@@ -47,38 +55,23 @@
           <span class="legend-wib">waktu WIB</span>
         </div>
       </section>
-      <section class="section area-activity">
-        <div class="section-head"><h3>Aktivitas terbaru</h3><span class="aside">waktu WIB</span></div>
-        <div class="feed" id="activity"><div class="empty">Memuat&hellip;</div></div>
-      </section>
-      <section class="section area-summary">
-        <div class="section-head"><h3>Ringkas periode ini</h3><a class="aside" href="/performance">Lihat performa</a></div>
-        <div id="summary"><div class="empty">Memuat&hellip;</div></div>
+      <section class="section area-accounts">
+        <div class="section-head"><h3>Perbandingan akun, periode ini</h3><a class="aside" href="/performance">Lihat performa</a></div>
+        <div id="accounts"><div class="empty">Memuat&hellip;</div></div>
       </section>
     </div>
     <div class="col-side">
-      <section class="section area-status">
-        <div class="section-head"><h3>Status sistem</h3><span id="status-head" class="aside">update live, waktu WIB</span></div>
-        <div id="status-body" class="empty">Memuat&hellip;</div>
-      </section>
-      <section class="section area-ai">
-        <div class="section-head"><h3>Posisi AI</h3><span id="ai-head" class="aside"></span></div>
-        <div id="ai-wallet" class="sec-body wallet"></div>
-        <div id="ai-body" class="empty">Memuat&hellip;</div>
-      </section>
-      <section class="section area-t1">
-        <div class="section-head"><h3>T1 Baseline</h3><span id="t1-head" class="aside"></span></div>
-        <div id="t1-wallet" class="sec-body wallet"></div>
-        <div id="t1-body" class="empty">Memuat&hellip;</div>
-      </section>
-      <section class="section area-t1 area-t1l">
-        <div class="section-head"><h3>T1-LONG</h3><span id="t1l-head" class="aside"></span></div>
-        <div id="t1l-wallet" class="sec-body wallet"></div>
-        <div id="t1l-body" class="empty">Memuat&hellip;</div>
+      <section class="section area-ai" id="ai-card" hidden>
+        <div class="section-head"><h3>Rincian posisi AI</h3><span id="ai-head" class="aside"></span></div>
+        <div id="ai-body" class="sec-body"></div>
       </section>
       <section class="section area-brake">
         <div class="section-head"><h3>Daily Brake</h3><span id="brake-head" class="aside"></span></div>
         <div id="brake-body" class="empty">Memuat&hellip;</div>
+      </section>
+      <section class="section area-activity">
+        <div class="section-head"><h3>Aktivitas terbaru</h3><span class="aside">waktu WIB</span></div>
+        <div class="feed" id="activity"><div class="empty">Memuat&hellip;</div></div>
       </section>
     </div>
   </div>
