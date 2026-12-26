@@ -1,10 +1,10 @@
 // Shared page shell: navigation, REST helper, live WebSocket, formatters (spec 6.10-6.11).
 // Satu-satunya tempat warna di JS (spec 5.1); nilainya sama dengan token di app.css.
 export const PALETTE = {
-  bg: "#000000", surface: "#16181c", line: "#2f3336", text: "#e7e9ea", muted: "#71767b",
-  up: "#00ba7c", down: "#f4212e", accent: "#1d9bf0", manage: "#f59e0b", action: "#a855f7",
-  grid: "rgba(231, 233, 234, 0.05)",
-  upVol: "rgba(0, 186, 124, 0.35)", downVol: "rgba(244, 33, 46, 0.35)",
+  bg: "#000000", card: "#131312", surface: "#1e1e1c", line: "#33322e", text: "#eeece6", muted: "#969187",
+  up: "#1fd17f", down: "#ff5a4f", accent: "#f7931a", manage: "#b794ff",
+  grid: "rgba(238, 236, 230, 0.05)",
+  upVol: "rgba(31, 209, 127, 0.3)", downVol: "rgba(255, 90, 79, 0.3)",
 };
 const WIB_OFFSET = 7 * 3600;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
@@ -131,7 +131,7 @@ function renderDot() {
   if (!nav.dot || !nav.bot || !nav.feed) return;
   const ok = nav.bot.classList.contains("ok") && nav.feed.classList.contains("ok");
   nav.dot.classList.toggle("ok", ok);
-  const text = `${nav.bot.textContent} · ${nav.feed.textContent}`;
+  const text = `${nav.bot.textContent}, ${nav.feed.textContent}`;
   nav.dot.title = text;
   nav.dot.setAttribute("aria-label", text);
 }
@@ -179,7 +179,7 @@ export async function initShell() {
   if (pageName) document.body.classList.add("page-" + pageName);
   nav.bot = el("span", { class: "stat", text: "Bot …" });
   nav.feed = el("span", { class: "stat", text: "Menyambung…" });
-  nav.dot = el("span", { class: "nav-dot", role: "img", title: "Bot … · Menyambung…", "aria-label": "Bot … · Menyambung…" });
+  nav.dot = el("span", { class: "nav-dot", role: "img", title: "Bot …, Menyambung…", "aria-label": "Bot …, Menyambung…" });
   nav.price = el("span", { class: "num nav-price", text: "—" });
   nav.priceWrap = el("span", { class: "nav-pricewrap" }, "BTC ", nav.price);
   const cachedBase = Number(sessionStorage.getItem("btcbot.base24"));
@@ -188,7 +188,7 @@ export async function initShell() {
     TABS.map(([href, label]) => el("a", { class: `tab${href === here ? " on" : ""}`, href, text: label })));
   host.replaceWith(el("header", { class: "nav", id: "nav" },
     el("span", { class: "brand", text: "BTC AI Bot" }),
-    el("span", { class: "mode", text: "paper" }),
+    el("span", { class: "mode", text: "Paper" }),
     tabs("tabs", "Menu utama"),
     el("div", { class: "nav-right" },
       nav.bot, nav.feed,

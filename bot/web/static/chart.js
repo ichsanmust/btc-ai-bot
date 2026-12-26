@@ -1,4 +1,4 @@
-// Candlestick + volume chart on Lightweight Charts v4 (global LightweightCharts), gaya X.
+// Candlestick + volume chart on Lightweight Charts v4 (global LightweightCharts).
 // All times in and out are unix seconds UTC; the chart axis shows WIB (shifted internally).
 import { PALETTE } from "/static/shell.js";
 
@@ -23,7 +23,7 @@ export function createCandleChart(el, opts = {}) {
   const LWC = window.LightweightCharts;
   const chart = LWC.createChart(el, {
     autoSize: true,  // follows the element's CSS size
-    layout: { background: { type: "solid", color: C.bg }, textColor: C.muted, fontFamily: FONT, fontSize: 12 },
+    layout: { background: { type: "solid", color: C.card }, textColor: C.muted, fontFamily: FONT, fontSize: 12 },
     grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
     rightPriceScale: { borderColor: C.line },
     timeScale: { borderColor: C.line, timeVisible: true, secondsVisible: false, rightOffset: 4 },
@@ -415,7 +415,7 @@ export function createLineChart(el) {
   const LWC = window.LightweightCharts;
   const chart = LWC.createChart(el, {
     autoSize: true,
-    layout: { background: { type: "solid", color: C.bg }, textColor: C.muted, fontFamily: FONT, fontSize: 12 },
+    layout: { background: { type: "solid", color: C.card }, textColor: C.muted, fontFamily: FONT, fontSize: 12 },
     grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
     rightPriceScale: { borderColor: C.line },
     timeScale: { borderColor: C.line, timeVisible: true, secondsVisible: false },

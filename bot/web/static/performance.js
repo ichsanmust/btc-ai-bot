@@ -41,7 +41,7 @@ function renderCurve(perf, key) {
   const start = periodStart(key);
   curve.setSeries([
     { points: withOrigin(perf.equity_curve.T1, start), color: PALETTE.muted, dashed: true },
-    ...(perf.equity_curve.T1L ? [{ points: withOrigin(perf.equity_curve.T1L, start), color: PALETTE.accent, dashed: true }] : []),
+    ...(perf.equity_curve.T1L ? [{ points: withOrigin(perf.equity_curve.T1L, start), color: PALETTE.manage, dashed: true }] : []),
     { points: withOrigin(perf.equity_curve.AI, start), color: PALETTE.text },
   ]);
 }
@@ -80,12 +80,12 @@ function renderStats(perf) {
     el("thead", {}, el("tr", {}, ["", "Trade", "Win", "Total R", "Avg R", "PF", "Max DD R"].map((h, i) =>
       el("th", { class: i ? "r" : "", text: h })))),
     el("tbody", {},
-      groupRow("Akun AI · Entry Agent + Position Manager", 7),
+      groupRow("Akun AI (Entry Agent + Position Manager)", 7),
       statRow("AI", st.AI),
-      statRow("FIRST · entry biasa", st.AI_FIRST, true),
-      statRow("REENTRY · masuk lagi setelah stop hunt", st.AI_REENTRY, true),
-      statRow("FLIP · Position Manager balik arah", st.AI_FLIP, true),
-      groupRow("Tanpa AI · aturan tetap (pembanding)", 7),
+      statRow("FIRST, entry biasa", st.AI_FIRST, true),
+      statRow("REENTRY, masuk lagi setelah stop hunt", st.AI_REENTRY, true),
+      statRow("FLIP, Position Manager balik arah", st.AI_FLIP, true),
+      groupRow("Tanpa AI, aturan tetap (pembanding)", 7),
       statRow("T1 Baseline", st.T1),
       expectedRow(perf.t1_expected, "T1 ekspektasi backtest"),
       st.T1L ? statRow("T1-LONG", st.T1L) : null,
@@ -149,7 +149,7 @@ async function loadPeriods() {
     return;
   }
   const opts = view.periods.map((p, i) => el("option", { value: i === 0 ? "current" : String(p.id),
-    text: `${i === 0 ? "Periode sekarang" : "Periode"} #${p.id} · sejak ${fmtWib(p.started_ts, true)}` }));
+    text: `${i === 0 ? "Periode sekarang" : "Periode"} #${p.id}, sejak ${fmtWib(p.started_ts, true)}` }));
   $("period").replaceChildren(...opts, el("option", { value: "all", text: "Semua periode" }));
 }
 

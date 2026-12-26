@@ -2,8 +2,8 @@ import re
 from pathlib import Path
 
 STATIC = Path("bot/web/static")
-TOKENS = {"--bg": "#000000", "--surface": "#16181c", "--line": "#2f3336", "--text": "#e7e9ea",
-          "--muted": "#71767b", "--up": "#00ba7c", "--down": "#f4212e", "--accent": "#1d9bf0"}
+TOKENS = {"--bg": "#000000", "--card": "#131312", "--surface": "#1e1e1c", "--line": "#33322e", "--text": "#eeece6",
+          "--muted": "#969187", "--up": "#1fd17f", "--down": "#ff5a4f", "--accent": "#f7931a"}
 
 
 def _root_block(css: str) -> str:
@@ -25,7 +25,7 @@ def test_css_no_slop():
 
 
 def test_js_hex_only_in_shell():
-    # Hanya string yang seluruhnya warna ("#fff", '#1d9bf0') atau rgb()/rgba(); selector seperti "#tf" tidak cocok.
+    # Hanya string yang seluruhnya warna ("#fff", '#f7931a') atau rgb()/rgba(); selector seperti "#tf" tidak cocok.
     pattern = re.compile(r"""(["'`])#[0-9a-fA-F]{3,8}\1|rgba?\(""")
     for path in STATIC.rglob("*.js"):
         if "vendor" in path.relative_to(STATIC).parts or path.name == "shell.js":
@@ -51,14 +51,14 @@ def test_no_11px_text():
 
 
 def test_accent_hover_token():
-    assert "--accent-hover: #1a8cd8" in _root_block((STATIC / "app.css").read_text())
+    assert "--accent-hover: #ffa63d" in _root_block((STATIC / "app.css").read_text())
 
 
 def test_palette_matches_css():
     root = _root_block((STATIC / "app.css").read_text())
     shell = (STATIC / "shell.js").read_text()
     block = re.search(r"PALETTE\s*=\s*\{(.*?)\};", shell, re.S).group(1)
-    for key in ("bg", "surface", "line", "text", "muted", "up", "down", "accent"):
+    for key in ("bg", "card", "surface", "line", "text", "muted", "up", "down", "accent", "manage"):
         js = re.search(rf"\b{key}\s*:\s*\"(#[0-9a-fA-F]{{6}})\"", block)
         css = re.search(rf"--{key}\s*:\s*(#[0-9a-fA-F]{{6}})\s*;", root)
         assert js and css, key
@@ -81,3 +81,40 @@ def test_every_setting_has_info():
     assert len(fields) >= 19
     for f in fields:
         assert re.search(r'info: "[^"]{20,}"', f), f.split('"')[0]
+
+
+def _luminance(rgb):
+    c = [x / 255 / 12.92 if x / 255 <= 0.04045 else ((x / 255 + 0.055) / 1.055) ** 2.4 for x in rgb]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def _contrast(a, b):
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_text_contrast():
+    """Teks minimal 4,5:1 di semua latar, termasuk latar berwarna tipis (label untung, rugi, dan nomor posisi)."""
+    root = _root_block((STATIC / "app.css").read_text())
+    hexes = {k: tuple(int(v[i:i + 2], 16) for i in (0, 2, 4)) for k, v in re.findall(r"--([\w-]+):\s*#([0-9a-f]{6});", root)}
+    backgrounds = [hexes[k] for k in ("bg", "card", "surface", "surface-hover")]
+    for name in ("text", "text-soft", "muted", "accent", "up", "down-text"):
+        for bg in backgrounds:
+            assert _contrast(hexes[name], bg) >= 4.5, (name, bg)
+    for name, soft in (("accent", "accent-soft"), ("up", "up-soft"), ("down-text", "down-soft")):
+        r, g, b, a = map(float, re.search(rf"--{soft}:\s*rgba\(([^)]*)\)", root).group(1).split(","))
+        for bg in backgrounds:
+            mixed = [f * a + x * (1 - a) for f, x in zip((r, g, b), bg)]
+            assert _contrast(hexes[name], mixed) >= 4.5, (soft, bg)
+    for fill in ("accent", "accent-hover"):
+        assert _contrast(hexes["on-accent"], hexes[fill]) >= 4.5, fill
+    assert _contrast((255, 255, 255), hexes["danger"]) >= 4.5
+
+
+def test_no_template_look():
+    """Tanpa label huruf besar semua, untaian titik tengah, atau panah di link."""
+    assert "text-transform: uppercase" not in (STATIC / "app.css").read_text()
+    for path in [*STATIC.glob("*.js"), *STATIC.glob("*.html")]:
+        text = path.read_text()
+        for bad in ("·", "&middot;", "&rarr;"):
+            assert bad not in text, f"{bad} di {path.name}"
