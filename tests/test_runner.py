@@ -416,3 +416,70 @@ async def test_spike_quiet_market_sends_nothing(session_factory):
     spike_feed(feed, at, PRICE + 100)
     await r._spike_step(at + 10)
     assert notifier.sent == []
+
+
+# ---- pencatat proses (halaman Proses) ----------------------------------------------------------
+def fake_clock(monkeypatch):
+    clock = {"t": T0}
+
+    async def fake_sleep(s):
+        clock["t"] += s
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(runner_mod, "_now", lambda: clock["t"])
+    monkeypatch.setattr(runner_mod, "_sleep", fake_sleep)
+
+
+async def test_jobs_recorded(session_factory, monkeypatch):
+    r, *_ = make_runner(session_factory)
+    fake_clock(monkeypatch)
+    results = [None, RuntimeError("boom"), False, None]
+    seen = []
+
+    async def step(now):
+        seen.append(r.trace.snapshot()["jobs"].get("equity", {}).get("ok"))
+        res = results.pop(0) if results else None
+        if isinstance(res, Exception):
+            raise res
+        return res
+
+    task = asyncio.create_task(r._every("equity", 3600, step))
+    await until(lambda: len(seen) >= 5)
+    task.cancel()
+    assert seen[:5] == [None, True, False, False, True]
+    texts = [e["text"] for e in r.trace.snapshot()["events"]]
+    assert "Catat saldo selesai" in texts and "Catat saldo gagal" in texts
+
+
+async def test_quiet_jobs_only_log_failures(session_factory):
+    r, *_ = make_runner(session_factory)
+    r._job_done("feed", True)
+    assert r.trace.snapshot()["events"] == [] and r.trace.snapshot()["jobs"]["feed"]["ok"] is True
+    r._job_done("feed", False)
+    assert r.trace.snapshot()["events"][0]["text"] == "Pantau data harga gagal"
+
+
+async def test_failed_hour_decision_marks_job(session_factory):
+    class BoomAI(RecAI):
+        async def on_hour_close(self, now, price):
+            raise RuntimeError("x")
+
+    r, *_ = make_runner(session_factory, ai=BoomAI())
+    r.price = PRICE
+    await r._hour_step(T0)
+    await until(lambda: not r._tasks)
+    await asyncio.sleep(0)
+    assert r.trace.snapshot()["jobs"]["1h"]["ok"] is False
+
+
+async def test_job_list_matches_steps_and_schedule(session_factory):
+    r, *_ = make_runner(session_factory)
+    assert [(j.name, j.every, j.delay) for j in runner_mod.JOBS] == [
+        ("1h", 3600, 5), ("4h", 14400, 5), ("5m", 300, 5), ("spike", 900, 10), ("funding", 60, 1), ("feed", 5, 0),
+        ("oi", 300, 5), ("equity", 3600, 10), ("counterfactual", 3600, 60)]
+    assert all(callable(getattr(r, j.step)) and j.label and j.info for j in runner_mod.JOBS)
+
+
+async def test_t1_engines_share_the_trace(session_factory):
+    r, *_ = make_runner(session_factory, with_t1l=True)
+    assert r.t1.trace is r.trace and r.t1l.trace is r.trace

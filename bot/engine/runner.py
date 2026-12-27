@@ -6,7 +6,7 @@ import asyncio
 import logging
 import math
 import time
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 
 from sqlalchemy import text
 
@@ -23,6 +23,7 @@ from bot.market.types import Candle, Funding
 from bot.models import Account, EquitySnapshot, OISnapshot, Trade
 from bot.notifier import Notifier, fmt_closed, fmt_error, fmt_expired, fmt_filled, fmt_spike
 from bot.performance import resolve_counterfactuals
+from bot.process_log import ProcessLog, trace_call
 from bot.settings_store import get_state, set_state
 from bot.timeutil import next_boundary
 
@@ -38,6 +39,39 @@ FEED_STALE_S = 60
 TICK_STATE_EVERY = 10
 DOWN = "Terjadi saat bot mati"
 _TF_NAME = {v: k for k, v in TF.items()}
+_TASK_JOB = {"AI hour close": "1h", "AI 5m close": "5m"}  # tugas latar yang dimulai sebuah pekerjaan berkala
+
+
+@dataclass(frozen=True)
+class Job:
+    """One timed job: `step` is the method run every `every` seconds, `delay` seconds after the boundary."""
+    name: str
+    every: int
+    step: str
+    delay: int
+    label: str
+    info: str
+
+
+JOBS = (
+    Job("1h", H, "_hour_step", 5, "Pengecekan AI per jam",
+        "Trailing Stop digeser, lalu Position Manager menilai posisi yang terbuka atau Entry Agent mencari entry."),
+    Job("4h", 4 * H, "_four_hour_step", 5, "Level T1 dan T1-LONG",
+        "Batas harga masuk T1 dan T1-LONG dihitung ulang dari candle 4 jam. Tanpa AI."),
+    Job("5m", 300, "_five_min_step", 5, "Cek volume",
+        "Saat ada posisi AI, volume 5 menit yang melonjak memanggil Position Manager lebih cepat."),
+    Job("spike", 900, "_spike_step", 10, "Cek lonjakan harga",
+        "Mengirim notifikasi bila harga bergerak sangat cepat. Tidak membuka order."),
+    Job("funding", 60, "_funding_step", 1, "Funding",
+        "Biaya funding dihitung ke posisi yang terbuka saat jadwalnya tiba."),
+    Job("feed", 5, "_feed_step", 0, "Pantau data harga",
+        "Mengirim peringatan bila harga dari MEXC berhenti lebih dari 1 menit."),
+    Job("oi", OI_EVERY, "_oi_step", 5, "Open interest", "Menyimpan jumlah kontrak terbuka untuk bahan penilaian AI."),
+    Job("equity", H, "_equity_step", 10, "Catat saldo", "Menyimpan saldo semua akun untuk grafik performa."),
+    Job("counterfactual", H, "_counterfactual_step", 60, "Banding tanpa Position Manager",
+        "Menghitung hasil trade seandainya Position Manager tidak mengubahnya."),
+)
+QUIET_JOB_S = 300  # pekerjaan yang lebih sering dari ini tidak masuk daftar kejadian
 
 
 def _now() -> int:
@@ -96,7 +130,8 @@ class LiveMarketView:
 class BotRunner:
     def __init__(self, env, session_factory, feed: MarketFeed, market: LiveMarketView, ai: AIRunner,
                  t1: T1Baseline, ai_broker: PaperBroker, t1_broker: PaperBroker, notifier: Notifier,
-                 hub: EventHub, t1l: T1Baseline | None = None, t1l_broker: PaperBroker | None = None):
+                 hub: EventHub, t1l: T1Baseline | None = None, t1l_broker: PaperBroker | None = None,
+                 trace: ProcessLog | None = None):
         self.env = env
         self.session_factory = session_factory
         self.feed = feed
@@ -109,6 +144,9 @@ class BotRunner:
         self.t1l_broker = t1l_broker
         self.notifier = notifier
         self.hub = hub
+        self.trace = trace if trace is not None else ProcessLog()
+        for eng in self._t1_engines():
+            eng.trace = self.trace
         self.market.mmr = env.mmr_fallback
         self.stream = FeedStream(env.mexc_ws_url, feed, self.on_price, self.on_kline)
         self.price: float | None = None
@@ -154,13 +192,8 @@ class BotRunner:
             await self._four_hour_step(now)
         except Exception:
             log.exception("initial T1 arm failed")
-        specs = [("1h", H, self._hour_step, 5), ("4h", 4 * H, self._four_hour_step, 5),
-                 ("5m", 300, self._five_min_step, 5), ("spike", 900, self._spike_step, 10),
-                 ("funding", 60, self._funding_step, 1),
-                 ("feed", 5, self._feed_step, 0), ("oi", OI_EVERY, self._oi_step, 5),
-                 ("equity", H, self._equity_step, 10), ("counterfactual", H, self._counterfactual_step, 60)]
         self._loops = [asyncio.create_task(self.stream.run())]
-        self._loops += [asyncio.create_task(self._every(*spec)) for spec in specs]
+        self._loops += [asyncio.create_task(self._every(j.name, j.every, getattr(self, j.step), j.delay)) for j in JOBS]
         for task in self._loops:
             task.add_done_callback(self._loop_done)
         self.loops_ok = True
@@ -201,16 +234,27 @@ class BotRunner:
         self._tasks.discard(task)
         if not task.cancelled() and task.exception() is not None:
             log.error("%s failed", task.get_name(), exc_info=task.exception())
+            self._job_done(_TASK_JOB.get(task.get_name(), task.get_name()), False)
 
     async def _every(self, name: str, step: int, fn, delay: int = 5) -> None:
-        """Run fn at each step boundary (+delay). Exceptions are logged; the loop never dies."""
+        """Run fn at each step boundary (+delay). Exceptions are logged; the loop never dies.
+        fn returns False when it handled a failure itself."""
         while True:
             now = _now()
             await _sleep(next_boundary(now, step, delay) - now)
             try:
-                await fn(_now())
+                ok = await fn(_now()) is not False
             except Exception:
                 log.exception("%s loop failed", name)
+                ok = False
+            self._job_done(name, ok)
+
+    def _job_done(self, name: str, ok: bool) -> None:
+        now = _now()
+        trace_call(self.trace, "job", name, now, ok)
+        job = next((j for j in JOBS if j.name == name), None)
+        if job is not None and (job.every >= QUIET_JOB_S or not ok):
+            trace_call(self.trace, "event", "job", f"{job.label} {'selesai' if ok else 'gagal'}", now)
 
     def _t1_engines(self) -> list[T1Baseline]:
         return [self.t1] + ([self.t1l] if self.t1l is not None else [])
@@ -260,6 +304,7 @@ class BotRunner:
         for actor, text_, ts, trade_id in msgs:
             await self.notifier.send(text_)
             self.hub.publish("activity", activity(actor, text_, ts, trade_id=trade_id))
+            trace_call(self.trace, "event", "order", text_.split("\n")[0], ts)
 
     def _recovery_msgs(self, actor: str, events: list[BrokerEvent]) -> list[tuple[str, str, int, int]]:
         """Synchronous snapshot of each event's message, marked as happening while the bot was down."""
@@ -291,13 +336,16 @@ class BotRunner:
             log.exception("ATR refresh failed")
         await self.ai.on_hour_close(now, price)
 
-    async def _four_hour_step(self, now: int) -> None:
+    async def _four_hour_step(self, now: int) -> bool:
         c4h = closed_only(await self.feed.klines("Hour4", now - N_4H * 4 * H, now), 4 * H, now)
+        ok = True
         for eng in self._t1_engines():
             try:  # satu mesin gagal tidak boleh menahan arm mesin lain
                 eng.on_4h_close(c4h, now)
             except Exception:
                 log.exception("%s 4h close failed", eng.account)
+                ok = False
+        return ok
 
     async def _five_min_step(self, now: int) -> None:
         if self.price is None:
@@ -319,6 +367,7 @@ class BotRunner:
             set_state(s, "spike_alerts", sent | {spike.side: now})
         msg = fmt_spike(spike)
         self.hub.publish("activity", activity("Market Feed", msg, now))
+        trace_call(self.trace, "event", "job", msg.split("\n")[0], now)
         await self.notifier.send(msg)
 
     async def _funding_step(self, now: int) -> None:
@@ -349,6 +398,7 @@ class BotRunner:
         self._feed_down = stale
         msg = fmt_error("data harga putus lebih dari 1 menit") if stale else "Data harga pulih"
         log.warning("Market Feed: %s", msg)
+        trace_call(self.trace, "event", "job", msg.split("\n")[0], now)
         self.hub.publish("status", self.health())
         await self.notifier.send(msg)
 

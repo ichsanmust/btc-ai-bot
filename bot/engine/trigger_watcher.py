@@ -7,6 +7,8 @@ EMERGENCY_VOLUME = "EMERGENCY_VOLUME"
 EMERGENCY_NEAR_SL = "EMERGENCY_NEAR_SL"
 STOP_HUNT = "STOP_HUNT"
 
+ADVERSE_MOVE_ATR = 1.0
+EMERGENCY_MIN_GAP_S = 900
 NEAR_SL_FRACTION = 0.2
 VOLUME_MULT = 3.0
 VOLUME_LOOKBACK = 20
@@ -18,8 +20,8 @@ def adverse_move(side: str, recent: list[tuple[int, float]], price: float, atr1h
     if not recent or atr1h <= 0:
         return False
     if side == "LONG":
-        return max(p for _, p in recent) - price > atr1h
-    return price - min(p for _, p in recent) > atr1h
+        return max(p for _, p in recent) - price > ADVERSE_MOVE_ATR * atr1h
+    return price - min(p for _, p in recent) > ADVERSE_MOVE_ATR * atr1h
 
 
 def volume_spike(c5_closed: list[Candle]) -> bool:
@@ -41,7 +43,7 @@ def near_sl(side: str, entry: float, sl_current: float, price: float) -> bool:
     return dist > 0 and price >= sl_current - NEAR_SL_FRACTION * dist
 
 
-def emergency_allowed(last_call_ts: int | None, now: int, min_gap: int = 900) -> bool:
+def emergency_allowed(last_call_ts: int | None, now: int, min_gap: int = EMERGENCY_MIN_GAP_S) -> bool:
     return last_call_ts is None or now - last_call_ts >= min_gap
 
 

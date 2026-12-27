@@ -2,7 +2,10 @@
 from bot.broker import BrokerEvent, PaperBroker
 
 
-def trail_sl(side: str, sl_current: float, best_price: float, atr1h: float, mult: float = 1.5) -> float:
+TRAIL_ATR = 1.5
+
+
+def trail_sl(side: str, sl_current: float, best_price: float, atr1h: float, mult: float = TRAIL_ATR) -> float:
     if side == "LONG":
         return max(sl_current, best_price - mult * atr1h)
     return min(sl_current, best_price + mult * atr1h)

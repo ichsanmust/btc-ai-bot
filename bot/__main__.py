@@ -17,6 +17,7 @@ from bot.events import EventHub
 from bot.market.feed import MarketFeed
 from bot.models import User
 from bot.notifier import Notifier
+from bot.process_log import ProcessLog
 from bot.web.app import create_app
 
 log = logging.getLogger("bot")
@@ -43,6 +44,7 @@ def build_app(env: Env) -> FastAPI:
         for msg in startup_warnings(s):
             log.warning(msg)
     hub = EventHub()
+    trace = ProcessLog(hub)
     feed = MarketFeed(env.mexc_base_url)
     fees = FeeConfig(env.taker_fee_pct, env.maker_fee_pct, env.slippage_pct)
     ai_broker, t1_broker = PaperBroker("AI", sf, fees), PaperBroker("T1", sf, fees)
@@ -50,10 +52,12 @@ def build_app(env: Env) -> FastAPI:
     notifier = Notifier(env.telegram_bot_token, env.telegram_chat_id)
     market = LiveMarketView(feed, sf)
     llm = llm_connections.ActiveLLM(sf)
-    ai = AIRunner(sf, ai_broker, EntryAgent(llm, sf), PositionManager(llm, sf), notifier, hub, market, env)
+    ai = AIRunner(sf, ai_broker, EntryAgent(llm, sf), PositionManager(llm, sf), notifier, hub, market, env,
+                  trace)
     t1 = T1Baseline(sf, t1_broker, notifier, hub, lambda: market.mmr, env)
     t1l = T1Baseline(sf, t1l_broker, notifier, hub, lambda: market.mmr, env, long_only=True)
-    runner = BotRunner(env, sf, feed, market, ai, t1, ai_broker, t1_broker, notifier, hub, t1l, t1l_broker)
+    runner = BotRunner(env, sf, feed, market, ai, t1, ai_broker, t1_broker, notifier, hub, t1l, t1l_broker,
+                       trace)
     return create_app(sf, runner, hub, feed, env)
 
 
