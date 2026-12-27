@@ -1,4 +1,6 @@
 from bot.ai.prompts import ENTRY_SYSTEM, MANAGE_SYSTEM, build_entry_prompt, build_manage_prompt
+from bot.market.trend import trend_1d
+from bot.market.types import Candle
 
 CTX = {"price": 100000}
 STATUS = {"equity": 1000}
@@ -110,3 +112,13 @@ def test_trend_filter_not_shown_to_ai():
     _, user = build_manage_prompt(ctx, STATUS, POS, "HOUR_CLOSE")
     assert "trend_filter" not in user
     assert "trend_filter" not in ENTRY_SYSTEM
+
+
+def test_entry_prompt_daily_trend_matches_code():
+    # 27-28 Des 2026: AI membandingkan dengan hari sebelumnya, kode dengan 2 hari sebelumnya, jadi AI selalu menolak
+    day = lambda high, low: Candle(0, 0, high, low, 0, 0)  # noqa: E731
+    days = [day(49946.3, 46883.6), day(50669.7, 49075.4), day(50123, 48651.2)]  # 24, 25, 26 Des
+    assert trend_1d(days) == "UP"
+    assert "candle 2 hari sebelumnya (baris ketiga dari akhir)" in ENTRY_SYSTEM
+    assert "bukan dengan candle sehari sebelumnya" in ENTRY_SYSTEM
+    assert "beberapa hari terakhir" not in ENTRY_SYSTEM
