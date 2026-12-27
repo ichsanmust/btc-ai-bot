@@ -210,6 +210,19 @@ curl -s http://127.0.0.1:8001/api/health; echo
 
 Port diambil dari `APP_PORT` di `.env`, jadi file service tidak perlu diubah. `degraded` di detik-detik awal wajar; ulangi `curl` setelah beberapa detik. Peringatan `belum ada user login` di log normal sampai Tahap 4.
 
+### Pemantau di luar bot (Telegram bila bot mati)
+
+Layanan kecil terpisah yang membaca `/api/health` tiap menit. Bila tidak sehat 3 kali berturut-turut, pemilik mendapat satu Telegram, lalu satu lagi saat normal. Tidak menulis apa pun ke database dan tidak me-restart bot.
+
+```bash
+sudo cp /opt/btc-ai-bot/deploy/btc-ai-bot-watch.service /etc/systemd/system/btc-ai-bot-watch.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now btc-ai-bot-watch
+sudo systemctl status btc-ai-bot-watch --no-pager | head -n 6
+```
+
+Pemantau ini ikut mati bila VPS mati seluruhnya. Untuk itu perlu pemantau di luar VPS (misalnya layanan uptime gratis) yang membuka alamat publik `/api/health`; pendaftarannya dilakukan pemilik.
+
 ---
 
 ## Tahap 4: Akun Login Dashboard (dijalankan pemilik)
@@ -332,6 +345,7 @@ File backup berisi token Telegram dan API key terenkripsi, jadi hanya root yang 
 ## Rollback (melepas BTC AI Bot)
 
 ```bash
+sudo systemctl disable --now btc-ai-bot-watch 2>/dev/null; sudo rm -f /etc/systemd/system/btc-ai-bot-watch.service
 sudo systemctl disable --now btc-ai-bot
 sudo rm /etc/systemd/system/btc-ai-bot.service && sudo systemctl daemon-reload
 # hapus blok "btc-ai-bot.<IP_VPS>.sslip.io { ... }" dari Caddyfile saja (jangan kembalikan backup lama: blok app lain bisa ikut hilang), lalu:

@@ -46,9 +46,10 @@ class Notifier:
         self._token = token
         self._chat_id = chat_id
 
-    async def send(self, text: str) -> None:
+    async def send(self, text: str) -> bool:
+        """True once Telegram accepted the message."""
         if not self._token or not self._chat_id:
-            return
+            return False
         url = f"{API}/bot{self._token}/sendMessage"
         data = {"chat_id": self._chat_id, **payload(text)}
         try:
@@ -59,8 +60,10 @@ class Notifier:
                     resp = await http.post(url, data=data)
             if resp.status_code >= 300:
                 log.warning("telegram send failed: HTTP %s", resp.status_code)
+            return resp.status_code < 300
         except Exception as e:  # never raise into the trading loop
             log.warning("telegram send failed: %s: %s", type(e).__name__, self._scrub(str(e)))
+            return False
 
     async def close(self) -> None:
         """Nothing to flush: send() already waited for Telegram."""

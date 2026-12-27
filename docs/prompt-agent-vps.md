@@ -102,6 +102,8 @@ Update BTC AI Bot di /opt/btc-ai-bot ke versi terbaru branch main.
    sudo systemctl restart btc-ai-bot
    Jangan restart di menit 58 sampai 03: AI bekerja saat candle 1 jam tutup. Selama bot mati SL dan TP tidak
    dipantau, jadi restart langsung setelah apply selesai.
+   Bila btc-ai-bot-watch terpasang (systemctl is-enabled btc-ai-bot-watch), restart juga setelah bot. Bila belum
+   terpasang dan deploy/btc-ai-bot-watch.service ada: tawarkan pemasangannya (langkah di deploy-vps-existing.md).
    Bila deploy/btc-ai-bot.service berubah: tunjukkan bedanya dengan yang terpasang di /etc/systemd/system,
    minta persetujuan saya, lalu salin dan daemon-reload sebelum restart.
    Bila deploy/Caddyfile.example berubah: tunjukkan saja bedanya, jangan menimpa /etc/caddy/Caddyfile.

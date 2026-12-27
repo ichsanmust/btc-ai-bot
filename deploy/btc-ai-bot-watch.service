@@ -1,0 +1,38 @@
+[Unit]
+Description=BTC AI Bot watch (Telegram bila bot tidak sehat)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=btcbot
+Group=btcbot
+WorkingDirectory=/opt/btc-ai-bot
+EnvironmentFile=/opt/btc-ai-bot/.env
+ExecStart=/opt/btc-ai-bot/.venv/bin/python -m bot.watch
+Restart=always
+RestartSec=30
+KillSignal=SIGTERM
+
+# Hardening: seluruh sistem file read-only, tanpa akses /home, kernel, perangkat.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
