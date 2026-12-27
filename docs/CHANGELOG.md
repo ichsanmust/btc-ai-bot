@@ -33,6 +33,10 @@ git log --oneline -- bot/risk_guard.py
 - `bb8fc21` Entry Agent tidak lagi menolak karena menilai tren harian berbeda dari kode: prompt kini membandingkan candle harian terakhir dengan 2 hari sebelumnya, sama seperti filter tren. Sebelumnya Haiku menjawab "tidak masuk" 18 dari 18 kali. AI kemungkinan lebih sering masuk; tidak diuji replay (keputusan pemilik). Detail: [tren-harian-prompt](superpowers/fixes/2026-12-28-tren-harian-prompt.md). Deploy: VPS sejak 28 Des 05:04
 - `26aacbd`..`0e1907e` Login dikunci per alamat IP, bukan per akun, sehingga orang lain tidak bisa mengunci pemilik dan jawabannya tidak membocorkan username. Data live berhenti paling lama 5 detik setelah logout, ganti password, atau sesi habis. Tidak memengaruhi trading. Detail: [login-dan-websocket](superpowers/fixes/2026-12-28-login-dan-websocket.md). Deploy: VPS sejak 28 Des 05:46
 
+### Fitur
+
+- `7a13d7b` Tampilan dirapikan (perilaku bot tidak berubah): aktivitas menyebut akun dan nomor trade dan bisa dibuka ke Audit; Dashboard memberi tahu bila data gagal dimuat, sejak jam berapa, dengan tombol "Coba lagi"; Audit punya "Muat lebih lama", prompt dan jawaban AI lengkap, dan menyembunyikan jam yang dilewati filter tren; Performa punya grafik saldo per akun dan menulis "data belum cukup" sebelum AI dan T1 masing-masing punya 20 trade; istilah disamakan di semua halaman. Deploy: belum
+
 ### Dokumen
 
 - Aturan kerja: sebelum deploy, pemilik ditanya dulu mau memakai Prompt 2 sendiri atau Claude yang deploy, dan membaca data di VPS juga selalu ditanya dulu. Detail: [`CLAUDE.md`](../CLAUDE.md).
