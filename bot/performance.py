@@ -1,5 +1,5 @@
 """Performance Tracker: R statistics and the "AI managed vs held" counterfactual."""
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass
 
 from sqlalchemy.orm import Session
@@ -63,15 +63,22 @@ def compute_stats(rs: list[float]) -> Stats:
 
 def simulate_hold(side: str, fill_price: float, qty: float, risk_usdt: float, sl: float, tp: float,
                   start_ts: int, deadline_ts: int, candles_1m: list[Candle], fees: FeeConfig,
-                  order_type: str) -> float | None:
-    """R if the position had simply been left alone from start_ts (SL first on ties, no funding).
-    The 1m candle containing start_ts counts; the entry fee is maker for a LIMIT fill, else taker."""
+                  order_type: str, filled_ts: int | None = None,
+                  funding: Sequence[tuple[int, float]] = ()) -> float | None:
+    """R if the position had simply been left alone from start_ts (SL first on ties). `funding`: (settle ts, rate);
+    those after filled_ts and before the exit are paid, at the entry price when settled before start_ts. The 1m candle containing start_ts counts; the entry fee is maker for a LIMIT fill, else taker."""
     d = 1 if side == "LONG" else -1
     slip = fees.slippage_pct / 100
     entry_fee = qty * fill_price * (fees.maker_pct if order_type == "LIMIT" else fees.taker_pct) / 100
+    opened = start_ts if filled_ts is None else filled_ts
+    due = sorted(f for f in funding if f[0] >= opened)
+    paid = 0.0
     for c in sorted(candles_1m, key=lambda x: x.time):
         if c.time + 60 <= start_ts:
             continue
+        while due and due[0][0] <= c.time:
+            ts, rate = due.pop(0)
+            paid += d * rate * qty * (fill_price if ts < start_ts else c.open)
         worst, best = (c.low, c.high) if d == 1 else (c.high, c.low)
         if d * (worst - sl) <= 0:
             exit_p, fee_pct = sl * (1 - d * slip), fees.taker_pct
@@ -81,13 +88,15 @@ def simulate_hold(side: str, fill_price: float, qty: float, risk_usdt: float, sl
             exit_p, fee_pct = c.close * (1 - d * slip), fees.taker_pct
         else:
             continue
-        net = d * (exit_p - fill_price) * qty - entry_fee - qty * exit_p * fee_pct / 100
+        net = d * (exit_p - fill_price) * qty - entry_fee - qty * exit_p * fee_pct / 100 - paid
         return net / risk_usdt
     return None
 
 
 async def resolve_counterfactuals(session: Session, fetch_1m: Callable[[int, int], Awaitable[list[Candle]]],
-                                  fees: FeeConfig, now: int) -> int:
+                                  fees: FeeConfig, now: int,
+                                  fetch_funding: Callable[[int, int], Awaitable[list[tuple[int, float]]]] | None = None,
+                                  ) -> int:
     rows = (session.query(Counterfactual, Trade).join(Trade, Trade.id == Counterfactual.trade_id)
             .filter(Counterfactual.resolved.is_(False), Trade.status == "CLOSED").all())
     done = 0
@@ -95,8 +104,10 @@ async def resolve_counterfactuals(session: Session, fetch_1m: Callable[[int, int
         if t.deadline_ts is None or t.fill_price is None:
             continue
         candles = await fetch_1m(cf.first_action_ts - cf.first_action_ts % 60, min(now, t.deadline_ts + 60))
+        funding = [] if fetch_funding is None else await fetch_funding(t.filled_ts - 1, min(now, t.deadline_ts))
         hold_r = simulate_hold(t.side, t.fill_price, t.qty, t.risk_usdt, t.sl_initial, t.tp_initial,
-                               cf.first_action_ts, t.deadline_ts, candles, fees, t.order_type)
+                               cf.first_action_ts, t.deadline_ts, candles, fees, t.order_type,
+                               t.filled_ts, funding)
         if hold_r is None:
             continue
         cf.actual_r = t.r_multiple

@@ -119,3 +119,22 @@ def test_record_no_data_is_failed_but_not_an_llm_failure(session_factory, sessio
     assert _llm_today(session, 1234)["failed"] == 0 and _last_decision(session, "Entry Agent")["no_data"] is True
     assert performance_summary(session, None)["llm"]["calls"] == 0
     assert _stages_from_decision(row)["data"]["state"] == "stop"
+
+
+async def test_waits_before_asking_again_only_after_a_failed_request(session_factory, monkeypatch):
+    waits = []
+
+    async def sleep(s):
+        waits.append(s)
+
+    monkeypatch.setattr("bot.ai.agents.RETRY_WAIT_S", 5)
+    monkeypatch.setattr("bot.ai.agents._sleep", sleep)
+    ea = EntryAgent(FakeLLM([LLMError("LLM HTTP 429"), GOOD]), session_factory)
+    d, _ = await ea.decide({}, {}, "ENTRY", "T", "m")
+    assert d.action == "LONG" and waits == [5]
+    ea.llm = FakeLLM(["bukan json", GOOD])
+    await ea.decide({}, {}, "ENTRY", "T", "m")
+    assert waits == [5]
+    ea.llm = FakeLLM([LLMError("x"), LLMError("x")])
+    await ea.decide({}, {}, "ENTRY", "T", "m")
+    assert waits == [5, 5]  # tidak menunggu lagi setelah percobaan terakhir

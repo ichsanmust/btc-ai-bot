@@ -1,3 +1,4 @@
+import asyncio
 import json
 import time
 from collections.abc import Callable
@@ -14,7 +15,12 @@ TREND_FILTER_MODEL = "trend-filter"
 NO_DATA_MODEL = "no-data"  # cek AI dilewati karena data pasar gagal diambil
 NOT_LLM = (TREND_FILTER_MODEL, NO_DATA_MODEL)  # baris keputusan tanpa panggilan LLM
 ANSWER_TRIES = 2  # panggilan LLM per keputusan sebelum dianggap gagal
+RETRY_WAIT_S = 5  # jeda sebelum bertanya lagi bila panggilannya gagal (429, 5xx, putus)
 FAILURE_ALERT = 3  # keputusan gagal berturut-turut sebelum Telegram diberi tahu
+
+
+async def _sleep(seconds: float) -> None:
+    await asyncio.sleep(seconds)
 
 
 @dataclass
@@ -39,13 +45,15 @@ class _Agent:
         self.consecutive_failures = 0
 
     async def _call(self, model: str, system: str, user: str, schema: type[BaseModel]) -> _Outcome:
-        """Ask the LLM, validate against schema; one retry. Updates consecutive_failures."""
+        """Ask the LLM, validate against schema; one retry, after a pause when the request itself failed. Updates consecutive_failures."""
         raw, ptok, ctok, lat = "", None, None, 0
-        for _ in range(ANSWER_TRIES):
+        for left in range(ANSWER_TRIES - 1, -1, -1):
             try:
                 res = await self.llm.chat(model, system, user)
             except LLMError as e:
                 raw = f"[LLMError] {e}"
+                if left:
+                    await _sleep(RETRY_WAIT_S)
                 continue
             raw = res.text
             ptok, ctok = _add(ptok, res.prompt_tokens), _add(ctok, res.completion_tokens)

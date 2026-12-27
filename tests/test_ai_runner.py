@@ -786,3 +786,41 @@ async def test_broken_trace_does_not_stop_entry(rig):
 def test_guard_text_never_raises(monkeypatch):
     monkeypatch.setattr(ai_runner_module, "guard_lines", lambda *a: [])
     assert ai_runner_module._guard_text("rr_too_low", None) == "rr_too_low"
+
+
+async def test_prices_from_before_the_fill_do_not_call_the_position_manager(rig):
+    runner, broker, ea, pm, *_ = rig
+    ea.answers.append(long_entry(entry=99_600.0, sl=99_000.0, tp=101_000.0))
+    await runner.on_hour_close(T0, PRICE)
+    assert broker.active_trade().status == "PENDING"
+    await runner.on_tick(100_200, T0 + 60)
+    await runner.on_tick(99_590, T0 + 120)  # terisi: turun 610 (> 1x ATR) dari harga sebelum posisi ada
+    await runner.drain()
+    assert broker.active_trade().status == "OPEN" and pm.calls == []
+    await runner.on_tick(100_000, T0 + 180)
+    await runner.on_tick(99_450, T0 + 240)  # turun 550 sejak terisi
+    await runner.drain()
+    assert [c["trigger"] for c in pm.calls] == ["EMERGENCY_MOVE"]
+
+
+async def test_volume_check_at_the_hour_is_left_to_the_hourly_check(rig):
+    runner, broker, ea, pm, *_ = rig
+    await open_long(runner, ea)
+    hour = (T0 // 3600 + 2) * 3600
+    await runner.on_5m_close(spike_candles(hour), hour + 5, 100_100)
+    assert pm.calls == []
+    await runner.on_5m_close(spike_candles(hour + 300), hour + 305, 100_100)
+    assert [c["trigger"] for c in pm.calls] == ["EMERGENCY_VOLUME"]
+
+
+async def test_says_when_the_ai_answers_again(rig):
+    runner, broker, ea, pm, notifier, *_ = rig
+    back = lambda: [m for m in notifier.sent if "menjawab lagi" in m]  # noqa: E731
+    no = EntryDecision(action="NO_TRADE", reason="sepi")
+    ea.answers += [None, no, None, None, None, None, no, no]
+    for i in range(6):
+        await runner.on_hour_close(T0 + 3600 * i, PRICE)
+    assert back() == []
+    await runner.on_hour_close(T0 + 3600 * 6, PRICE)
+    await runner.on_hour_close(T0 + 3600 * 7, PRICE)
+    assert back() == ["Entry Agent menjawab lagi"]

@@ -35,6 +35,7 @@ from bot.trailing import apply_trailing
 log = logging.getLogger(__name__)
 
 ACCOUNT = "AI"
+HOUR, FIVE_MIN = 3600, 300
 CLOSE_KINDS = ("SL", "TP", "TRAIL", "LIQUIDATION", "TIME", "AI_CLOSE")
 _TRADE_FIELDS = ("id", "category", "side", "order_type", "status", "entry_price", "fill_price", "sl_initial",
                  "sl_current", "tp_initial", "tp", "trail_active", "qty", "qty_open", "leverage", "liq_price",
@@ -97,6 +98,7 @@ class AIRunner:
         self._busy = asyncio.Lock()  # one agent decision at a time
         self.current: dict | None = None  # LLM call in flight, for the dashboard's Status card
         self._tasks: set[asyncio.Task] = set()
+        self._silent: set[str] = set()  # agen yang gagalnya sudah dikabarkan
         self._no_data = False  # kegagalan data pasar sudah dikabarkan
         self.gaps = 0  # celah harga yang pernah mulai, ditambah BotRunner
         self.wait_price = _no_wait  # BotRunner memasang yang asli: tunggu harga live berikutnya
@@ -130,7 +132,8 @@ class AIRunner:
             return
         t = self.broker.active_trade()
         if t is not None and t.status == "OPEN":
-            if adverse_move(t.side, self._ticks, price, self.market.atr1h()):
+            recent = [x for x in self._ticks if x[0] >= t.filled_ts]  # harga sebelum posisi ada tidak dihitung
+            if adverse_move(t.side, recent, price, self.market.atr1h()):
                 self._dispatch_emergency(t, EMERGENCY_MOVE, price, now)
             elif near_sl(t.side, t.fill_price, t.sl_current, price):
                 self._dispatch_emergency(t, EMERGENCY_NEAR_SL, price, now)
@@ -143,6 +146,9 @@ class AIRunner:
                 self._spawn(self._locked(self._try_entry("REENTRY", STOP_HUNT, price, now, sl_event=pr)))
 
     async def on_5m_close(self, c5_closed: list[Candle], now: int, price: float) -> None:
+        """Volume emergency. At the turn of the hour it is left to the hourly check, which asks at the same moment."""
+        if now % HOUR < FIVE_MIN:
+            return
         t = self.broker.active_trade()
         if t is None or t.status != "OPEN" or not volume_spike(c5_closed) or not self._emergency_ok(t.id, now):
             return
@@ -580,6 +586,10 @@ class AIRunner:
     async def _check_failures(self, agent, name: str) -> None:
         if agent.consecutive_failures == FAILURE_ALERT:
             await self.notifier.send(fmt_error(f"{name} gagal menjawab {FAILURE_ALERT}x berturut-turut"))
+            self._silent.add(name)
+        elif agent.consecutive_failures == 0 and name in self._silent:
+            self._silent.discard(name)
+            await self.notifier.send(f"{name} menjawab lagi")
 
     async def _rejected(self, decision, reason: str, now: int, trade_id: int | None = None,
                         detail: dict | None = None, side: str | None = None) -> None:

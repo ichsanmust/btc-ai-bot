@@ -42,6 +42,7 @@ class FakeFeed:
         self.tick = Ticker(PRICE, PRICE, 0.0001, 5000.0, T0)
         self.mmr = 0.005
         self.requests: list[tuple[str, int, int]] = []
+        self.settled: list[Funding] | None = []  # riwayat funding; None = gagal diambil
 
     async def klines(self, interval, start, end):
         self.requests.append((interval, start, end))
@@ -52,6 +53,11 @@ class FakeFeed:
 
     async def funding(self):
         return self.fund
+
+    async def funding_history(self, start, end):
+        if self.settled is None:
+            raise RuntimeError("riwayat funding gagal")
+        return [f for f in self.settled if start < f.next_settle_ts <= end]
 
     async def maintenance_margin_rate(self):
         return self.mmr
@@ -767,3 +773,56 @@ async def test_stop_closes_notifier(session_factory):
     r, _, notifier, _ = make_runner(session_factory)
     await r.stop()
     assert notifier.closed
+
+
+async def test_funding_missed_while_down_is_charged_with_the_settled_rates(session_factory):
+    r, feed, _, _ = make_runner(session_factory)
+    t = r.ai_broker.open(order(), "FIRST", 72, T0)
+    set_last_tick(session_factory, T0 + 60)
+    s1, s2 = T0 + 3600, T0 + 3600 + 8 * 3600
+    now = s2 + 600
+    feed.settled = [Funding(0.0003, s1), Funding(-0.0001, s2)]
+    feed.candles["Min1"] = flat("Min1", T0, now)
+    await r.recover(now)
+    assert reload(session_factory, t.id).funding_usdt == pytest.approx(0.02 * PRICE * (0.0003 - 0.0001))
+    await r.recover(now)  # diulang: tidak dobel
+    assert reload(session_factory, t.id).funding_usdt == pytest.approx(0.02 * PRICE * (0.0003 - 0.0001))
+
+
+async def test_recovery_goes_on_without_the_funding_history(session_factory):
+    r, feed, notifier, _ = make_runner(session_factory)
+    t = r.ai_broker.open(order(), "FIRST", 72, T0)
+    set_last_tick(session_factory, T0 + 60)
+    feed.settled = None
+    feed.candles["Min1"] = flat("Min1", T0, T0 + 600) + [Candle(T0 + 600, PRICE, PRICE, 99_000, PRICE, 1)]
+    await r.recover(T0 + 700)
+    assert reload(session_factory, t.id).exit_reason == "SL"
+    assert sum("riwayat funding" in m for m in notifier.sent) == 1
+
+
+async def test_funding_rate_is_refreshed_until_the_settlement(session_factory):
+    r, feed, _, _ = make_runner(session_factory)
+    t = r.ai_broker.open(order(), "FIRST", 24, T0)
+    r.price = PRICE
+    await r._funding_step(T0 + 10)
+    feed.fund = Funding(0.0004, T0 + 3600)
+    await r._funding_step(T0 + 3550)
+    feed.fund = Funding(0.0009, T0 + 3600 + 8 * 3600)
+    await r._funding_step(T0 + 3601)
+    assert reload(session_factory, t.id).funding_usdt == pytest.approx(0.0004 * 0.02 * PRICE)
+
+
+async def test_failed_funding_refresh_keeps_the_last_rate(session_factory):
+    r, feed, _, _ = make_runner(session_factory)
+    t = r.ai_broker.open(order(), "FIRST", 24, T0)
+    r.price = PRICE
+    await r._funding_step(T0 + 10)
+
+    async def down():
+        raise RuntimeError("putus")
+
+    feed.funding = down
+    await r._funding_step(T0 + 3550)
+    with pytest.raises(RuntimeError):
+        await r._funding_step(T0 + 3601)
+    assert reload(session_factory, t.id).funding_usdt == pytest.approx(0.0001 * 0.02 * PRICE)

@@ -202,3 +202,21 @@ def test_set_sl_and_unrealized_r(broker, session_factory):
     with session_factory() as s:
         ev = s.query(TradeEvent).filter_by(kind="SL_MOVED").one()
     assert ev.actor == "Trailing Stop"
+
+
+def test_replay_exits_at_the_open_when_it_is_already_past_the_sl(broker, session_factory):
+    t = broker.open(order(), "FIRST", 24, NOW)
+    broker.replay_candle(candle(NOW + 60, 99_300, 99_400, 99_200, 99_350))
+    assert reload(session_factory, t.id).exit_price == pytest.approx(99_300 * 0.9998)
+    short = PaperBroker("T1", session_factory, FEES)
+    t = short.open(order("SHORT", sl=100_500, tp=99_000, liq=149_000.0), "T1", 24, NOW)
+    short.replay_candle(candle(NOW + 60, 100_700, 100_800, 100_600, 100_700))
+    assert reload(session_factory, t.id).exit_price == pytest.approx(100_700 * 1.0002)
+
+
+def test_funding_skips_a_position_filled_after_the_settlement(broker, session_factory):
+    t = broker.open(order(), "FIRST", 24, NOW)
+    broker.apply_funding(0.0001, 100_000.0, NOW + 30, settled_ts=NOW - 10)
+    assert reload(session_factory, t.id).funding_usdt == 0.0
+    broker.apply_funding(0.0001, 100_000.0, NOW + 30, settled_ts=NOW)
+    assert reload(session_factory, t.id).funding_usdt == pytest.approx(0.2)

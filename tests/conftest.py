@@ -14,6 +14,11 @@ def llm_key_file(tmp_path, monkeypatch):
     return path
 
 
+@pytest.fixture(autouse=True)
+def no_llm_retry_wait(monkeypatch):
+    monkeypatch.setattr("bot.ai.agents.RETRY_WAIT_S", 0, raising=False)
+
+
 @pytest.fixture
 def session_factory():
     engine = make_engine("sqlite://", poolclass=StaticPool)

@@ -86,10 +86,10 @@ RULES: tuple[Rule, ...] = (
          "Model yang menjawab Entry Agent dan Position Manager. Mengikuti koneksi AI yang aktif di Setting.",
          setting="llm_model"),
     _code("ai_failure", ENTRY, "Jawaban AI gagal",
-          lambda: f"dicoba maks {agents.ANSWER_TRIES} kali, peringatan setelah {agents.FAILURE_ALERT} gagal",
+          lambda: f"dicoba maks {agents.ANSWER_TRIES} kali, jeda {agents.RETRY_WAIT_S} detik, peringatan setelah {agents.FAILURE_ALERT} gagal",
           "Berlaku saat koneksi ke AI gagal atau jawabannya tidak bisa dibaca. Bila tetap gagal, tidak ada entry dan "
-          f"posisi terbuka ditahan. Gagal {agents.FAILURE_ALERT} kali berturut-turut mengirim peringatan Telegram.",
-          covers=("agents.ANSWER_TRIES", "agents.FAILURE_ALERT")),
+          f"posisi terbuka ditahan. Gagal {agents.FAILURE_ALERT} kali berturut-turut mengirim peringatan Telegram, dan kabar lagi saat AI menjawab kembali.",
+          covers=("agents.ANSWER_TRIES", "agents.RETRY_WAIT_S", "agents.FAILURE_ALERT")),
     _code("trend_filter", ENTRY, "Filter tren", lambda: "4 jam dan 1 hari harus searah",
           "Kode menilai tren 4 jam dan 1 hari sebelum bertanya ke AI. Bila tidak searah, AI tidak dipanggil, "
           "dan entry yang melawan tren ditolak. Tren 4 jam naik bila harga di atas EMA20 dan EMA20 di atas EMA50. "

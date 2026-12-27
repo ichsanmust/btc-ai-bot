@@ -44,6 +44,8 @@ CONTEXT_TRIES = 3  # candle untuk AI
 ARM_TRIES = 20  # candle 4 jam untuk level T1
 GAP_WAIT_S = 300  # harga live paling lama ditahan segini untuk memeriksa celah, lalu diproses lagi
 FETCH_TIMEOUT_S = 60  # satu kali mengambil candle 1 menit
+FUNDING_TIMEOUT_S = 15  # mengambil riwayat funding saat pemulihan
+FUNDING_LOOKBACK_S = 8 * H  # jarak antar funding paling lama di MEXC
 HOLE_TRIES = 3  # candle 1 menit yang bolong diminta ulang, lalu dilewati dengan peringatan
 _TF_NAME = {v: k for k, v in TF.items()}
 _TASK_JOB = {"AI hour close": "1h", "AI 5m close": "5m"}  # tugas latar yang dimulai sebuah pekerjaan berkala
@@ -456,11 +458,12 @@ class BotRunner:
                     raise CandleHoles("candle 1 menit tidak lengkap")
                 await self.notifier.send(fmt_error("sebagian candle 1 menit tidak tersedia, SL dan TP di menit itu "
                                                    "mungkin terlewat"))
+        due = await self._missed_funding(last, now)
         msgs: list[tuple[str, str, int, int]] = []
         try:
             for c in candles:
-                if self._funding is not None and self._funding.next_settle_ts <= c.time:
-                    self._settle(self._funding, c.open, c.time)
+                while due and due[0].next_settle_ts <= c.time:
+                    self._settle(due.pop(0), c.open, c.time)
                 end = min(c.time + 60, now)
                 part = _replayable(self.ai_broker, c)
                 if part is not None:
@@ -477,6 +480,25 @@ class BotRunner:
                 await self.notifier.send(text_)
                 self.hub.publish("activity", activity(actor, text_, ts, trade_id=trade_id))
                 trace_call(self.trace, "event", "order", text_.split("\n")[0], ts)
+
+    async def _missed_funding(self, last: int, now: int) -> list[Funding]:
+        """Settlements not charged yet up to `now`, oldest first, with the rates MEXC settled. Never raises: SL and
+        TP come first."""
+        known = self._funding
+        if known is not None and known.next_settle_ts > now:
+            return []
+        with self.session_factory() as s:
+            done = get_state(s, "funding_settled_ts")
+        start = last if done is None else max(done, last - FUNDING_LOOKBACK_S)
+        fallback = [known] if known is not None else []
+        try:
+            got = await asyncio.wait_for(self.feed.funding_history(start, now), FUNDING_TIMEOUT_S)
+        except Exception as e:
+            log.warning("funding history failed: %s: %s", type(e).__name__, e)
+            await self.notifier.send(fmt_error("riwayat funding gagal diambil, biaya funding di jeda itu mungkin "
+                                               "tidak tercatat"))
+            return fallback
+        return got + [f for f in fallback if all(f.next_settle_ts != g.next_settle_ts for g in got)]
 
     def _recovery_msgs(self, actor: str, events: list[BrokerEvent],
                        note: str) -> list[tuple[str, str, int, int]]:
@@ -572,11 +594,18 @@ class BotRunner:
         await self.notifier.send(msg)
 
     async def _funding_step(self, now: int) -> None:
-        """Apply funding once per settlement (remembered in bot_state), then load the next schedule."""
-        if self._funding is None:
-            self._funding = await self.feed.funding()
+        """Apply funding once per settlement (remembered in bot_state). The rate moves until it is settled, so it
+        is loaded again every minute; one failed refresh keeps the last one."""
         f = self._funding
-        if now < f.next_settle_ts or self.price is None or not self.synced():
+        if f is None or now < f.next_settle_ts:
+            try:
+                self._funding = await self.feed.funding()
+            except Exception as e:
+                if f is None:
+                    raise
+                log.warning("funding refresh failed: %s: %s", type(e).__name__, e)
+            return
+        if self.price is None or not self.synced():
             return
         self._settle(f, self.price, now)
         self._funding = await self.feed.funding()
@@ -586,10 +615,10 @@ class BotRunner:
         with self.session_factory() as s:
             done = get_state(s, "funding_settled_ts") or 0
             if f.next_settle_ts > done:
-                self.ai_broker.apply_funding(f.rate, price, now)
+                self.ai_broker.apply_funding(f.rate, price, now, f.next_settle_ts)
                 for eng in self._t1_engines():
                     try:  # gagal di satu akun: lewati akun itu, jangan ulang (dobel) funding akun lain
-                        eng.broker.apply_funding(f.rate, price, now)
+                        eng.broker.apply_funding(f.rate, price, now, f.next_settle_ts)
                     except Exception:
                         log.exception("%s funding failed", eng.account)
                 set_state(s, "funding_settled_ts", f.next_settle_ts)
@@ -628,8 +657,11 @@ class BotRunner:
         async def fetch_1m(start: int, end: int) -> list[Candle]:
             return closed_only(await self.feed.klines("Min1", start, end), 60, now)
 
+        async def fetch_funding(start: int, end: int) -> list[tuple[int, float]]:
+            return [(f.next_settle_ts, f.rate) for f in await self.feed.funding_history(start, end)]
+
         with self.session_factory() as s:
-            await resolve_counterfactuals(s, fetch_1m, self.ai_broker.fees, now)
+            await resolve_counterfactuals(s, fetch_1m, self.ai_broker.fees, now, fetch_funding)
 
     # ---- health ------------------------------------------------------------
     def health(self) -> dict:

@@ -203,3 +203,14 @@ def test_account_flows(session):
     f = account_flows(s, "AI", 1)
     assert f == {"balance": 1015.0, "start": 1000.0, "inflow": 20.0, "outflow": 5.0,
                  "fees": 2.0, "funding": 0.15, "closed": 2}
+
+
+def test_simulate_hold_counts_funding_until_the_exit():
+    cs = [c(NOW + 60 * i, 100_000, 100_100, 99_900, 100_050) for i in range(60)]
+    plain = hold(cs)
+    # sebelum terisi dan setelah keluar tidak dihitung; yang sebelum candle pertama memakai harga masuk
+    rates = [(NOW - 7200, 0.01), (NOW - 60, 0.0001), (NOW + 600, 0.0002), (NOW + 7200, 0.01)]
+    cost = 0.01 * 100_000 * (0.0001 + 0.0002) / 10.0
+    assert hold(cs, filled_ts=NOW - 3600, funding=rates) == pytest.approx(plain - cost)
+    short = dict(side="SHORT", sl=101_000.0, tp=98_000.0)
+    assert hold(cs, filled_ts=NOW - 3600, funding=rates, **short) == pytest.approx(hold(cs, **short) + cost)
