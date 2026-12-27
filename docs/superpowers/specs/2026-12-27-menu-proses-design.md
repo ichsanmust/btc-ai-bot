@@ -1,6 +1,6 @@
 # Menu Proses: apa yang sedang dikerjakan bot, dan aturan yang berlaku
 
-Status: Sedang dikerjakan (2026-12-27; pemilik memilih ruang kontrol 3D; task 1-6 selesai di branch `feat/menu-proses`, menunggu review akhir dan persetujuan merge)
+Status: Sedang dikerjakan (2026-12-27; pemilik memilih ruang kontrol 3D; task 1-6 selesai di branch `feat/menu-proses`, review akhir selesai, menunggu persetujuan merge)
 
 ## 1. Maksud
 

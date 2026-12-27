@@ -29,7 +29,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
-- `3922b0d`..`ef26f00` Menu **Proses**: ruang kontrol 3D dengan jadwal bot yang mengorbit AI, keadaan bot sekarang, linimasa aktivitas live, tahap keputusan, dan jadwal. Semua aturan tampil dengan nilai, penjelasan, dan cara mengubahnya (Setting atau kode), dan perubahannya tercatat otomatis. Hanya membaca: keputusan trading, prompt, dan nilai aturan tidak berubah. Aktivitas disimpan di memori, jadi mulai kosong setelah restart. Tidak ada tabel baru; catatan aturan disimpan di `bot_state`. Detail: [spec](superpowers/specs/2026-12-27-menu-proses-design.md). Deploy: belum
+- `3922b0d`..`5f17932` Menu **Proses**: ruang kontrol 3D dengan jadwal bot yang mengorbit AI, keadaan bot sekarang, linimasa aktivitas live, tahap keputusan, dan jadwal. Semua aturan tampil dengan nilai, penjelasan, dan cara mengubahnya (Setting atau kode), dan perubahannya tercatat otomatis. Hanya membaca: keputusan trading, prompt, dan nilai aturan tidak berubah. Aktivitas disimpan di memori, jadi mulai kosong setelah restart. Tidak ada tabel baru; catatan aturan disimpan di `bot_state`. Detail: [spec](superpowers/specs/2026-12-27-menu-proses-design.md). Deploy: belum
 
 ### Dokumen
 
