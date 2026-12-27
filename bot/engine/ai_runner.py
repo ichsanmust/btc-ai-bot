@@ -21,7 +21,7 @@ from bot.guard_text import guard_lines
 from bot.market.types import Candle
 from bot.models import Account, Counterfactual, Trade
 from bot.notifier import (
-    Notifier, fmt_brakes, fmt_closed, fmt_error, fmt_expired, fmt_filled, fmt_hold, fmt_manage,
+    Notifier, fmt_brakes, fmt_cancelled, fmt_closed, fmt_error, fmt_expired, fmt_filled, fmt_hold, fmt_manage,
     fmt_order, fmt_rejected, fmt_tp_released,
 )
 from bot.process_log import ProcessLog, trace_call
@@ -36,6 +36,7 @@ from bot.trailing import apply_trailing
 log = logging.getLogger(__name__)
 
 ACCOUNT = "AI"
+OWNER = "Pemilik"  # pelaku kejadian yang dijalankan dari Dashboard
 HOUR, FIVE_MIN = 3600, 300
 _TRADE_FIELDS = ("id", "category", "side", "order_type", "status", "entry_price", "fill_price", "sl_initial",
                  "sl_current", "tp_initial", "tp", "trail_active", "qty", "qty_open", "leverage", "liq_price",
@@ -442,6 +443,14 @@ class AIRunner:
                 s.add(Counterfactual(trade_id=trade_id, first_action=action, first_action_ts=now))
                 s.commit()
 
+    # ---- owner, from the Dashboard ---------------------------------------
+    async def close_manual(self, trade_id: int, price: float, now: int) -> None:
+        """Raises ValueError when the position is no longer open. An AI answer still under way finds it closed."""
+        await self._handle_events([self.broker.close(trade_id, price, now, reason="MANUAL", actor=OWNER)])
+
+    async def cancel_manual(self, trade_id: int, now: int) -> None:
+        await self._handle_events([self.broker.cancel(trade_id, now, OWNER)])
+
     # ---- broker events ---------------------------------------------------
     async def _handle_events(self, events: list[BrokerEvent]) -> None:
         msgs = self._event_msgs(events)
@@ -459,6 +468,8 @@ class AIRunner:
                 msgs.append((ev.actor, fmt_filled(t), ev.ts, t.id, True))
             elif ev.kind == "EXPIRED":
                 msgs.append((ev.actor, fmt_expired(t), ev.ts, t.id, True))
+            elif ev.kind == "CANCELLED":
+                msgs.append((ev.actor, fmt_cancelled(t), ev.ts, t.id, True))
             elif ev.kind in CLOSE_KINDS:
                 msgs.append((ev.actor, fmt_closed(t, balance=balance), ev.ts, t.id, True))
                 if ev.kind == "SL":

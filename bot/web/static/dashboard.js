@@ -10,7 +10,7 @@ const MAX_ACTIVITY = 50;
 const STATE_POLL_MS = 30000;
 const ACTION_LABEL = {
   HOLD: "TAHAN", TIGHTEN_SL: "PERKETAT SL", PARTIAL_CLOSE: "TUTUP 50%", RELEASE_TP: "LEPAS TP",
-  CLOSE_NOW: "TUTUP", SL_MOVED: "SL", TP_RELEASED: "LEPAS TP", PARTIAL: "TUTUP 50%", AI_CLOSE: "TUTUP",
+  CLOSE_NOW: "TUTUP", SL_MOVED: "SL", TP_RELEASED: "LEPAS TP", PARTIAL: "TUTUP 50%", AI_CLOSE: "TUTUP", MANUAL: "TUTUP",
 };
 const STATUS_LABEL = { PENDING: "menunggu Risk Guard", ACCEPTED: "diterima", REJECTED: "ditolak Risk Guard", FAILED: "gagal", NO_ACTION: "tanpa aksi" };
 
@@ -320,6 +320,28 @@ function renderHeadline(t) {
         : end("TP", t.tp, "right")));
 }
 
+/** Tombol pemilik: tutup posisi atau batalkan order limit, selalu dengan konfirmasi. */
+function manualActions(t, pending) {
+  const msg = el("span", { class: "error", role: "alert" });
+  const label = pending ? "Batalkan order" : "Tutup posisi";
+  return el("div", { class: "ai-actions" },
+    el("button", { class: "btn", type: "button", text: label, onclick: async (ev) => {
+      const btn = ev.currentTarget;
+      const again = "Bot tetap aktif dan bisa masuk lagi pada pengecekan jam berikutnya. Untuk menghentikan entry baru, matikan bot di Setting.";
+      if (!await confirmDialog(`${label} #${t.id}?`, pending ? `Order limit ${t.side} di ${fmtPrice(t.entry_price)} ditarik. ${again}`
+        : `Posisi ${t.side} ditutup di harga pasar sekarang. ${again}`, label)) return;
+      btn.disabled = true;
+      msg.textContent = "";
+      try {
+        await api(`/api/trades/${t.id}/${pending ? "cancel" : "close"}`, { body: {} });
+        await loadState();
+      } catch (e) {
+        btn.disabled = false;
+        msg.textContent = `Gagal: ${e.message}`;
+      }
+    } }), msg);
+}
+
 function renderAI(t) {
   renderHeadline(t);
   $("ai-card").hidden = !t;
@@ -337,7 +359,7 @@ function renderAI(t) {
     ["SL awal", fmtPrice(t.sl_initial)],
     ["TP awal", fmtPrice(t.tp_initial)],
     ...sizeRows(t),
-  ]), ageBar(t), reason].filter(Boolean));  // null akan tampil sebagai teks
+  ]), ageBar(t), reason, manualActions(t, pending)].filter(Boolean));  // null akan tampil sebagai teks
   const entryPrice = t.status === "PENDING" ? t.entry_price : t.fill_price;
   const trailing = t.trail_active || t.tp == null;
   const slLocked = t.sl_current != null && (t.side === "LONG" ? t.sl_current >= entryPrice : t.sl_current <= entryPrice);

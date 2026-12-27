@@ -1359,3 +1359,4 @@ td.sub { padding-left: 28px; }
 #detail-card.no-trade .pills, #detail-card.no-trade .chart-wrap, #detail-card.no-trade .legend, #detail-card.no-trade .cmp { display: none; }
 @media (pointer: coarse) { .full-answer summary, .check { min-height: 44px; } }
 .perf #curve-mode { display: flex; gap: 6px; padding: 0 18px 10px; }
+.ai-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 14px; }

@@ -449,6 +449,40 @@ async def post_period(request: Request):
         return {"id": p.id, "started_ts": p.started_ts}
 
 
+def _ai_trade(request: Request, trade_id: int):
+    """BotRunner, once the AI account's trade may be changed by hand. The baselines run on fixed rules only."""
+    runner = request.app.state.runner
+    with request.app.state.session_factory() as s:
+        t = s.get(Trade, trade_id)
+        if t is None:
+            raise HTTPException(404, "trade tidak ditemukan")
+        if t.account != "AI":
+            raise HTTPException(409, "hanya posisi AI yang bisa diubah manual")
+    if runner is None or runner.price is None or not runner.synced():
+        raise HTTPException(409, "harga live belum tersedia, coba lagi sebentar")
+    return runner
+
+
+@router.post("/trades/{trade_id}/close", dependencies=mutating)
+async def post_trade_close(request: Request, trade_id: int):
+    runner = _ai_trade(request, trade_id)
+    try:
+        await runner.ai.close_manual(trade_id, runner.price, _now())
+    except ValueError:
+        raise HTTPException(409, "posisi sudah tidak terbuka") from None
+    return {"ok": True}
+
+
+@router.post("/trades/{trade_id}/cancel", dependencies=mutating)
+async def post_trade_cancel(request: Request, trade_id: int):
+    runner = _ai_trade(request, trade_id)
+    try:
+        await runner.ai.cancel_manual(trade_id, _now())
+    except ValueError:
+        raise HTTPException(409, "order sudah terisi atau selesai") from None
+    return {"ok": True}
+
+
 BRAKE_RESET_TEXT = ("Daily Brake di-reset dari web\nEntry, rugi berturut, rugi harian, "
                     "dan cooldown SL dihitung ulang dari sekarang.")
 

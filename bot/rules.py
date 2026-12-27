@@ -202,6 +202,9 @@ RULES: tuple[Rule, ...] = (
     # ---- Paper Broker -----------------------------------------------------
     _code("limit_ttl", PAPER, "Umur order limit", lambda: f"{_num(broker.LIMIT_TTL / 3600)} jam",
           "Order limit yang belum terisi setelah selama ini dibatalkan.", covers=("broker.LIMIT_TTL",)),
+    _code("manual_close", PAPER, "Tutup manual", lambda: "hanya posisi AI",
+          "Pemilik bisa menutup posisi AI atau membatalkan order limitnya dari Dashboard, di harga pasar dengan fee dan "
+          "slippage biasa. Tidak memicu jeda setelah SL atau entry ulang, tetapi hasilnya ikut hitungan Daily Brake."),
     _setting("max_hold_hours", PAPER, "Maks lama posisi", "{} jam"),
     _setting("taker_fee_pct", PAPER, "Fee taker", "{}%", from_env=True),
     _setting("maker_fee_pct", PAPER, "Fee maker", "{}%", from_env=True),

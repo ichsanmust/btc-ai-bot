@@ -824,3 +824,33 @@ async def test_says_when_the_ai_answers_again(rig):
     await runner.on_hour_close(T0 + 3600 * 6, PRICE)
     await runner.on_hour_close(T0 + 3600 * 7, PRICE)
     assert back() == ["Entry Agent menjawab lagi"]
+
+
+async def test_manual_close_reports_and_starts_no_reentry(rig):
+    runner, broker, ea, pm, notifier, hub, _ = rig
+    t = await open_long(runner, ea)
+    await runner.close_manual(t.id, 99_500.0, T0 + 60)
+    assert broker.active_trade() is None and state(runner, "pending_reentry") is None
+    assert any("ditutup manual" in m for m in notifier.sent)
+    assert hub.msgs and any(k == "position" and d["trade"] is None for k, d in hub.msgs)
+
+
+async def test_manual_close_while_the_ai_answers_is_final(rig):
+    runner, broker, ea, pm, *_ = rig
+    t = await open_long(runner, ea)
+    pm.gate = asyncio.Event()
+    pm.answers.append(manage("TIGHTEN_SL", new_stop_loss=100_100))
+    task = asyncio.create_task(runner.on_hour_close(T0 + 3600, 100_800))
+    await until(lambda: pm.calls)
+    await runner.close_manual(t.id, 100_800.0, T0 + 3601)
+    pm.gate.set()
+    await task
+    assert broker.active_trade() is None and pm.marks[1001] == ("REJECTED", "trade_closed")
+
+
+async def test_manual_cancel_reports(rig):
+    runner, broker, ea, pm, notifier, *_ = rig
+    ea.answers.append(long_entry(entry=99_600.0, sl=99_000.0, tp=101_000.0))
+    await runner.on_hour_close(T0, PRICE)
+    await runner.cancel_manual(broker.active_trade().id, T0 + 60)
+    assert broker.active_trade() is None and any("dibatalkan" in m for m in notifier.sent)

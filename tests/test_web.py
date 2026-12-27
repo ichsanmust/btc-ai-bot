@@ -11,16 +11,17 @@ from bot.auth import COOKIE_NAME, set_password
 from bot.broker import FeeConfig, PaperBroker
 from bot.config import Env
 from bot.db import init_db, make_engine, make_session_factory
+from bot.engine.ai_runner import AIRunner
 from bot.engine.runner import BotRunner, LiveMarketView
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub
-from bot.models import Account, AIDecision, Counterfactual, EquitySnapshot, PaperPeriod, UserSession
+from bot.models import Trade, TradeEvent, Account, AIDecision, Counterfactual, EquitySnapshot, PaperPeriod, UserSession
 from bot.settings_store import set_state
 from bot.web import api
 from bot.web import ws as ws_mod
 from bot.web.app import STATIC, create_app
 from tests.conftest import NOW
-from tests.test_ai_runner import RecNotifier
+from tests.test_ai_runner import FakeAgent, FakeMarket, FakePM, RecNotifier
 from tests.test_runner import FakeFeed, RecAI, flat, order
 
 PW = "correct-horse-battery"
@@ -705,3 +706,49 @@ def test_pages_have_no_inline_script():
     for page in STATIC.glob("*.html"):
         for tag in re.findall(r"<script[^>]*>", page.read_text()):
             assert "src=" in tag, page.name
+
+
+def real_ai(rig, sf):
+    rig.runner.ai = AIRunner(sf, rig.ai_broker, FakeAgent(), FakePM(), rig.runner.notifier, rig.hub, FakeMarket(), rig.env)
+
+
+def test_close_ai_position_by_hand(rig, sf):
+    real_ai(rig, sf)
+    t = rig.ai_broker.open(order(), "FIRST", 24, NOW, price=100_000.0)
+    assert rig.client.post(f"/api/trades/{t.id}/close", headers=ORIGIN).status_code == 401
+    login(rig.client)
+    assert rig.client.post(f"/api/trades/{t.id}/close").status_code == 403  # tanpa Origin
+    assert rig.client.post(f"/api/trades/{t.id}/cancel", headers=ORIGIN).status_code == 409  # sudah terisi
+    rig.runner.synced = lambda: False
+    assert rig.client.post(f"/api/trades/{t.id}/close", headers=ORIGIN).status_code == 409  # harga tidak live
+    rig.runner.synced = lambda: True
+    rig.runner.price = 100_500.0
+    r = rig.client.post(f"/api/trades/{t.id}/close", headers=ORIGIN)
+    assert r.status_code == 200
+    with sf() as s:
+        t = s.get(Trade, t.id)
+        assert (t.status, t.exit_reason) == ("CLOSED", "MANUAL") and t.r_multiple > 0
+        assert s.query(TradeEvent).filter_by(trade_id=t.id, kind="MANUAL").one().actor == "Pemilik"
+    assert rig.client.post(f"/api/trades/{t.id}/close", headers=ORIGIN).status_code == 409
+
+
+def test_cancel_ai_limit_order_by_hand(rig, sf):
+    real_ai(rig, sf)
+    login(rig.client)
+    t = rig.ai_broker.open(order(order_type="LIMIT", entry=99_000.0, sl=98_500.0, tp=100_000.0), "FIRST", 24, NOW)
+    rig.runner.synced = lambda: True
+    rig.runner.price = 100_500.0
+    assert rig.client.post(f"/api/trades/{t.id}/close", headers=ORIGIN).status_code == 409  # belum terisi
+    assert rig.client.post(f"/api/trades/{t.id}/cancel", headers=ORIGIN).status_code == 200
+    with sf() as s:
+        assert s.get(Trade, t.id).status == "CANCELLED"
+    assert rig.ai_broker.active_trade() is None
+
+
+def test_baseline_trades_cannot_be_closed_by_hand(rig):
+    login(rig.client)
+    t = rig.t1_broker.open(order(), "T1", 24, NOW, price=100_000.0)
+    rig.runner.synced = lambda: True
+    rig.runner.price = 100_500.0
+    assert rig.client.post(f"/api/trades/{t.id}/close", headers=ORIGIN).status_code == 409
+    assert rig.t1_broker.active_trade() is not None

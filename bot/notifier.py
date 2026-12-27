@@ -191,6 +191,10 @@ def fmt_expired(trade) -> str:
     return _head(trade, f"order {trade.order_type.lower()} {_px(trade.entry_price)} kedaluwarsa")
 
 
+def fmt_cancelled(trade) -> str:
+    return _head(trade, f"order {trade.order_type.lower()} {_px(trade.entry_price)} dibatalkan manual")
+
+
 def fmt_closed(trade, balance: float | None = None) -> str:
     r = trade.r_multiple if trade.r_multiple is not None else 0.0
     entry = trade.fill_price if getattr(trade, "fill_price", None) is not None else trade.entry_price

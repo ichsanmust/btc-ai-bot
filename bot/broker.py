@@ -26,7 +26,7 @@ class FeeConfig:
 
 @dataclass
 class BrokerEvent:
-    kind: str  # FILLED, EXPIRED, SL, TP, TRAIL, LIQUIDATION, TIME, AI_CLOSE, PARTIAL, SL_MOVED, TP_RELEASED
+    kind: str  # FILLED, EXPIRED, SL, TP, TRAIL, LIQUIDATION, TIME, AI_CLOSE, MANUAL, CANCELLED, PARTIAL, SL_MOVED, TP_RELEASED
     trade_id: int
     price: float
     ts: int
@@ -174,11 +174,23 @@ class PaperBroker:
             return events
 
     def close(self, trade_id: int, price: float, now: int, reason: str = "AI_CLOSE",
-              decision_id: int | None = None) -> BrokerEvent:
+              decision_id: int | None = None, actor: str = "Paper Broker") -> BrokerEvent:
         with self.session_factory() as s:
             t = self._get_open(s, trade_id)
-            ev = self._close(s, t, self._slip(t, price), self.fees.taker_pct, reason, now,
+            ev = self._close(s, t, self._slip(t, price), self.fees.taker_pct, reason, now, actor,
                              decision_id=decision_id)
+            s.commit()
+            return ev
+
+    def cancel(self, trade_id: int, now: int, actor: str) -> BrokerEvent:
+        """Withdraw a limit order that has not been filled."""
+        with self.session_factory() as s:
+            t = s.get(Trade, trade_id)
+            if t is None or t.status != "PENDING":
+                raise ValueError(f"trade {trade_id} tidak PENDING")
+            t.status = "CANCELLED"
+            t.closed_ts = now
+            ev = self._log(s, t, "CANCELLED", now, t.entry_price, actor)
             s.commit()
             return ev
 
