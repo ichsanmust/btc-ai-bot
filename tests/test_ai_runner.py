@@ -854,3 +854,17 @@ async def test_manual_cancel_reports(rig):
     await runner.on_hour_close(T0, PRICE)
     await runner.cancel_manual(broker.active_trade().id, T0 + 60)
     assert broker.active_trade() is None and any("dibatalkan" in m for m in notifier.sent)
+
+
+async def test_manual_close_is_not_scored_as_the_position_managers_result(rig):
+    from bot.performance import performance_summary, resolve_counterfactuals
+    runner, broker, ea, *_ = rig
+    t = await open_long(runner, ea)
+    runner._counterfactual(t.id, "TIGHTEN_SL", T0 + 60)
+    await runner.close_manual(t.id, 99_600.0, T0 + 120)
+
+    async def candles(a, b):
+        return [Candle(T0 + 300, 100_000, 102_000, 100_000, 102_000, 1)]
+    with runner.session_factory() as s:
+        await resolve_counterfactuals(s, candles, broker.fees, T0 + 7200)
+        assert performance_summary(s, None)["manage_vs_hold"]["total"]["trades"] == 0

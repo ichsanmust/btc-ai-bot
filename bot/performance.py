@@ -142,7 +142,8 @@ def _delta(rows: list[Counterfactual]) -> dict:
 
 def _manage_vs_hold(session: Session, period_id: int | None) -> dict:
     q = (session.query(Counterfactual).join(Trade, Trade.id == Counterfactual.trade_id)
-         .filter(Counterfactual.resolved.is_(True)))
+         .filter(Counterfactual.resolved.is_(True),
+                 func.coalesce(Trade.exit_reason, "") != "MANUAL"))  # hasilnya ditentukan pemilik, bukan Position Manager
     if period_id is not None:
         q = q.filter(Trade.period_id == period_id)
     rows = q.all()

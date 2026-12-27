@@ -752,3 +752,14 @@ def test_baseline_trades_cannot_be_closed_by_hand(rig):
     rig.runner.price = 100_500.0
     assert rig.client.post(f"/api/trades/{t.id}/close", headers=ORIGIN).status_code == 409
     assert rig.t1_broker.active_trade() is not None
+
+
+def test_manual_close_needs_a_new_live_price(rig, sf, monkeypatch):
+    real_ai(rig, sf)
+    monkeypatch.setattr("bot.web.api.LIVE_PRICE_TIMEOUT_S", 0.05)
+    login(rig.client)
+    t = rig.ai_broker.open(order(), "FIRST", 24, NOW, price=100_000.0)
+    rig.runner.price = 100_500.0
+    rig.runner._price_at = int(time.time()) - 55  # masih dianggap sinkron, tetapi harganya sudah lama
+    r = rig.client.post(f"/api/trades/{t.id}/close", headers=ORIGIN)
+    assert r.status_code == 409 and rig.ai_broker.active_trade() is not None
