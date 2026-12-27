@@ -1,7 +1,7 @@
 // Ruang kontrol 3D (Three.js): inti AI dari titik, empat jadwal mengorbit, dan harga masuk sebagai titik kecil.
 import * as THREE from "/static/vendor/three.module.min.js";
 import {
-  CORE_RADIUS, createRunner, ELEVATION, fitView, FOV, orbitAngle, orbitsFor, PRICE_DOTS, priceRadius,
+  centerAt, CORE_RADIUS, createRunner, ELEVATION, fitView, FOV, orbitAngle, orbitsFor, PRICE_DOTS, priceRadius,
   randomDirection, spherePoints,
 } from "/static/scene-common.js";
 import { PALETTE } from "/static/shell.js";
@@ -25,7 +25,8 @@ export function createScene(canvas, { jobs, now, onStats, onLost }) {
   if (!document.createElement("canvas").getContext("webgl2")) throw new Error("WebGL 2 tidak tersedia");
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "low-power" });
   renderer.setClearColor(PALETTE.card, 0);
-  let ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+  const fullRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+  let ratio = fullRatio;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 50);
@@ -74,6 +75,7 @@ export function createScene(canvas, { jobs, now, onStats, onLost }) {
   let busy = false;
   let heat = 0;
   let time = 0;
+  let distance = 0;
 
   function draw(dt, turn, still) {
     time += dt;
@@ -110,6 +112,8 @@ export function createScene(canvas, { jobs, now, onStats, onLost }) {
     dots.needsUpdate = true;
 
     group.rotation.y = turn;
+    const { clientWidth: w, clientHeight: h } = canvas;
+    camera.setViewOffset(w, h, 0, (-centerAt(turn, distance) * h) / 2, w, h);  // memperbarui matriks proyeksi
     renderer.render(scene, camera);
     return { calls: renderer.info.render.calls, points: pos.count, ratio };
   }
@@ -124,7 +128,16 @@ export function createScene(canvas, { jobs, now, onStats, onLost }) {
     }
   }
 
-  const runner = createRunner(canvas, { draw, degrade, onStats });
+  function restore() {
+    if (core.geometry.attributes.position.count < CORE_POINTS) {
+      buildCore(CORE_POINTS);
+    } else if (ratio < fullRatio) {
+      ratio = fullRatio;
+      resize();
+    }
+  }
+
+  const runner = createRunner(canvas, { draw, degrade, restore, onStats });
 
   function resize() {
     const { clientWidth: w, clientHeight: h } = canvas;
@@ -132,10 +145,10 @@ export function createScene(canvas, { jobs, now, onStats, onLost }) {
     renderer.setPixelRatio(ratio);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    const { d, shift } = fitView(camera.aspect);
+    const { d } = fitView(camera.aspect);
+    distance = d;
     camera.position.set(0, d * Math.sin(ELEVATION), d * Math.cos(ELEVATION));
     camera.lookAt(0, 0, 0);
-    camera.setViewOffset(w, h, 0, (-shift * h) / 2, w, h);  // memperbarui matriks proyeksi
     runner.refresh();
   }
 

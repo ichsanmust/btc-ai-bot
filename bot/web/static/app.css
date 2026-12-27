@@ -1243,6 +1243,8 @@ td.sub { padding-left: 28px; }
 /* nama, ikon i, dan tanda Baru satu alur teks, supaya ikon tidak turun sendirian */
 .pr-rule-name { font-weight: 600; }
 .pr-rule-name .info, .pr-rule-name .pr-new { display: inline-flex; margin-left: 8px; vertical-align: 1px; }
+.pr-nowrap { white-space: nowrap; }
+.pr-nowrap .info-tip { white-space: normal; }
 .pr-rule-value { display: flex; flex-direction: column; text-align: right; overflow-wrap: anywhere; }
 .pr-rule-live { color: var(--text-soft); font-size: var(--fs-xs); }
 .pr-rule-how { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: var(--fs-xs); }
@@ -1264,11 +1266,10 @@ td.sub { padding-left: 28px; }
   .pr-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .pr-left { grid-column: 1; grid-row: 1; }
   .pr-right { grid-column: 2; grid-row: 1; }
-  .pr-live { flex: 1 1 auto; }
-  .pr-events { flex: 1 1 320px; height: 0; min-height: 320px; }
-  .pr-scene canvas { height: 360px; }
+  .pr-top { align-items: start; }
+  .pr-events { height: auto; max-height: 600px; }
+  .pr-scene canvas { height: 340px; }
   /* tanpa gambar: keadaan selebar halaman, tahap dan aktivitas berjajar */
-  .pr-top:has(#scene-box[hidden]) { align-items: stretch; }
   .pr-top:has(#scene-box[hidden]) .pr-col { display: contents; }
   .pr-top:has(#scene-box[hidden]) .pr-now {
     grid-column: 1 / -1; grid-row: 1;
@@ -1302,7 +1303,7 @@ td.sub { padding-left: 28px; }
 }
 /* iPhone (tegak dan mendatar): gambar lebih pendek supaya halaman tetap bisa digulir */
 @media (max-width: 767px), (max-height: 500px) {
-  .pr-scene canvas { height: 270px; }
+  .pr-scene canvas { height: 230px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .proses *, .proses *::before, .proses *::after { animation: none !important; transition: none !important; }

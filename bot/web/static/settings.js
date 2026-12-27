@@ -155,8 +155,10 @@ function openFromHash() {
   if (!location.hash.startsWith("#s-")) return;
   const form = $("settings-form");
   const key = location.hash.slice(3);
+  const input = document.getElementById("s-" + key);  // form.elements[key] bisa bukan isian (mis. "length")
+  if (!input) return;
   revealField(form, key);
-  form.elements[key]?.scrollIntoView({ block: "center" });
+  input.scrollIntoView({ block: "center" });
 }
 
 async function loadSettings() {

@@ -1,6 +1,6 @@
 // Cadangan tanpa WebGL: gambar yang sama di canvas 2D, dengan proyeksi sederhana.
 import {
-  CORE_RADIUS, createRunner, ELEVATION, fitView, FOV, onRing, orbitAngle, orbitsFor, PRICE_DOTS, priceRadius,
+  centerAt, CORE_RADIUS, createRunner, ELEVATION, fitView, FOV, onRing, orbitAngle, orbitsFor, PRICE_DOTS, priceRadius,
   randomDirection, spherePoints,
 } from "/static/scene-common.js";
 import { PALETTE } from "/static/shell.js";
@@ -10,13 +10,14 @@ const CORE_POINTS = 500;
 export function createScene(canvas, { jobs, now, onStats }) {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("canvas 2D tidak tersedia");
-  let ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+  const fullRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+  let ratio = fullRatio;
   let base = spherePoints(CORE_POINTS);
   const orbits = orbitsFor(jobs).map((o) => ({ ...o, flash: 0, travel: 1 }));
   const prices = Array.from({ length: PRICE_DOTS }, () => ({ p: 1, dir: [0, 0, 0] }));
   let busy = false;
   let time = 0;
-  let view = null;  // {w, h, d, shift, focal}
+  let view = null;  // {w, h, d, shift, focal}; shift diisi tiap gambar
 
   function project([x, y, z], turn) {
     const xr = x * Math.cos(turn) + z * Math.sin(turn);
@@ -37,6 +38,7 @@ export function createScene(canvas, { jobs, now, onStats }) {
   function draw(dt, turn, still) {
     if (!view) return { calls: 0, points: 0, ratio };
     time += dt;
+    view.shift = centerAt(turn, view.d);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, view.w, view.h);
     ctx.lineWidth = 1;
@@ -84,7 +86,16 @@ export function createScene(canvas, { jobs, now, onStats }) {
     }
   }
 
-  const runner = createRunner(canvas, { draw, degrade, onStats });
+  function restore() {
+    if (base.length < CORE_POINTS * 3) {
+      base = spherePoints(CORE_POINTS);
+    } else if (ratio < fullRatio) {
+      ratio = fullRatio;
+      resize();
+    }
+  }
+
+  const runner = createRunner(canvas, { draw, degrade, restore, onStats });
 
   function resize() {
     const { clientWidth: w, clientHeight: h } = canvas;

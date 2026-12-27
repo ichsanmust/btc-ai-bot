@@ -415,7 +415,7 @@ def test_ui_pages_and_assets_served(rig):
     r = c.get("/static/vendor/lightweight-charts.standalone.production.js")
     assert r.status_code == 200 and "LightweightCharts" in r.text
     for name in ("app.css", "shell.js", "chart.js", "dashboard.js", "labels.js", "status-card.js", "audit.js", "performance.js",
-                 "settings.js", "setting-fields.js", "process.js", "info.js"):
+                 "settings.js", "setting-fields.js", "process.js", "process-logic.js", "info.js"):
         assert c.get(f"/static/{name}").status_code == 200, name
     pages = {"/audit": ("/static/audit.js", 'id="trades"'),
              "/performance": ("/static/performance.js", 'id="curve"'),
@@ -571,3 +571,12 @@ def test_brake_reset_clears_counters_and_announces(rig, monkeypatch):
     after = rig.client.get("/api/state").json()["brakes"]
     assert after == r.json()
     assert len(rig.runner.notifier.sent) == 1 and rig.runner.notifier.sent[0].startswith("Daily Brake di-reset dari web\n")
+
+
+def test_static_files_are_revalidated(rig):
+    """Sesudah deploy, browser tidak boleh mencampur file JS lama dan baru: selalu tanya server, 304 bila sama."""
+    c = rig.client
+    r = c.get("/static/shell.js")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+    again = c.get("/static/shell.js", headers={"if-none-match": r.headers["etag"]})
+    assert again.status_code == 304 and again.headers["cache-control"] == "no-cache" and again.content == b""

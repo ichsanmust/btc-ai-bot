@@ -1,5 +1,7 @@
 // Halaman Proses: apa yang sedang dikerjakan bot. Hanya membaca; judul keadaan selalu dari server (/api/process).
 import { infoIcon } from "/static/info.js";
+import { MAX_ROWS, mayRefetchPast, messageTracker, pickRun, plain, rememberRun, timelineList,
+  TRIGGER_LABEL } from "/static/process-logic.js";
 import { ORBITS } from "/static/scene-common.js";
 import { FIELDS } from "/static/setting-fields.js";
 import { api, connectWs, el, fmtPrice, fmtR, fmtWib, initShell } from "/static/shell.js";
@@ -7,8 +9,7 @@ import { api, connectWs, el, fmtPrice, fmtR, fmtWib, initShell } from "/static/s
 const REFETCH_MS = 500;
 const POLL_MS = 60000;
 const POSITION_MS = 10000;  // R dan jarak pemicu disegarkan paling cepat tiap sekian selama ada posisi
-const MAX_ROWS = 50;
-const MAX_RUNS = 10;
+const MAX_PRICE_MINUTES = 1440;
 const NEW_RULE_S = 7 * 86400;
 // Ruang kontrol, dicoba berurutan: 3D, lalu 2D bila WebGL tidak ada atau Three.js gagal dimuat.
 const SCENE_MODULES = ["/static/process-scene.js", "/static/process-scene-2d.js"];
@@ -16,9 +17,6 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 const HEADLINE_LABEL = { problem: "Masalah", ai: "AI menjawab", off: "Nonaktif", blocked: "Ditahan",
   position: "Posisi terbuka", order: "Order menunggu", wait: "Menunggu" };
-// Sama dengan TRIGGER_LABEL di bot/web/process.py.
-const TRIGGER_LABEL = { HOUR_CLOSE: "cek per jam", EMERGENCY_MOVE: "harga berbalik cepat",
-  EMERGENCY_VOLUME: "volume melonjak", EMERGENCY_NEAR_SL: "dekat stop loss", STOP_HUNT: "re-entry setelah stop loss" };
 const STAGE_LABEL = { wait: "Menunggu", run: "Berjalan", pass: "Lolos", stop: "Berhenti", skip: "Dilewati" };
 const EVENT_LABEL = { job: "Jadwal", ai: "AI", rule: "Aturan", order: "Order", setting: "Setting" };
 const SOURCE_LABEL = { setting: "Setting", code: "Kode", ai: "Kode, dinilai AI" };
@@ -95,7 +93,8 @@ function countdown() {
   }
   if (h.next_ts == null) return ["", ""];
   const left = h.next_ts - serverNow();
-  if (left <= 0 && view.connected) refetchSoon();
+  if (left <= 0 && view.connected
+    && mayRefetchPast({ now: Date.now(), fetchedAt, hidden: document.hidden, inFlight })) refetchSoon();
   const expiry = h.state === "order" || (h.state === "off" && !view.data.position);
   return [expiry ? "Batal otomatis dalam" : "Pengecekan berikutnya dalam", clock(left)];
 }
@@ -141,6 +140,7 @@ function skipReason(run, stage) {
 function stageRow(run, s) {
   let text = s.text || (s.state === "skip" ? skipReason(run, s) : "");
   if (text === STAGE_LABEL[s.state]) text = "";  // "Lolos" tidak perlu ditulis dua kali
+  text = plain(text);
   return el("li", { class: `pr-stage is-${s.state}` },
     el("span", { class: "pr-mark", "aria-hidden": "true" }),
     el("span", { class: "pr-stage-name", text: s.name }),
@@ -233,12 +233,6 @@ function renderLiveRow() {
   if (list.firstChild !== liveRow) list.prepend(liveRow);
 }
 
-function rememberRun(run) {
-  if (!run || run.ended_ts == null) return;
-  view.runs.set(`${run.kind}|${run.started_ts}`, run);
-  while (view.runs.size > MAX_RUNS) view.runs.delete(view.runs.keys().next().value);
-}
-
 /** Satu run yang selesai jadi satu baris: hasil singkat dan tahap yang lolos. */
 function runRow(key, run) {
   const stop = run.stages.find((s) => s.state === "stop");
@@ -246,8 +240,8 @@ function runRow(key, run) {
   const agent = by("manage") || by("entry");
   const guard = by("guard");
   let title = "Pengecekan selesai";
-  if (stop) title = `Berhenti di ${stop.name}${stop.text ? `: ${stop.text}` : ""}`;
-  else if (agent) title = `${agent.name}: ${agent.text}${guard ? `, ${guard.text.toLowerCase()}` : ""}`;
+  if (stop) title = `Berhenti di ${stop.name}${stop.text ? `: ${plain(stop.text)}` : ""}`;
+  else if (agent) title = `${agent.name}: ${plain(agent.text)}${guard ? `, ${guard.text.toLowerCase()}` : ""}`;
   const passed = run.stages.filter((s) => s.state === "pass").map((s) => s.name);
   return { key: `run|${key}`, ts: run.started_ts, tone: stop ? "stop" : "pass", title,
     sub: [`Pengecekan ${triggerLabel(run.trigger)}`, passed.length ? `lolos ${passed.join(", ")}` : ""].filter(Boolean).join(", ") };
@@ -266,10 +260,9 @@ function inRun(e) {
 function timelineRows() {
   const runs = [...view.runs].map(([key, run]) => runRow(key, run));
   const events = view.events.filter((e) => !inRun(e)).map((e) => ({ key: `${e.ts}|${e.kind}|${e.text}`, ts: e.ts,
-    tone: e.kind, title: e.text, sub: EVENT_LABEL[e.kind] || e.kind }));
-  const prices = [...view.prices].map(([minute, p]) => ({ key: `p${minute}`, ts: p.ts, tone: "price",
-    title: `${p.count} harga diterima`, sub: "" }));
-  return [...runs, ...events, ...prices].sort((a, b) => b.ts - a.ts).slice(0, MAX_ROWS);
+    tone: e.kind, title: plain(e.text), sub: EVENT_LABEL[e.kind] || e.kind }));
+  const prices = [...view.prices].map(([minute, p]) => ({ minute, ...p }));
+  return timelineList([...runs, ...events], prices);
 }
 
 function renderEvents(animate) {
@@ -289,6 +282,7 @@ function renderEvents(animate) {
       node.addEventListener("animationend", () => node.classList.remove("is-new"));
       rowNodes.set(row.key, node);
     }
+    setText(node.firstChild, fmtWib(row.ts));  // baris harga gabungan memakai waktu terbarunya
     setText(node.lastChild.firstChild, row.title);
     setText(node.lastChild.lastChild, row.sub);
     keep.add(row.key);
@@ -305,7 +299,7 @@ function addPrice(price, ts) {
   const row = view.prices.get(minute);
   if (row) row.count += 1;
   else view.prices.set(minute, { ts, count: 1 });
-  while (view.prices.size > MAX_ROWS) view.prices.delete(view.prices.keys().next().value);
+  while (view.prices.size > MAX_PRICE_MINUTES) view.prices.delete(view.prices.keys().next().value);
   renderEvents(true);
 }
 
@@ -325,14 +319,26 @@ function ruleLink(rule) {
   return el("a", { class: "pr-setlink", href, "aria-label": `Setting, ubah ${rule.name}`, text: "Setting" });
 }
 
+/** Nama diikuti ikon info; ikonnya menempel pada kata terakhir supaya tidak turun sendirian ke baris baru. */
+function withInfo(name, info) {
+  if (!info) return [el("span", { text: name })];
+  const cut = name.lastIndexOf(" ") + 1;
+  return [el("span", {}, name.slice(0, cut),
+    el("span", { class: "pr-nowrap" }, name.slice(cut), infoIcon(name, info)))];
+}
+
+const liveNodes = new Map();  // id aturan -> teks "Sekarang ..."
+
 function ruleRow(rule) {
   const info = rule.info || fieldInfo.get(rule.setting);
+  const live = el("span", { class: "pr-rule-live", text: rule.live ? `Sekarang ${rule.live}` : "" });
+  liveNodes.set(rule.id, live);
   return el("li", { class: "pr-rule" },
-    el("div", { class: "pr-rule-name" }, el("span", { text: rule.name }), info ? infoIcon(rule.name, info) : null,
+    el("div", { class: "pr-rule-name" }, withInfo(rule.name, info),
       isNew(rule) ? el("span", { class: "st-badge pr-new", text: "Baru" }) : null),
     el("div", { class: "pr-rule-value" },
       rule.value == null ? null : el("span", { text: rule.value }),
-      rule.live ? el("span", { class: "pr-rule-live", text: `Sekarang ${rule.live}` }) : null),
+      live),
     el("div", { class: "pr-rule-how" }, ruleLink(rule),
       rule.changed ? el("span", { class: "muted", text: `${fmtWib(rule.changed.ts, true)}, ${changeText(rule.changed)}` }) : null));
 }
@@ -340,7 +346,12 @@ function ruleRow(rule) {
 function renderRules() {
   const rules = view.data.rules.filter((r) => view.filter === "all" || (view.filter === "setting") === (r.source === "setting"));
   setText($("rules-count"), `${rules.length} aturan`);
-  if (!changed("rules", [view.filter, rules])) return;
+  // nilai "Sekarang" diganti di tempat: menyusun ulang daftar menghilangkan fokus dan kotak info yang terbuka
+  if (!changed("rules", [view.filter, rules.map(({ live, ...rest }) => [rest, !!live])])) {
+    for (const r of rules) if (r.live) setText(liveNodes.get(r.id), `Sekarang ${r.live}`);
+    return;
+  }
+  liveNodes.clear();
   const groups = new Map();
   for (const r of rules) {
     if (!groups.has(r.group)) groups.set(r.group, []);
@@ -368,7 +379,7 @@ function renderJobs() {
       const nodes = { last: el("span", { class: "pr-job-last" }), next: el("span", { class: "num pr-job-next" }) };
       jobNodes.set(j.name, nodes);
       return el("li", { class: "pr-job" },
-        el("div", { class: "pr-rule-name" }, el("span", { text: j.label }), infoIcon(j.label, j.info)),
+        el("div", { class: "pr-rule-name" }, withInfo(j.label, j.info)),
         nodes.next,
         el("span", { class: "muted", text: every(j.every) }),
         nodes.last);
@@ -484,29 +495,38 @@ function startScene() {
 let seq = 0;
 let soon = 0;
 let fetchedAt = 0;
+let inFlight = 0;
+const traced = messageTracker();
 
 async function refetch() {
   const mine = ++seq;
   fetchedAt = Date.now();
+  const overtaken = traced.since();
   let data;
+  inFlight += 1;
   try {
     data = await api("/api/process");
   } catch (e) {
     console.warn("process:", e.message);
     if (!view.data) setText($("now-title"), "Data belum bisa diambil");
     return;
+  } finally {
+    inFlight -= 1;
   }
   if (mine !== seq) return;  // jawaban lama
   const first = !view.data;
   view.data = data;
   view.offset = data.now - Date.now() / 1000;
   view.lastData = data.now;
-  view.run = data.run;
-  rememberRun(data.run);
+  const stale = overtaken();
+  view.run = pickRun(view.run, data.run, stale);
+  if (stale) refetchSoon();
+  rememberRun(view.runs, data.run);
   view.events = data.events;
   view.price = data.position?.price ?? view.price;
   if (data.headline.state !== "ai") view.ai = null;
   renderNow();
+  renderConnection();  // banner terputus ikut waktu data yang baru diterima
   renderStages();
   renderPosition();
   renderEvents(false);
@@ -528,7 +548,7 @@ function onTrace(t) {
     const names = view.data.run?.stages;
     if (!names) return refetchSoon();
     view.run = { ...t.run, stages: names.map(({ id, name }) => ({ id, name, ...t.run.stages[id] })) };
-    rememberRun(view.run);
+    rememberRun(view.runs, view.run);
     renderStages();
     renderEvents(true);
     if (t.run.ended_ts != null) refetchSoon();
@@ -566,6 +586,7 @@ function onMessage({ type, data }) {
     renderJobNext();
     return;
   }
+  if (type === "trace" && (data.run || data.stage)) traced.note();
   if (!view.data) return;
   view.lastData = serverNow();
   if (type === "tick") {

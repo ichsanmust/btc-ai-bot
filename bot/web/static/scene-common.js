@@ -25,10 +25,7 @@ export function onRing(o, a, scale = 1) {
   return [x1, y1 * Math.cos(o.tiltX) - z * Math.sin(o.tiltX), y1 * Math.sin(o.tiltX) + z * Math.cos(o.tiltX)];
 }
 
-/**
- * Jarak kamera dan geseran tegak supaya semua orbit muat di canvas, pada putaran (geser) mana pun.
- * `shift` dalam satuan setengah tinggi canvas.
- */
+/** Jarak kamera supaya semua orbit muat di canvas, pada putaran (geser) mana pun. */
 export function fitView(aspect) {
   const t = Math.tan((FOV * Math.PI) / 360);
   const [sin, cos] = [Math.sin(ELEVATION), Math.cos(ELEVATION)];
@@ -48,8 +45,27 @@ export function fitView(aspect) {
       // tepi samping terjauh cincin yang dilihat berperspektif ada agak di depan, bukan tepat di samping
       wide = Math.max(wide, rho / (Math.sqrt((d - y * sin) ** 2 - (rho * cos) ** 2) * t * aspect));
     }
-    if ((high - low <= 1.84 && wide <= 0.93) || d > 30) return { d, shift: (high + low) / 2 };
+    if ((high - low <= 1.84 && wide <= 0.93) || d > 30) return { d };
   }
+}
+
+const RING_POINTS = ORBITS.flatMap((o) => Array.from({ length: 96 }, (_, i) => onRing(o, (i / 96) * Math.PI * 2)));
+
+/**
+ * Geseran tegak supaya orbit pada putaran ini berada di tengah canvas (satuan setengah tinggi, ke atas positif).
+ * Dihitung tiap gambar: ruang kosongnya berbeda-beda menurut putaran.
+ */
+export function centerAt(turn, d) {
+  const t = Math.tan((FOV * Math.PI) / 360);
+  const [sin, cos] = [Math.sin(ELEVATION), Math.cos(ELEVATION)];
+  let [low, high] = [Infinity, -Infinity];
+  for (const [x, y, z] of RING_POINTS) {
+    const zr = z * Math.cos(turn) - x * Math.sin(turn);
+    const ny = (y * cos - zr * sin) / ((d - (y * sin + zr * cos)) * t);
+    low = Math.min(low, ny);
+    high = Math.max(high, ny);
+  }
+  return (high + low) / 2;
 }
 
 /** Titik tersebar rata di bola berjari-jari 1. */
@@ -74,11 +90,39 @@ export function randomDirection() {
 export const priceRadius = (p) => 3.5 - 2.65 * p * p;
 
 /**
+ * Kapan kualitas gambar diturunkan atau dikembalikan, dari jumlah gambar tiap detik. Browser yang menahan jendela yang
+ * tertutup sebagian terlihat seperti perangkat lambat, jadi penurunan tidak permanen; tiap kali pulih, syarat pulih
+ * berikutnya digandakan supaya perangkat yang memang lambat tidak bolak-balik.
+ */
+export function qualityGovernor() {
+  let slow = 0;
+  let good = 0;
+  let need = 5;
+  let steps = 0;
+  return (fps) => {
+    if (fps <= 5) return null;  // browser menahan putaran (jendela tertutup), bukan perangkat yang lambat
+    if (fps < 24) {
+      good = 0;
+      if (++slow < 2) return null;
+      slow = 0;
+      steps += 1;
+      return "down";
+    }
+    slow = 0;
+    if (!steps || ++good < need) return null;
+    good = 0;
+    steps -= 1;
+    need *= 2;
+    return "up";
+  };
+}
+
+/**
  * Menggambar paling banyak 30 kali per detik, dan berhenti sama sekali saat dijeda, tab tersembunyi, gambar di luar
  * layar, atau mode kurangi gerakan (satu gambar diam). `draw(dt, turn, still)` menggambar dan mengembalikan statistik;
- * `degrade()` dipanggil bila 2 detik berturut-turut di bawah 24 gambar per detik.
+ * `degrade()` dipanggil bila 2 detik berturut-turut di bawah 24 gambar per detik, `restore()` bila sudah lancar lagi.
  */
-export function createRunner(canvas, { draw, degrade, onStats }) {
+export function createRunner(canvas, { draw, degrade, restore, onStats }) {
   const abort = new AbortController();
   const listen = { signal: abort.signal };
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
@@ -92,7 +136,7 @@ export function createRunner(canvas, { draw, degrade, onStats }) {
   let fps = 0;
   let since = 0;
   let count = 0;
-  let slow = 0;
+  const quality = qualityGovernor();
 
   const visible = () => onScreen && !document.hidden;
   const moving = () => !paused && !reduce.matches && visible();
@@ -113,12 +157,9 @@ export function createRunner(canvas, { draw, degrade, onStats }) {
     count += 1;
     if (t - since >= 1000) {
       fps = Math.round((count * 1000) / (t - since));
-      // di bawah 6 berarti browser yang menahan putaran (jendela tertutup), bukan perangkat yang lambat
-      slow = fps < 24 && fps > 5 ? slow + 1 : 0;
-      if (slow >= 2) {
-        slow = 0;
-        degrade();
-      }
+      const step = quality(fps);
+      if (step === "down") degrade();
+      else if (step === "up") restore();
       since = t;
       count = 0;
     }
@@ -128,7 +169,7 @@ export function createRunner(canvas, { draw, degrade, onStats }) {
   function sync() {
     if (moving() && !raf) {
       last = since = performance.now();
-      count = slow = 0;
+      count = 0;
       raf = requestAnimationFrame(loop);
     } else if (!moving() && raf) {
       cancelAnimationFrame(raf);
