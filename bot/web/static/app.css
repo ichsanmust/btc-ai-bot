@@ -1144,10 +1144,10 @@ td.sub { padding-left: 28px; }
 /* ---- proses ---- */
 .proses h1, .proses h3, .proses h4, .proses p { margin: 0; }
 .proses ol, .proses ul { list-style: none; margin: 0; padding: 0; }
-.pr-top, .pr-bottom { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.pr-bottom { margin-top: 12px; align-items: start; }
+.pr-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .pr-col { display: contents; }
 .pr-now { order: 1; } .pr-scene { order: 2; } .pr-stages { order: 3; } .pr-live { order: 4; }
+.pr-rulebox { order: 5; } .pr-side { order: 6; }
 
 .pr-now { padding: 16px 18px 18px; }
 .pr-state { margin-bottom: 8px; }
@@ -1261,8 +1261,7 @@ td.sub { padding-left: 28px; }
 
 /* laptop dan tablet mendatar: ruang kontrol kiri, keadaan dan aktivitas kanan; Aturan dan Jadwal berjajar */
 @media (min-width: 1024px) {
-  .pr-top, .pr-bottom { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-  .pr-bottom { margin-top: 16px; }
+  .pr-top { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .pr-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .pr-left { grid-column: 1; grid-row: 1; }
   .pr-right { grid-column: 2; grid-row: 1; }
@@ -1282,6 +1281,8 @@ td.sub { padding-left: 28px; }
   }
   .pr-top:has(#scene-box[hidden]) .pr-stages { grid-column: 1; grid-row: 2; }
   .pr-top:has(#scene-box[hidden]) .pr-live { grid-column: 2; grid-row: 2; }
+  .pr-top:has(#scene-box[hidden]) .pr-rulebox { grid-column: 1; grid-row: 3; }
+  .pr-top:has(#scene-box[hidden]) .pr-side { grid-column: 2; grid-row: 3; }
 }
 /* tablet tegak: lima menu dan harga harus muat di bar atas */
 @media (min-width: 768px) and (max-width: 899px) {

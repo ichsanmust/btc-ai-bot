@@ -23,6 +23,16 @@
         <div class="section-head"><h3 id="events-head">Aktivitas live</h3><button class="pill" type="button" id="events-pause" aria-pressed="false">Jeda</button></div>
         <ol class="pr-events" id="events" tabindex="0" aria-label="Linimasa aktivitas, terbaru di atas"></ol>
       </section>
+      <div class="stack pr-side">
+        <section class="card" aria-labelledby="jobs-head">
+          <div class="section-head"><h3 id="jobs-head">Jadwal</h3><span class="aside">waktu WIB</span></div>
+          <ul class="pr-list" id="jobs"></ul>
+        </section>
+        <section class="card" aria-labelledby="updates-head">
+          <div class="section-head"><h3 id="updates-head">Pembaruan aturan</h3></div>
+          <ul class="pr-list pr-updates" id="updates" tabindex="0" aria-label="Pembaruan aturan, terbaru di atas"></ul>
+        </section>
+      </div>
     </div>
     <div class="pr-col pr-left">
       <section class="card pr-scene" id="scene-box" hidden aria-labelledby="scene-head">
@@ -36,26 +46,14 @@
         <ol class="pr-stagelist" id="stages"></ol>
         <div id="position" hidden></div>
       </section>
-    </div>
-  </div>
-  <div class="pr-bottom">
-    <section class="card" aria-labelledby="rules-head">
-      <div class="section-head"><h3 id="rules-head">Aturan</h3><span class="aside" id="rules-count"></span></div>
-      <div class="pr-filter" id="rules-filter" role="group" aria-label="Saring aturan">
-        <button type="button" class="pill on" data-filter="all" aria-pressed="true">Semua</button>
-        <button type="button" class="pill" data-filter="setting" aria-pressed="false">Bisa di Setting</button>
-        <button type="button" class="pill" data-filter="code" aria-pressed="false">Hanya lewat kode</button>
-      </div>
-      <div class="pr-rules" id="rules"></div>
-    </section>
-    <div class="stack">
-      <section class="card" aria-labelledby="jobs-head">
-        <div class="section-head"><h3 id="jobs-head">Jadwal</h3><span class="aside">waktu WIB</span></div>
-        <ul class="pr-list" id="jobs"></ul>
-      </section>
-      <section class="card" aria-labelledby="updates-head">
-        <div class="section-head"><h3 id="updates-head">Pembaruan aturan</h3></div>
-        <ul class="pr-list pr-updates" id="updates" tabindex="0" aria-label="Pembaruan aturan, terbaru di atas"></ul>
+      <section class="card pr-rulebox" aria-labelledby="rules-head">
+        <div class="section-head"><h3 id="rules-head">Aturan</h3><span class="aside" id="rules-count"></span></div>
+        <div class="pr-filter" id="rules-filter" role="group" aria-label="Saring aturan">
+          <button type="button" class="pill on" data-filter="all" aria-pressed="true">Semua</button>
+          <button type="button" class="pill" data-filter="setting" aria-pressed="false">Bisa di Setting</button>
+          <button type="button" class="pill" data-filter="code" aria-pressed="false">Hanya lewat kode</button>
+        </div>
+        <div class="pr-rules" id="rules"></div>
       </section>
     </div>
   </div>
