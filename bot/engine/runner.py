@@ -17,7 +17,7 @@ from bot.engine.spike import COOLDOWN_S, N_15M, spike_signal
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub, activity
 from bot.market.context import build_market_context
-from bot.market.feed import STEP, TF, FeedStream, MarketFeed, closed_only
+from bot.market.feed import STEP, TF, FeedStream, MarketFeed, check_fresh, closed_only, has_holes
 from bot.market.indicators import atr_simple
 from bot.market.types import Candle, Funding
 from bot.models import Account, EquitySnapshot, OISnapshot, Trade
@@ -38,6 +38,13 @@ OI_WINDOW = 4 * H
 FEED_STALE_S = 60
 TICK_STATE_EVERY = 10
 DOWN = "Terjadi saat bot mati"
+GAP = "Terjadi saat data harga putus"
+RETRY_S = 5  # jeda antar percobaan mengambil candle
+CONTEXT_TRIES = 3  # candle untuk AI
+ARM_TRIES = 20  # candle 4 jam untuk level T1
+GAP_WAIT_S = 300  # harga live paling lama ditahan segini untuk memeriksa celah, lalu diproses lagi
+FETCH_TIMEOUT_S = 60  # satu kali mengambil candle 1 menit
+HOLE_TRIES = 3  # candle 1 menit yang bolong diminta ulang, lalu dilewati dengan peringatan
 _TF_NAME = {v: k for k, v in TF.items()}
 _TASK_JOB = {"AI hour close": "1h", "AI 5m close": "5m"}  # tugas latar yang dimulai sebuah pekerjaan berkala
 
@@ -83,10 +90,38 @@ async def _sleep(seconds: float) -> None:
     await asyncio.sleep(seconds)
 
 
-def _before_fill(broker: PaperBroker, c: Candle) -> bool:
-    """1m candle that ended before the open trade filled: its prices must not hit SL/TP or trail."""
-    t = broker.active_trade()
-    return t is not None and t.status == "OPEN" and c.time + 60 <= t.filled_ts
+class CandleHoles(Exception):
+    """Some 1m candles of the replayed range are missing."""
+
+
+def _replayable(broker: PaperBroker, c: Candle) -> Candle | None:
+    """The part of a 1m candle that may touch the active trade as it is now. None: it ended before the trade's
+    last change (fill, SL move, ...). Only its close when the change fell inside it: high and low may be older."""
+    changed = broker.changed_ts()
+    if c.time + 60 <= changed:
+        return None
+    return Candle(c.time, c.close, c.close, c.close, c.close, c.volume) if c.time < changed else c
+
+
+async def fetch_closed(feed: MarketFeed, interval: str, n: int, now: int, tries: int) -> list[Candle]:
+    """The last n closed candles, asked again while MEXC fails or the newest one is missing. A hole further
+    back is asked again too, but accepted on the last try: MEXC may simply not have that candle."""
+    step = STEP[interval]
+    for left in range(tries - 1, -1, -1):
+        try:
+            closed = closed_only(await feed.klines(interval, now - n * step, now), step, now)
+            check_fresh(closed, step, now)
+        except Exception:
+            if left == 0:
+                raise
+        else:
+            if not has_holes(closed, step):
+                return closed
+            if left == 0:
+                log.warning("%s candles have holes", interval)
+                return closed
+        await _sleep(RETRY_S)
+    raise AssertionError("tries must be >= 1")
 
 
 class LiveMarketView:
@@ -111,9 +146,9 @@ class LiveMarketView:
         self._cache_atr(await self._closed("Min60", N_ATR, now))
 
     async def context(self, now: int) -> dict:
-        c1h = await self._closed("Min60", N_1H, now)
-        c4h = await self._closed("Hour4", N_4H, now)
-        c1d = await self._closed("Day1", N_1D, now)
+        c1h = await fetch_closed(self.feed, "Min60", N_1H, now, CONTEXT_TRIES)
+        c4h = await fetch_closed(self.feed, "Hour4", N_4H, now, CONTEXT_TRIES)
+        c1d = await fetch_closed(self.feed, "Day1", N_1D, now, CONTEXT_TRIES)
         ticker = await self.feed.ticker()
         funding = await self.feed.funding()
         with self.session_factory() as s:
@@ -159,8 +194,15 @@ class BotRunner:
         self._funding: Funding | None = None
         self._feed_down = False
         self._state_ts = 0
+        self._price_ts = 0  # harga terakhir yang sudah diproses broker
+        self._price_at = 0  # jam server saat harga itu diproses (jam MEXC bisa berbeda)
+        self._gap_task: asyncio.Task | None = None  # celah harga sedang diperiksa
+        self._held: list[tuple[float, int]] = []  # harga yang datang selama itu
+        self._waiters: list[asyncio.Future] = []  # langkah yang menunggu harga live berikutnya
+        self.ai.wait_price = self.wait_price
         self._pub_ts = 0
         self._stopping = False
+        self._stop_in_gap = False
 
     def apply_env_settings(self, changes: dict) -> None:
         """Pakai perubahan dari halaman Setting tanpa restart. Kunci di env_settings.RESTART menunggu start berikutnya."""
@@ -185,14 +227,20 @@ class BotRunner:
         except Exception:
             log.exception("ATR warm-up failed")
         try:
-            await self.recover(now)
+            await self.recover(now, strict=True, holes_ok=False)
+            self._price_ts = self._price_at = now
         except Exception:
             log.exception("recovery failed")
-            await self.notifier.send(fmt_error("pemulihan candle 1m gagal"))
-        try:
-            await self._four_hour_step(now)
-        except Exception:
-            log.exception("initial T1 arm failed")
+            await self.notifier.send(fmt_error("pemulihan candle 1m gagal, dicoba lagi"))
+            self._start_gap(None, DOWN)
+        if self._gap_task is None:
+            try:
+                await self._four_hour_step(now, tries=1, wait=False)
+            except Exception:
+                log.exception("initial T1 arm failed")
+                self._spawn(self._four_hour_step(now), "4h")
+        else:  # level T1 baru menunggu celahnya diperiksa dengan level lama
+            self._spawn(self._four_hour_step(now), "4h")
         self.sync_rules(now)
         self._loops = [asyncio.create_task(self.stream.run())]
         self._loops += [asyncio.create_task(self._every(j.name, j.every, getattr(self, j.step), j.delay)) for j in JOBS]
@@ -217,6 +265,11 @@ class BotRunner:
         for task in self._loops:
             task.cancel()
         await asyncio.gather(*self._loops, return_exceptions=True)
+        if self._gap_task is not None:
+            self._gap_task.cancel()
+            await asyncio.gather(self._gap_task, return_exceptions=True)
+            self._stop_in_gap = True
+        self._release(cancel=not self._may_apply())
         self.loops_ok = False
         try:
             await asyncio.wait_for(self._drain_all(), self.drain_timeout)
@@ -225,6 +278,8 @@ class BotRunner:
         for task in list(self._tasks):
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        await self.ai.cancel()
+        await self.notifier.close()
 
     async def _drain_all(self) -> None:
         await self._drain_tasks()
@@ -282,6 +337,20 @@ class BotRunner:
     # ---- market data -----------------------------------------------------
     async def on_price(self, price: float, now: int) -> None:
         self.price = price
+        if self._gap_task is None and self._price_ts and now - self._price_ts > FEED_STALE_S:
+            self._start_gap(self._price_ts, GAP)
+        if self._gap_task is not None:  # broker menunggu sampai celahnya diperiksa
+            self._held.append((price, now))
+        else:
+            await self._process_price(price, now)
+            self._release()
+        if now >= self._pub_ts + 1:
+            self._pub_ts = now
+            self.hub.publish("tick", {"price": price, "ts": now})
+
+    async def _process_price(self, price: float, now: int) -> None:
+        self._price_ts = max(self._price_ts, now)
+        self._price_at = _now()
         if now - self._state_ts >= TICK_STATE_EVERY:
             self._state_ts = now
             try:
@@ -294,37 +363,124 @@ class BotRunner:
                 await handler(price, now)
             except Exception:
                 log.exception("%s on_tick failed", name)
-        if now >= self._pub_ts + 1:
-            self._pub_ts = now
-            self.hub.publish("tick", {"price": price, "ts": now})
 
     async def on_kline(self, interval: str, candle: Candle) -> None:
         self.hub.publish("kline", {"tf": _TF_NAME.get(interval, interval), "candle": asdict(candle)})
 
     # ---- recovery --------------------------------------------------------
-    async def recover(self, now: int) -> None:
-        """Replay closed 1m candles since the last tick through both brokers (exits, fills, expiry,
-        time stop). AI triggers are not replayed."""
-        with self.session_factory() as s:
-            last = get_state(s, "last_tick_ts")
+    def synced(self) -> bool:
+        """Prices are flowing and every gap has been checked: safe to arm levels and to ask the AI."""
+        return self._gap_task is None and (not self._price_at or _now() - self._price_at <= FEED_STALE_S)
+
+    async def wait_price(self) -> bool:
+        """Wait for the next live price with every gap checked. Whatever changes an order, an SL or a T1 level
+        right after it can only be touched by later prices. False: no feed is running yet, nothing to wait for."""
+        if self._stopping:
+            if self._may_apply():
+                return False
+            raise asyncio.CancelledError  # shutdown mid-outage: the next start replays the gap first
+        if self._gap_task is None and not self._price_at:
+            return False
+        fut = asyncio.get_running_loop().create_future()
+        self._waiters.append(fut)
+        await fut
+        return True
+
+    def _may_apply(self) -> bool:
+        return not self._stop_in_gap and self.synced()
+
+    def _release(self, cancel: bool = False) -> None:
+        waiters, self._waiters = self._waiters, []
+        for fut in waiters:
+            if not fut.done():
+                fut.cancel() if cancel else fut.set_result(None)
+
+    def _start_gap(self, last: int | None, note: str) -> None:
+        self.ai.gaps += 1
+        self._gap_task = asyncio.create_task(self._fill_gap(last, note))
+
+    async def _fill_gap(self, last: int | None, note: str) -> None:
+        """Replay the 1m candles of a price gap, then the prices held meanwhile. Gives up GAP_WAIT_S after live
+        prices are back, so an open position is never left without them."""
+        holes, first, live_at = 0, 0, None
+        try:
+            while True:
+                seen = len(self._held)
+                if seen and live_at is None:
+                    live_at = _now()
+                now = max(ts for _, ts in self._held) if self._held else _now()
+                try:
+                    await self.recover(now, last, note, strict=True, holes_ok=holes >= HOLE_TRIES - 1)
+                    first = max(0, seen - 1)  # yang lebih awal sudah tercakup candle-nya
+                    break
+                except Exception as e:
+                    holes += isinstance(e, CandleHoles)
+                    log.warning("price gap recovery failed: %s: %s", type(e).__name__, e)
+                if live_at is not None and _now() - live_at >= GAP_WAIT_S:
+                    await self.notifier.send(fmt_error("celah harga tidak bisa diperiksa, SL dan TP di jeda itu "
+                                                       "mungkin terlewat"))
+                    break
+                await _sleep(RETRY_S)
+            del self._held[:first]
+            live = bool(self._held)
+            while self._held:
+                await self._process_price(*self._held.pop(0))
+            self._price_ts = max(self._price_ts, now)
+            self._price_at = _now()
+            self._gap_task = None
+            if live:
+                self._release()
+        except Exception:
+            log.exception("price gap handling failed")
+        finally:
+            self._held.clear()
+            self._gap_task = None
+
+    async def recover(self, now: int, last: int | None = None, note: str = DOWN, strict: bool = False,
+                      holes_ok: bool = True) -> None:
+        """Replay 1m candles since the last tick through the brokers (exits, fills, expiry, time stop), the
+        running one included. AI triggers are not replayed. `strict`: raise when the newest candle is missing.
+        Without `holes_ok` missing minutes raise too, with it they are reported."""
+        if last is None:
+            with self.session_factory() as s:
+                last = get_state(s, "last_tick_ts")
         if not last:
             return
-        candles = closed_only(await self.feed.klines("Min1", last // 60 * 60, now), 60, now)
+        start = last // 60 * 60
+        got = await asyncio.wait_for(self.feed.klines("Min1", start, now), FETCH_TIMEOUT_S)
+        candles = [c for c in got if c.time <= now]
+        if strict and now - last >= 60:
+            check_fresh(closed_only(candles, 60, now), 60, now)
+            if has_holes(candles, 60) or candles[0].time > start:
+                if not holes_ok:
+                    raise CandleHoles("candle 1 menit tidak lengkap")
+                await self.notifier.send(fmt_error("sebagian candle 1 menit tidak tersedia, SL dan TP di menit itu "
+                                                   "mungkin terlewat"))
         msgs: list[tuple[str, str, int, int]] = []
-        for c in candles:
-            if not _before_fill(self.ai_broker, c):
-                msgs += self._recovery_msgs("Paper Broker", self.ai_broker.replay_candle(c))
-            for eng in self._t1_engines():
-                if not _before_fill(eng.broker, c):
-                    msgs += self._recovery_msgs(eng.label, eng.replay_candle(c))
-        log.info("recovery: %d 1m candles replayed, %d events", len(candles), len(msgs))
-        for actor, text_, ts, trade_id in msgs:
-            await self.notifier.send(text_)
-            self.hub.publish("activity", activity(actor, text_, ts, trade_id=trade_id))
-            trace_call(self.trace, "event", "order", text_.split("\n")[0], ts)
+        try:
+            for c in candles:
+                if self._funding is not None and self._funding.next_settle_ts <= c.time:
+                    self._settle(self._funding, c.open, c.time)
+                end = min(c.time + 60, now)
+                part = _replayable(self.ai_broker, c)
+                if part is not None:
+                    msgs += self._recovery_msgs("Paper Broker", self.ai_broker.replay_candle(part, end), note)
+                for eng in self._t1_engines():
+                    part = _replayable(eng.broker, c)
+                    if part is not None:
+                        msgs += self._recovery_msgs(eng.label, eng.replay_candle(part, end), note)
+        finally:  # a trade closed before a failure is not replayed again, so its message goes out now
+            log.info("recovery: %d 1m candles, %d events", len(candles), len(msgs))
+            if msgs:
+                self.ai.publish_position()
+            for actor, text_, ts, trade_id in msgs:
+                await self.notifier.send(text_)
+                self.hub.publish("activity", activity(actor, text_, ts, trade_id=trade_id))
+                trace_call(self.trace, "event", "order", text_.split("\n")[0], ts)
 
-    def _recovery_msgs(self, actor: str, events: list[BrokerEvent]) -> list[tuple[str, str, int, int]]:
-        """Synchronous snapshot of each event's message, marked as happening while the bot was down."""
+    def _recovery_msgs(self, actor: str, events: list[BrokerEvent],
+                       note: str) -> list[tuple[str, str, int, int]]:
+        """Synchronous snapshot of each event's message, marked with `note` (why it is late)."""
         out = []
         for ev in events:
             with self.session_factory() as s:
@@ -338,25 +494,48 @@ class BotRunner:
                 msg = fmt_closed(t, balance=balance)
             else:
                 msg = f"{ev.kind} @ {ev.price:.1f}"
-            out.append((actor, f"{msg}\n{DOWN}", ev.ts, t.id))
+            out.append((actor, f"{msg}\n{note}", ev.ts, t.id))
         return out
 
     # ---- timed steps -----------------------------------------------------
     async def _hour_step(self, now: int):
         if self.price is None:
             return False
-        self._spawn(self._hour_close(now, self.price), "AI hour close")
+        if await self.wait_price():
+            now = max(now, _now())
+        self._spawn(self._hour_close(now), "AI hour close")
         return PENDING
 
-    async def _hour_close(self, now: int, price: float) -> None:
-        try:
-            await self.market.refresh_atr(now)
-        except Exception:
-            log.exception("ATR refresh failed")
-        await self.ai.on_hour_close(now, price)
+    async def _hour_close(self, now: int) -> None:
+        while True:
+            gaps = self.ai.gaps
+            try:
+                await self.market.refresh_atr(now)
+            except Exception:
+                log.exception("ATR refresh failed")
+            if await self.wait_price():  # mengambil ATR bisa lama: trailing hanya digeser pada harga live
+                now = max(now, _now())
+            if self.ai.gaps == gaps:
+                break  # harga tidak putus selama menunggu, jadi ATR masih baru
+        await self.ai.on_hour_close(now, self.price)
 
-    async def _four_hour_step(self, now: int) -> bool:
-        c4h = closed_only(await self.feed.klines("Hour4", now - N_4H * 4 * H, now), 4 * H, now)
+    async def _four_hour_step(self, now: int, tries: int = ARM_TRIES, wait: bool = True) -> bool:
+        """New T1 levels, set right after a live price from after the 4h close: every earlier price has then been
+        checked against the old levels."""
+        if wait and await self.wait_price():
+            now = max(now, _now())
+        while True:
+            try:
+                c4h = await fetch_closed(self.feed, "Hour4", N_4H, now, tries)
+            except Exception:
+                if tries > 1:
+                    await self.notifier.send(fmt_error("level T1 gagal diperbarui, memakai level sebelumnya"))
+                raise
+            if not wait or not await self.wait_price():
+                break
+            now = max(now, _now())
+            if now - (c4h[-1].time + STEP["Hour4"]) < STEP["Hour4"]:
+                break  # belum ada candle 4 jam yang lebih baru selama menunggu
         ok = True
         for eng in self._t1_engines():
             try:  # satu mesin gagal tidak boleh menahan arm mesin lain
@@ -368,6 +547,8 @@ class BotRunner:
 
     async def _five_min_step(self, now: int):
         if self.price is None:
+            return False
+        if not self.synced():
             return False
         c5 = closed_only(await self.feed.klines("Min5", now - N_5M * 300, now), 300, now)
         self._spawn(self.ai.on_5m_close(c5, now, self.price), "AI 5m close")
@@ -395,20 +576,24 @@ class BotRunner:
         if self._funding is None:
             self._funding = await self.feed.funding()
         f = self._funding
-        if now < f.next_settle_ts or self.price is None:
+        if now < f.next_settle_ts or self.price is None or not self.synced():
             return
+        self._settle(f, self.price, now)
+        self._funding = await self.feed.funding()
+
+    def _settle(self, f: Funding, price: float, now: int) -> None:
+        """Charge one settlement to every open position, once."""
         with self.session_factory() as s:
             done = get_state(s, "funding_settled_ts") or 0
             if f.next_settle_ts > done:
-                self.ai_broker.apply_funding(f.rate, self.price, now)
+                self.ai_broker.apply_funding(f.rate, price, now)
                 for eng in self._t1_engines():
                     try:  # gagal di satu akun: lewati akun itu, jangan ulang (dobel) funding akun lain
-                        eng.broker.apply_funding(f.rate, self.price, now)
+                        eng.broker.apply_funding(f.rate, price, now)
                     except Exception:
                         log.exception("%s funding failed", eng.account)
                 set_state(s, "funding_settled_ts", f.next_settle_ts)
                 log.info("funding %.6f applied at %d", f.rate, f.next_settle_ts)
-        self._funding = await self.feed.funding()
 
     async def _feed_step(self, now: int) -> None:
         last = max(self.stream.last_tick_ts, self.started_at or 0)

@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass
 from bot.broker import BrokerEvent, PaperBroker
 from bot.engine.ai_runner import _TRADE_FIELDS, CLOSE_KINDS
 from bot.events import EventHub, activity
+from bot.market.feed import STEP
 from bot.market.indicators import atr_simple
 from bot.market.types import Candle
 from bot.models import Account, Trade
@@ -97,14 +98,16 @@ class T1Baseline:
             self.hub.publish("activity", activity(self.label, text, ts, trade_id=trade_id))
             trace_call(self.trace, "event", "order", text.split("\n")[0], ts)
 
-    def replay_candle(self, c: Candle) -> list[BrokerEvent]:
+    def replay_candle(self, c: Candle, end: int | None = None) -> list[BrokerEvent]:
         """Recovery from a 1m candle: exits for an open trade, else a fill at the gap-aware stop price.
         A candle touching both stops does not fill (order of prices unknown). Silent: no Telegram."""
         if self.broker.active_trade() is not None:
-            events = self.broker.replay_candle(c)
+            events = self.broker.replay_candle(c, end)
         else:
             events = []
             arm = self._arm
+            if arm is not None and c.time < arm.sig_ts + STEP["Hour4"]:
+                arm = None  # candle dari sebelum level ini ada: bisa jadi justru yang membentuknya
             low_hit = arm is not None and not self.long_only and c.low <= arm.lo
             if arm is not None and (c.high >= arm.hi) != low_hit:
                 if c.high >= arm.hi:

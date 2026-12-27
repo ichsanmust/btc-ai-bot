@@ -3,6 +3,9 @@ import json
 from bot.ai.agents import EntryAgent, PositionManager
 from bot.ai.llm import LLMError, LLMResult
 from bot.models import AIDecision
+from bot.performance import performance_summary
+from bot.web.process import _stages_from_decision
+from bot.web.status import _last_decision, _llm_today
 
 GOOD = json.dumps({"action": "LONG", "entry": 100, "stop_loss": 99, "take_profit": 102, "reason": "ok"})
 
@@ -105,3 +108,14 @@ def test_record_skip_writes_no_trade_zero_tokens(session_factory, session):
     assert (row.prompt_tokens, row.completion_tokens, row.ts, row.trigger) == (0, 0, 1234, "HOUR_CLOSE")
     assert json.loads(row.parsed)["reason"] == "Filter tren: 4h FLAT, 1d UP"
     assert json.loads(row.parsed)["action"] == "NO_TRADE"
+
+
+def test_record_no_data_is_failed_but_not_an_llm_failure(session_factory, session):
+    did = EntryAgent(FakeLLM([]), session_factory).record_no_data(
+        "ENTRY", "HOUR_CLOSE", "MEXC down", 1234)
+    row = session.get(AIDecision, did)
+    assert (row.status, row.action, row.role, row.ts, row.raw_response) == ("FAILED", "FAILED", "ENTRY", 1234, "MEXC down")
+    assert row.prompt_tokens == 0
+    assert _llm_today(session, 1234)["failed"] == 0 and _last_decision(session, "Entry Agent")["no_data"] is True
+    assert performance_summary(session, None)["llm"]["calls"] == 0
+    assert _stages_from_decision(row)["data"]["state"] == "stop"

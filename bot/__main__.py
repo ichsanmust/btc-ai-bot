@@ -16,7 +16,7 @@ from bot.engine.t1_baseline import T1L_ACCOUNT, T1Baseline
 from bot.events import EventHub
 from bot.market.feed import MarketFeed
 from bot.models import User
-from bot.notifier import Notifier
+from bot.notifier import QueuedNotifier
 from bot.process_log import ProcessLog
 from bot.web.app import create_app
 
@@ -49,7 +49,7 @@ def build_app(env: Env) -> FastAPI:
     fees = FeeConfig(env.taker_fee_pct, env.maker_fee_pct, env.slippage_pct)
     ai_broker, t1_broker = PaperBroker("AI", sf, fees), PaperBroker("T1", sf, fees)
     t1l_broker = PaperBroker(T1L_ACCOUNT, sf, fees)
-    notifier = Notifier(env.telegram_bot_token, env.telegram_chat_id)
+    notifier = QueuedNotifier(env.telegram_bot_token, env.telegram_chat_id)
     market = LiveMarketView(feed, sf)
     llm = llm_connections.ActiveLLM(sf)
     ai = AIRunner(sf, ai_broker, EntryAgent(llm, sf), PositionManager(llm, sf), notifier, hub, market, env,

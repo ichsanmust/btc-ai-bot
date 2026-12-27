@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from bot.market.types import Candle
@@ -227,9 +228,19 @@ class PaperBroker:
             t.funding_usdt += _dir(t) * rate * t.qty_open * price
             s.commit()
 
-    def replay_candle(self, c: Candle) -> list[BrokerEvent]:
-        """Recovery from a 1m candle, pessimistic: liquidation/SL before TP; SL wins a same-candle tie."""
-        end = c.time + 60
+    def changed_ts(self) -> int:
+        """When the active trade last changed (created, filled, SL moved, TP released, partly closed)."""
+        with self.session_factory() as s:
+            t = self._active(s)
+            if t is None:
+                return 0
+            last = s.query(func.max(TradeEvent.ts)).filter(TradeEvent.trade_id == t.id).scalar()
+            return max(t.created_ts, last or 0)
+
+    def replay_candle(self, c: Candle, end: int | None = None) -> list[BrokerEvent]:
+        """Recovery from a 1m candle, pessimistic: liquidation/SL before TP; SL wins a same-candle tie.
+        `end`: when the candle was read, for one that is still running."""
+        end = c.time + 60 if end is None else end
         with self.session_factory() as s:
             t = self._active(s)
             if t is None:

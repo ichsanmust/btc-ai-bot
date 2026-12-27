@@ -11,6 +11,8 @@ from bot.ai.schemas import EntryDecision, ManageDecision, parse_json_object
 from bot.models import AIDecision
 
 TREND_FILTER_MODEL = "trend-filter"
+NO_DATA_MODEL = "no-data"  # cek AI dilewati karena data pasar gagal diambil
+NOT_LLM = (TREND_FILTER_MODEL, NO_DATA_MODEL)  # baris keputusan tanpa panggilan LLM
 ANSWER_TRIES = 2  # panggilan LLM per keputusan sebelum dianggap gagal
 FAILURE_ALERT = 3  # keputusan gagal berturut-turut sebelum Telegram diberi tahu
 
@@ -86,6 +88,11 @@ class _Agent:
             row.guard_reason = guard_reason[:255] if guard_reason else None
             row.guard_detail = json.dumps(guard_detail) if guard_detail else None
             s.commit()
+
+    def record_no_data(self, role: str, trigger: str, reason: str, ts: int, trade_id: int | None = None) -> int:
+        """Market data could not be fetched, so the agent was never asked: logged as FAILED (0 tokens)."""
+        out = _Outcome(decision=None, raw=reason, prompt_tokens=0, completion_tokens=0, latency_ms=None)
+        return self._log(role, trigger, NO_DATA_MODEL, "", reason, out, trade_id, ts=ts)
 
 
 class EntryAgent(_Agent):

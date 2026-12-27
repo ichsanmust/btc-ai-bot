@@ -1,6 +1,8 @@
 """Notifier: one-way Telegram messages plus pure formatters (also used for web activity)."""
+import asyncio
 import json
 import logging
+from collections import deque
 
 import httpx
 
@@ -59,8 +61,45 @@ class Notifier:
         except Exception as e:  # never raise into the trading loop
             log.warning("telegram send failed: %s: %s", type(e).__name__, self._scrub(str(e)))
 
+    async def close(self) -> None:
+        """Nothing to flush: send() already waited for Telegram."""
+
     def _scrub(self, s: str) -> str:
         return s.replace(self._token, "***") if self._token else s
+
+
+class QueuedNotifier(Notifier):
+    """send() only queues: one background task talks to Telegram, in order, so a slow Telegram never holds up
+    price processing. A full queue drops its oldest message."""
+
+    def __init__(self, token: str, chat_id: str, http: httpx.AsyncClient | None = None, maxsize: int = 200,
+                 close_timeout: float = 5.0):
+        super().__init__(token, chat_id, http)
+        self._maxsize = maxsize
+        self._close_timeout = close_timeout
+        self._queue: deque[str] = deque()
+        self._task: asyncio.Task | None = None
+
+    async def send(self, text: str) -> None:
+        if len(self._queue) >= self._maxsize:
+            self._queue.popleft()
+            log.warning("telegram queue full: oldest message dropped")
+        self._queue.append(text)
+        if self._task is None or self._task.done():
+            self._task = asyncio.create_task(self._drain())
+
+    async def _drain(self) -> None:
+        while self._queue:
+            await super().send(self._queue.popleft())
+
+    async def close(self) -> None:
+        """Send what is left, at most close_timeout seconds."""
+        if self._task is None or self._task.done():
+            return
+        try:
+            await asyncio.wait_for(self._task, self._close_timeout)
+        except asyncio.TimeoutError:
+            log.warning("telegram: %d messages unsent at shutdown", len(self._queue))
 
 
 _EXIT_LABEL = {

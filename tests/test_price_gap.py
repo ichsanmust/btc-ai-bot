@@ -1,0 +1,375 @@
+"""Celah harga dengan AIRunner asli: perubahan SL, order, dan level T1 tidak boleh diadu dengan candle dari
+sebelum perubahan itu terjadi."""
+import asyncio
+import time
+
+import pytest
+
+from bot.broker import PaperBroker
+from bot.engine import runner as runner_mod
+from bot.engine.ai_runner import AIRunner
+from bot.market.types import Candle, Funding
+from bot.models import Trade
+from bot.settings_store import get_state
+from tests.test_ai_runner import FakeAgent, FakeMarket, FakePM, long_entry, manage, until
+from tests.test_runner import FEES, PRICE, T0, dip, flat, make_runner, order, reload, wait_synced
+
+M = T0 // 60 * 60
+
+
+class Rig:
+    def __init__(self, sf, monkeypatch):
+        self.sf, self.t = sf, T0
+        monkeypatch.setattr(runner_mod, "_now", lambda: self.t)
+
+        async def sleep(s):
+            self.t += s
+            await asyncio.sleep(0)
+
+        monkeypatch.setattr(runner_mod, "_sleep", sleep)
+        self.broker, self.ea, self.pm = PaperBroker("AI", sf, FEES), FakeAgent(), FakePM()
+        self.r, self.feed, self.notifier, _ = make_runner(sf, ai_broker=self.broker)
+        self.r.ai = AIRunner(sf, self.broker, self.ea, self.pm, self.notifier, self.r.hub, FakeMarket(), self.r.env)
+        self.r.ai.wait_price = self.r.wait_price
+
+    def open(self, **kw):
+        return self.broker.open(order(**kw), "FIRST", 24, T0 - 600)
+
+    async def price(self, price, t):
+        self.t = max(self.t, t)
+        await self.r.on_price(price, t)
+
+    async def back(self, price, t, candles):
+        """Harga kembali setelah celah."""
+        self.feed.candles["Min1"] = candles
+        await self.price(price, t)
+        await wait_synced(self.r)
+
+
+@pytest.fixture
+def gap(session_factory, monkeypatch):
+    return Rig(session_factory, monkeypatch)
+
+
+def with_low(candles, i, low):
+    c = candles[i]
+    candles[i] = Candle(c.time, c.open, c.high, low, c.close, 1.0)
+    return candles
+
+
+async def answer_mid_gap(gap, agent, d):
+    """Pertanyaan ke AI dikirim sebelum harga putus, jawabannya datang 5 menit kemudian."""
+    agent.gate = asyncio.Event()
+    task = asyncio.create_task(gap.r.ai.on_hour_close(T0, gap.r.price))
+    await until(lambda: agent.calls)
+    agent.answers.append(d)
+    gap.t = T0 + 300
+    agent.gate.set()
+    for _ in range(10):
+        await asyncio.sleep(0)
+    return task
+
+
+async def test_sl_tightened_by_answer_mid_gap_is_not_hit_by_older_candles(gap):
+    t = gap.open(sl=99_300.0, tp=103_000.0)
+    await gap.price(100_800.0, T0)
+    task = await answer_mid_gap(gap, gap.pm, manage("TIGHTEN_SL", new_stop_loss=100_500.0))
+    assert not task.done()
+    gap.pm.answers.append(manage("TIGHTEN_SL", new_stop_loss=100_500.0))  # ditanya ulang setelah celah
+    await gap.back(100_800.0, T0 + 600, with_low(flat("Min1", M, T0 + 600, 100_800.0), 2, 100_400.0))
+    for _ in range(20):
+        await asyncio.sleep(0)
+    await gap.price(100_800.0, T0 + 601)
+    await asyncio.wait_for(task, 1)
+    t = reload(gap.sf, t.id)
+    assert t.status == "OPEN" and t.sl_current == 100_500.0
+
+
+async def test_close_answer_mid_gap_does_not_hide_the_sl_hit(gap):
+    t = gap.open()
+    await gap.price(PRICE, T0)
+    task = await answer_mid_gap(gap, gap.pm, manage("CLOSE_NOW"))
+    await gap.back(PRICE, T0 + 600, dip(T0, T0 + 600, 99_000.0))
+    await asyncio.wait_for(task, 1)
+    assert reload(gap.sf, t.id).exit_reason == "SL"
+    assert gap.pm.marks[1001] == ("REJECTED", "trade_closed")
+
+
+@pytest.mark.parametrize("entry", [PRICE, 99_700.0])
+async def test_entry_answer_from_before_the_gap_is_dropped(gap, entry):
+    await gap.price(PRICE, T0)
+    task = await answer_mid_gap(gap, gap.ea, long_entry(entry=entry, sl=entry - 700, tp=entry + 1400))
+    await gap.back(PRICE, T0 + 600, flat("Min1", M, T0 + 600))
+    await asyncio.wait_for(task, 1)
+    assert gap.broker.active_trade() is None and gap.ea.marks[1] == ("REJECTED", "price_gap")
+
+
+async def test_entry_answer_opens_on_the_next_price(gap):
+    await gap.price(PRICE, T0)
+    gap.ea.answers.append(long_entry())
+    task = asyncio.create_task(gap.r.ai.on_hour_close(T0, PRICE))
+    for _ in range(10):
+        await asyncio.sleep(0)
+    assert gap.broker.active_trade() is None
+    await gap.price(PRICE + 5, T0 + 1)
+    await asyncio.wait_for(task, 1)
+    assert gap.broker.active_trade().filled_ts == T0 + 1
+
+
+async def test_sl_moved_in_the_gaps_first_minute(gap):
+    t = gap.open(sl=99_300.0, tp=103_000.0)
+    await gap.price(100_800.0, M + 40)
+    gap.broker.set_sl(t.id, 100_300.0, M + 45, "Position Manager")
+    await gap.price(100_800.0, M + 50)
+    await gap.back(100_800.0, M + 300, with_low(flat("Min1", M, M + 300, 100_800.0), 0, 99_990.0))
+    assert reload(gap.sf, t.id).status == "OPEN"
+
+
+async def test_limit_created_in_the_gaps_first_minute(gap):
+    await gap.price(PRICE, M + 40)
+    t = gap.broker.open(order(order_type="LIMIT", entry=99_700.0, sl=99_000.0, tp=101_100.0), "FIRST", 24, M + 45)
+    await gap.back(PRICE, M + 300, with_low(flat("Min1", M, M + 300), 0, 99_600.0))
+    assert reload(gap.sf, t.id).status == "PENDING"
+
+
+async def test_trailing_waits_for_a_price_after_the_atr_refresh(gap):
+    t = gap.open(sl=99_300.0, tp=103_000.0)
+    gap.broker.release_tp(t.id, 100_100.0, 101_500.0, T0 - 300)
+    await gap.price(101_500.0, T0)
+    gate = asyncio.Event()
+
+    async def slow(now):
+        await gate.wait()
+
+    gap.r.market.refresh_atr = slow
+    step = asyncio.create_task(gap.r._hour_step(T0 + 5))
+    await asyncio.sleep(0)
+    await gap.price(101_500.0, T0 + 6)
+    await step
+    gate.set()
+    for _ in range(10):
+        await asyncio.sleep(0)
+    assert gap.broker.active_trade().sl_current == 100_100.0  # harga putus: trailing belum digeser
+    await gap.back(101_500.0, T0 + 300, with_low(flat("Min1", M, T0 + 300, 101_500.0), 2, 100_600.0))
+    await spin()
+    await gap.price(101_500.0, T0 + 301)  # ATR diambil ulang setelah celah, lalu menunggu satu harga lagi
+    await until(lambda: gap.pm.calls)
+    await spin()
+    await gap.price(101_500.0, T0 + 302)  # jawaban Position Manager dijalankan pada harga berikutnya
+    await asyncio.wait_for(gap.r._drain_tasks(), 1)
+    t = reload(gap.sf, t.id)
+    assert t.status == "OPEN" and t.sl_current > 100_100.0
+
+
+def four_hours(b, high):
+    h4 = flat("Hour4", b - 60 * 14400, b)
+    h4[-1] = Candle(b - 14400, PRICE, high, PRICE - 10, PRICE + 200, 1.0)
+    return h4
+
+
+async def test_new_t1_level_is_not_hit_by_the_candle_that_made_it(gap):
+    b = T0 // 14400 * 14400 + 14400
+    await gap.price(PRICE, b - 30)
+    gap.t = b + 5
+    gap.feed.candles["Hour4"] = four_hours(b, PRICE + 300)
+    step = asyncio.create_task(gap.r._four_hour_step(b + 5))
+    for _ in range(10):
+        await asyncio.sleep(0)
+    assert gap.r.t1.armed() is None  # belum ada harga setelah candle 4 jam tutup
+    minute = [Candle(b - 60, PRICE, PRICE + 300, PRICE - 5, PRICE + 200, 1.0)] + flat("Min1", b, b + 300, PRICE - 50)
+    await gap.back(PRICE - 50, b + 300, minute)
+    for _ in range(10):
+        await asyncio.sleep(0)  # candle 4 jam diambil dulu, level dipasang pada harga sesudahnya
+    await gap.price(PRICE - 50, b + 301)
+    await asyncio.wait_for(step, 1)
+    assert gap.r.t1.armed() is not None and gap.r.t1_broker.active_trade() is None
+
+
+async def test_t1_ignores_candles_from_before_its_level(gap):
+    b = T0 // 14400 * 14400 + 14400
+    gap.r.t1.on_4h_close(four_hours(b, PRICE + 300), b + 5)
+    gap.r.t1.replay_candle(Candle(b - 60, PRICE, PRICE + 300, PRICE, PRICE, 1.0))
+    assert gap.r.t1_broker.active_trade() is None
+    gap.r.t1.replay_candle(Candle(b, PRICE, PRICE + 301, PRICE, PRICE, 1.0))
+    assert gap.r.t1_broker.active_trade() is not None
+
+
+async def test_hanging_rest_does_not_freeze_the_position_for_long(gap, monkeypatch):
+    gap.open()
+    await gap.price(PRICE, T0)
+    monkeypatch.setattr(runner_mod, "FETCH_TIMEOUT_S", 0.001)
+
+    async def hang(*a):
+        gap.t += 60
+        await asyncio.Event().wait()
+
+    gap.feed.klines = hang
+    await gap.price(99_400.0, T0 + 900)
+    await asyncio.wait_for(gap.r._gap_task, 2)
+    assert gap.t - (T0 + 900) <= runner_mod.GAP_WAIT_S + 60 + runner_mod.RETRY_S
+    assert gap.broker.active_trade() is None  # harga live tetap menjaga SL
+
+
+async def test_funding_due_in_the_gap_is_charged_before_the_exit(gap):
+    t = gap.open()
+    await gap.price(PRICE, T0)
+    gap.r._funding = gap.feed.fund = Funding(0.0001, M + 120)
+    await gap.back(PRICE, T0 + 600, with_low(flat("Min1", M, T0 + 600), 5, 99_000.0))
+    t = reload(gap.sf, t.id)
+    assert t.exit_reason == "SL" and t.funding_usdt == pytest.approx(0.0001 * 0.02 * PRICE)
+    with gap.sf() as s:
+        assert get_state(s, "funding_settled_ts") == M + 120
+    paid = t.funding_usdt
+    await gap.r._funding_step(T0 + 601)
+    assert reload(gap.sf, t.id).funding_usdt == paid
+
+
+async def test_exit_message_survives_a_failed_replay(gap):
+    gap.open()
+    await gap.price(PRICE, T0)
+    good, calls = gap.r.t1.replay_candle, []
+
+    def bad(*a):
+        calls.append(1)
+        if len(calls) == 8:
+            raise RuntimeError("db")
+        return good(*a)
+
+    gap.r.t1.replay_candle = bad
+    await gap.back(PRICE, T0 + 600, dip(T0, T0 + 600, 99_000.0))
+    assert sum("kena SL" in m for m in gap.notifier.sent) == 1
+
+
+async def test_missing_minutes_are_fetched_again_then_reported(gap):
+    gap.open()
+    await gap.price(PRICE, T0)
+    holes = flat("Min1", M, T0 + 600)
+    del holes[4]
+    await gap.back(PRICE, T0 + 600, holes)
+    asked = [q for q in gap.feed.requests if q[0] == "Min1"]
+    assert len(asked) == runner_mod.HOLE_TRIES
+    assert sum("candle 1 menit" in m for m in gap.notifier.sent) == 1
+
+
+async def test_stop_during_an_outage_is_quick_and_leaves_no_task(gap, monkeypatch):
+    monkeypatch.setattr(runner_mod, "_sleep", asyncio.sleep)
+    gap.open()
+    await gap.price(PRICE, T0)
+    gap.r._spawn(gap.r._four_hour_step(T0 + 100), "4h")
+    gap.pm.gate = asyncio.Event()
+    gap.r.ai._spawn(gap.r.ai.on_hour_close(T0, PRICE))
+    await until(lambda: gap.pm.calls)
+    gap.t = T0 + 100
+    gap.r.drain_timeout = 0.2
+    start = time.monotonic()
+    await gap.r.stop()
+    await asyncio.sleep(0)
+    assert time.monotonic() - start < 1 and not gap.r._tasks and not gap.r.ai._tasks
+    with gap.sf() as s:
+        assert s.query(Trade).count() == 1
+
+
+async def spin():
+    for _ in range(20):
+        await asyncio.sleep(0)
+
+
+def context_times(gap):
+    seen, good = [], gap.r.ai.market.context
+
+    async def context(now):
+        seen.append(now)
+        return await good(now)
+
+    gap.r.ai.market.context = context
+    return seen
+
+
+def tp_hit(until_ts):
+    candles = flat("Min1", M, until_ts)
+    c = candles[30]
+    candles[30] = Candle(c.time, PRICE, 101_100.0, PRICE, PRICE, 1.0)
+    return candles
+
+
+LONG_GAP = T0 + 3 * 3600
+
+
+async def test_hour_check_delayed_by_an_outage_uses_the_new_time(gap):
+    seen, refreshed = context_times(gap), []
+    gap.open()
+    await gap.price(PRICE, T0)
+    gate = asyncio.Event()
+
+    async def slow(now):
+        refreshed.append(now)
+        await gate.wait()
+
+    gap.r.market.refresh_atr = slow
+    task = asyncio.create_task(gap.r._hour_close(T0 + 5))
+    await spin()
+    gate.set()
+    await spin()
+    gap.ea.answers.append(long_entry())
+    await gap.back(PRICE, LONG_GAP, tp_hit(LONG_GAP))
+    for i in range(1, 4):
+        await spin()
+        await gap.price(PRICE, LONG_GAP + i)
+    await asyncio.wait_for(task, 1)
+    assert refreshed[0] == T0 + 5 and refreshed[-1] >= LONG_GAP
+    assert seen and min(seen) >= LONG_GAP
+
+
+async def test_hour_check_queued_behind_an_answer_uses_the_new_time(gap):
+    seen = context_times(gap)
+    t = gap.open()
+    await gap.price(PRICE, T0)
+    gap.pm.gate = asyncio.Event()
+    first = asyncio.create_task(gap.r.ai._locked(gap.r.ai._manage(t.id, "EMERGENCY_MOVE", PRICE, T0)))
+    await until(lambda: gap.pm.calls)
+    second = asyncio.create_task(gap.r._hour_close(T0 + 5))
+    await spin()
+    await gap.price(PRICE, T0 + 6)
+    await spin()
+    gap.pm.gate.set()
+    await spin()
+    gap.ea.answers.append(long_entry())
+    seen.clear()
+    await gap.back(PRICE, LONG_GAP, tp_hit(LONG_GAP))
+    for i in range(1, 4):
+        await spin()
+        await gap.price(PRICE, LONG_GAP + i)
+    await asyncio.wait_for(asyncio.gather(first, second), 1)
+    assert seen and min(seen) >= LONG_GAP
+
+
+async def test_position_manager_is_asked_again_after_a_gap(gap):
+    t = gap.open()
+    await gap.price(PRICE, T0)
+    task = await answer_mid_gap(gap, gap.pm, manage("CLOSE_NOW"))
+    gap.pm.answers.append(manage("HOLD"))
+    await gap.back(PRICE + 400, LONG_GAP, flat("Min1", M, LONG_GAP))
+    await spin()
+    await gap.price(PRICE + 400, LONG_GAP + 1)
+    await asyncio.wait_for(task, 1)
+    assert len(gap.pm.calls) == 2 and gap.pm.marks[1001] == ("REJECTED", "price_gap")
+    assert reload(gap.sf, t.id).status == "OPEN"
+
+
+async def test_failed_downloads_do_not_use_up_the_hole_retries(gap):
+    gap.open()
+    await gap.price(PRICE, T0)
+    full = flat("Min1", M, T0 + 600)
+    holes = full[:4] + full[5:]
+    good, calls = gap.feed.klines, []
+
+    async def klines(interval, start, end):
+        calls.append(interval)
+        if len(calls) <= 5:
+            raise RuntimeError("down")
+        gap.feed.candles["Min1"] = holes if len(calls) == 6 else full
+        return await good(interval, start, end)
+
+    gap.feed.klines = klines
+    await gap.back(PRICE, T0 + 600, full)
+    assert not any("candle 1 menit" in m for m in gap.notifier.sent)

@@ -5,7 +5,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from bot.daily_brake import brakes_block, load_day_state
-from bot.ai.agents import TREND_FILTER_MODEL
+from bot.ai.agents import NO_DATA_MODEL, NOT_LLM
 from bot.models import AIDecision
 from bot.settings_store import load_settings
 from bot.timeutil import fmt_wib, next_boundary, wib_day_start
@@ -29,12 +29,13 @@ def _last_decision(s: Session, agent: str) -> dict | None:
     d = s.query(AIDecision).filter(AIDecision.agent == agent).order_by(AIDecision.ts.desc(), AIDecision.id.desc()).first()
     if d is None:
         return None
-    return {"ts": d.ts, "action": d.action, "status": d.status, "trigger": d.trigger, "latency_ms": d.latency_ms}
+    return {"ts": d.ts, "action": d.action, "status": d.status, "trigger": d.trigger, "latency_ms": d.latency_ms,
+            "no_data": d.model == NO_DATA_MODEL}
 
 
 def _llm_today(s: Session, now: int) -> dict:
     day0 = wib_day_start(now)
-    q = s.query(AIDecision).filter(AIDecision.ts >= day0, AIDecision.model != TREND_FILTER_MODEL)
+    q = s.query(AIDecision).filter(AIDecision.ts >= day0, AIDecision.model.notin_(NOT_LLM))
     calls = q.count()
     failed = q.filter(AIDecision.status == "FAILED").count()
     avg = s.query(func.avg(AIDecision.latency_ms)).filter(AIDecision.ts >= day0,

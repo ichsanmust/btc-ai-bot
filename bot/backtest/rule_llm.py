@@ -46,7 +46,7 @@ def entry_decision(ctx: dict, p: Params) -> dict:
 
 
 def manage_decision(pos: dict, trigger: str, p: Params) -> dict:
-    hold = {"action": "HOLD", "new_stop_loss": None, "reverse": None, "reason": "aturan R1"}
+    hold = {"action": "HOLD", "new_stop_loss": None, "reason": "aturan R1"}
     if trigger != "HOUR_CLOSE" or pos.get("tp") == "trailing":
         return hold
     d = 1 if pos["side"] == "LONG" else -1
