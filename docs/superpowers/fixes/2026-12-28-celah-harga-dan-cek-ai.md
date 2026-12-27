@@ -1,6 +1,6 @@
 # Harga yang terlewat saat feed putus, Telegram yang menahan harga, dan cek AI yang hilang
 
-Status: Diperbaiki (2026-12-28; belum aktif di bot yang jalan)
+Status: Diperbaiki (2026-12-28; aktif di VPS sejak 28 Des 05:46 WIB)
 
 Ditemukan lewat pemeriksaan kode, bukan dari kerugian yang sudah terjadi. Semua gejala di bawah ditiru dengan test, kecuali yang ditandai "dari kode".
 
