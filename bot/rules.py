@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from bot import broker, risk_guard, trailing
-from bot.ai import prompts
+from bot.ai import agents, prompts
 from bot.engine import spike, t1_baseline, trigger_watcher
 from bot.settings_store import BotSettings, get_state, load_settings, set_state
 
@@ -78,23 +78,31 @@ RULES: tuple[Rule, ...] = (
     # ---- Entry Agent ----------------------------------------------------
     Rule("bot_enabled", ENTRY, "Bot aktif", "setting",
          lambda ctx: "Aktif" if ctx.settings.bot_enabled else "Nonaktif",
-         "Bila nonaktif, AI tidak membuka posisi baru. Posisi AI yang terbuka tetap dijaga, dan T1 tetap jalan.",
+         "Bila nonaktif, AI tidak membuat order baru. Order limit yang sudah menunggu masih bisa terisi, posisi AI "
+         "yang terbuka tetap dijaga, dan T1 serta T1-LONG tetap jalan.",
          setting="bot_enabled", reasons=("bot_disabled",)),
     Rule("ai_model", ENTRY, "Model AI", "setting", lambda ctx: ctx.settings.llm_model or "belum diatur",
          "Model yang menjawab Entry Agent dan Position Manager. Mengikuti koneksi AI yang aktif di Setting.",
          setting="llm_model"),
+    _code("ai_failure", ENTRY, "Jawaban AI gagal", lambda: f"dicoba maks {agents.ANSWER_TRIES} kali",
+          "Berlaku saat koneksi ke AI gagal atau jawabannya tidak bisa dibaca. Bila tetap gagal, tidak ada entry dan "
+          f"posisi terbuka ditahan. Gagal {agents.FAILURE_ALERT} kali berturut-turut mengirim peringatan Telegram."),
     _code("trend_filter", ENTRY, "Filter tren", lambda: "4 jam dan 1 hari harus searah",
           "Kode menilai tren 4 jam dan 1 hari sebelum bertanya ke AI. Bila tidak searah, AI tidak dipanggil, "
-          "dan entry yang melawan tren ditolak.", reasons=("trend_mismatch",)),
+          "dan entry yang melawan tren ditolak. Tren 4 jam naik bila harga di atas EMA20 dan EMA20 di atas EMA50. "
+          "Tren 1 hari naik bila harga tertinggi dan terendah candle harian terakhir lebih tinggi daripada candle "
+          "2 hari sebelumnya. Tren turun kebalikannya.", reasons=("trend_mismatch",)),
     _prompt("entry_prompt", ENTRY, "Instruksi Entry Agent", "ENTRY_SYSTEM",
             "Instruksi yang dibaca AI saat memutuskan masuk LONG, SHORT, atau tidak masuk. "
-            "Dinilai AI, jadi tidak dipaksa kode."),
+            "Sebagian isinya juga dipaksa kode, seperti tren, jarak SL, dan R:R. Sisanya, seperti pemilihan level "
+            "harga, hanya dinilai AI."),
     _prompt("reentry_prompt", ENTRY, "Instruksi re-entry", "REENTRY_NOTE",
             "Tambahan instruksi saat AI ditanya lagi setelah stop loss: apakah peluangnya masih ada atau "
             "pasar sudah berbalik."),
     _code("stop_hunt", ENTRY, "Re-entry setelah stop loss", lambda: "sekali per stop loss",
-          "Bila setelah kena stop loss harga kembali melewati level SL ke arah semula, AI ditanya sekali lagi. "
-          "Ini untuk kejadian SL tersapu sebentar lalu harga berbalik."),
+          "Bila harga kembali melewati level SL ke arah semula di dalam jendela re-entry, bot mencoba entry sekali "
+          "lagi tanpa menunggu cooldown. Hanya setelah kena stop loss, bukan Trailing Stop atau ditutup AI. Daily "
+          "Brake lain dan filter tren tetap berlaku, dan bila ditahan kesempatan itu hangus."),
     _setting("reentry_window_minutes", ENTRY, "Jendela re-entry", "{} menit"),
     # ---- Position Manager -------------------------------------------------
     _prompt("manage_prompt", MANAGE, "Instruksi Position Manager", "MANAGE_SYSTEM",
@@ -134,10 +142,10 @@ RULES: tuple[Rule, ...] = (
           covers=("risk_guard.ROUTINE_TIGHTEN_MIN_R", "risk_guard.BEP_MIN_R"),
           reasons=("r_too_low", "bep_zone")),
     _code("release_tp", MANAGE, "Lepas take profit",
-          lambda: (f"untung minimal {_num(risk_guard.RELEASE_MIN_R)}R, SL mengunci "
+          lambda: (f"untung minimal {_num(risk_guard.RELEASE_MIN_R)}R, SL mengunci minimal "
                    f"{_num(risk_guard.RELEASE_LOCK_R)}R, sekali per posisi"),
           "AI boleh melepas take profit supaya untung bisa berlanjut. SL langsung dipindah ke sisi untung, "
-          "lalu Trailing Stop mengikuti harga.", covers=("risk_guard.RELEASE_MIN_R", "risk_guard.RELEASE_LOCK_R"),
+          "lalu Trailing Stop mengikuti harga. Batas lama posisi tetap berlaku.", covers=("risk_guard.RELEASE_MIN_R", "risk_guard.RELEASE_LOCK_R"),
           reasons=("not_enough_profit", "already_released")),
     _code("partial_close", MANAGE, "Tutup sebagian", lambda: f"{_num(broker.PARTIAL_FRACTION * 100)}%, sekali per posisi",
           "AI boleh menutup sebagian posisi untuk mengamankan hasil, hanya satu kali.",
@@ -191,6 +199,8 @@ RULES: tuple[Rule, ...] = (
     _setting("taker_fee_pct", PAPER, "Fee taker", "{}%", from_env=True),
     _setting("maker_fee_pct", PAPER, "Fee maker", "{}%", from_env=True),
     _setting("slippage_pct", PAPER, "Slippage", "{}%", from_env=True),
+    _code("funding", PAPER, "Funding", lambda: "mengikuti MEXC",
+          "Biaya funding dihitung ke posisi yang terbuka saat jadwalnya tiba, bisa menambah atau mengurangi hasil."),
     _code("pessimistic_recovery", PAPER, "SL didahulukan setelah bot mati", lambda: "SL menang atas TP",
           "Saat mengejar data yang terlewat, candle 1 menit yang menyentuh SL dan TP sekaligus dianggap kena SL, "
           "supaya hasil simulasi tidak terlalu bagus."),
@@ -204,7 +214,8 @@ RULES: tuple[Rule, ...] = (
           "T1 masuk saat harga menembus harga tertinggi atau terendah dari sejumlah candle 4 jam terakhir. "
           "Ini pembanding untuk hasil AI.", covers=("t1_baseline.T1_PARAMS",)),
     _code("t1_risk", T1, "Risiko per trade T1", lambda: f"{_num(t1_baseline.T1_RISK_PCT)}%",
-          "T1 dan T1-LONG memakai risiko tetap ini, tidak mengikuti Setting risiko AI.",
+          "T1 dan T1-LONG memakai risiko tetap ini, tidak mengikuti Setting Risiko per trade. Maks leverage, fee, dan "
+          "slippage dari Setting tetap diikuti.",
           covers=("t1_baseline.T1_RISK_PCT",)),
     _code("t1_no_ai", T1, "Jalan tanpa AI", lambda: "tanpa AI dan tanpa Daily Brake",
           "T1 dan T1-LONG murni dijalankan kode, supaya jadi pembanding yang tetap. Keduanya tetap jalan walau "

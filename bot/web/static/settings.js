@@ -24,7 +24,7 @@ const GROUPS = [
     { key: "max_hold_hours", label: "Maks lama posisi (jam)", min: 1, max: 72, int: true,
       info: "Posisi AI yang masih terbuka setelah selama ini ditutup otomatis di harga pasar, untung atau rugi. Perubahan hanya berlaku untuk posisi baru." },
     { key: "sl_cooldown_minutes", label: "Cooldown setelah SL (menit)", min: 0, max: 1440, int: true,
-      info: "Waktu tunggu setelah AI kena stop loss sebelum boleh membuka posisi baru biasa. Re-entry dan pembalikan arah tidak ikut menunggu. Isi 0 untuk tanpa jeda." },
+      info: "Waktu tunggu setelah AI kena stop loss sebelum boleh membuka posisi baru biasa. Re-entry tidak ikut menunggu. Isi 0 untuk tanpa jeda." },
     { key: "reentry_window_minutes", label: "Jendela re-entry (menit)", min: 0, max: 720, int: true,
       info: "Setelah kena stop loss, harga kadang cepat berbalik ke arah semula. Selama waktu ini, kalau harga kembali melewati level SL, AI ditanya sekali lagi apakah mau masuk lagi. Makin besar angkanya, makin lama peluang itu ditunggu." },
   ] },
@@ -136,7 +136,7 @@ function renderSettings(s) {
   $("settings-fields").replaceChildren(
     el("label", { class: "check", for: enabled.id }, enabled,
       el("span", {}, "Bot aktif", el("span", { class: "check-note", text: "Kalau nonaktif: tanpa entry baru, posisi terbuka tetap dikelola" })),
-      infoIcon("Bot aktif", "Saklar untuk entry AI. Kalau dimatikan, AI tidak membuka posisi baru, tetapi posisi yang sudah terbuka tetap dijaga sampai ditutup. Akun pembanding T1 dan T1-LONG tetap berjalan.")),
+      infoIcon("Bot aktif", "Saklar untuk entry AI. Kalau dimatikan, AI tidak membuat order baru, tetapi order limit yang sudah menunggu masih bisa terisi dan posisi yang terbuka tetap dijaga sampai ditutup. Akun pembanding T1 dan T1-LONG tetap berjalan.")),
     el("p", { class: "error", "data-error": "bot_enabled" }),
     ...GROUPS.map((g) => groupBox(g, s, shown.get(g.title) ?? false)));
   $("settings-save").disabled = false;

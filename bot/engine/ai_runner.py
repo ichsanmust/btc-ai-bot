@@ -7,6 +7,7 @@ import logging
 import math
 from typing import Protocol
 
+from bot.ai.agents import FAILURE_ALERT
 from bot.broker import BrokerEvent, PaperBroker
 from bot.daily_brake import brakes_block, load_day_state
 from bot.engine.trigger_watcher import (
@@ -519,8 +520,8 @@ class AIRunner:
 
     # ---- output ----------------------------------------------------------
     async def _check_failures(self, agent, name: str) -> None:
-        if agent.consecutive_failures == 3:
-            await self.notifier.send(fmt_error(f"{name} gagal menjawab 3x berturut-turut"))
+        if agent.consecutive_failures == FAILURE_ALERT:
+            await self.notifier.send(fmt_error(f"{name} gagal menjawab {FAILURE_ALERT}x berturut-turut"))
 
     async def _rejected(self, decision, reason: str, now: int, trade_id: int | None = None,
                         detail: dict | None = None, side: str | None = None) -> None:
