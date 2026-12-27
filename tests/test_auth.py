@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -88,6 +90,22 @@ def test_ipv6_neighbours_share_one_limit():
     assert not limiter.locked("2001:db8:1:3::1", NOW)
 
 
+def test_ipv4_mapped_addresses_are_counted_apart():
+    limiter = LoginLimiter()
+    for _ in range(5):
+        limiter.failed("::ffff:203.0.113.9", NOW)
+    assert limiter.locked("203.0.113.9", NOW) and not limiter.locked("::ffff:198.51.100.7", NOW)
+
+
+def test_locked_address_does_not_queue_behind_other_logins(session):
+    limiter = LoginLimiter()
+    for _ in range(5):
+        limiter.failed("203.0.113.9", NOW)
+    with ThreadPoolExecutor(1) as ex, auth._LOGIN_LOCK:
+        with pytest.raises(LoginLocked):
+            ex.submit(login, session, "owner", PW, NOW, limiter, "203.0.113.9").result(timeout=2)
+
+
 def test_limiter_memory_is_bounded():
     limiter = LoginLimiter(max_entries=100)
     for n in range(1000):
@@ -110,7 +128,6 @@ def test_session_expiry(session):
 
 
 def test_concurrent_wrong_guesses_lock_out(tmp_path):
-    from concurrent.futures import ThreadPoolExecutor
     engine = make_engine(f"sqlite:///{tmp_path}/c.db", connect_args={"timeout": 30})
     init_db(engine, NOW)
     session_factory = make_session_factory(engine)

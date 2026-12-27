@@ -73,7 +73,7 @@ def _token_key(token: str) -> str:
 class LoginLimiter:
     """Failed logins per client address, in memory (one worker). Counted per address and not per account, so
     nobody can lock the owner out by guessing, and known and unknown usernames behave the same.
-    Call it under _LOGIN_LOCK."""
+    Changes are made under _LOGIN_LOCK."""
 
     def __init__(self, max_entries: int = 10_000):
         self._max = max_entries
@@ -89,6 +89,8 @@ class LoginLimiter:
             addr = ipaddress.ip_address(ip)
         except ValueError:
             return ip
+        if addr.version == 6 and addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
         return str(ipaddress.ip_network((addr, 64), strict=False)) if addr.version == 6 else ip
 
     def locked(self, ip: str, now: int) -> bool:
@@ -144,6 +146,8 @@ def login(session: Session, username: str, pw: str, now: int, limiter: LoginLimi
     """Returns the plaintext session token. Holds a process-wide lock for its whole
     duration (~0.3s of PBKDF2), so the HTTP route calling it MUST be a sync `def`
     (run in the threadpool), never `async def`, or it would block the event loop."""
+    if limiter is not None and limiter.locked(ip, now):
+        raise LoginLocked()  # before the lock: a locked address must not hold up other logins
     with _LOGIN_LOCK:
         if limiter is None:
             return _login(session, username, pw, now)

@@ -13,7 +13,7 @@ from bot.db import init_db, make_engine, make_session_factory
 from bot.engine.runner import BotRunner, LiveMarketView
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub
-from bot.models import Account, AIDecision, Counterfactual, User
+from bot.models import Account, AIDecision, Counterfactual, UserSession
 from bot.settings_store import set_state
 from bot.web import api
 from bot.web import ws as ws_mod
@@ -360,7 +360,7 @@ def test_ws_requires_session(rig):
     assert e.value.code == 4401
 
 
-@pytest.mark.parametrize("end", ["logout", "password"])
+@pytest.mark.parametrize("end", ["logout", "password", "expired"])
 def test_ws_closes_when_session_ends(sf, monkeypatch, end):
     monkeypatch.setattr(ws_mod, "SESSION_CHECK_S", 0.05)
     hub = EventHub()
@@ -371,6 +371,10 @@ def test_ws_closes_when_session_ends(sf, monkeypatch, end):
             assert ws.receive_json()["type"] == "status"
             if end == "logout":
                 assert client.post("/api/logout", headers=ORIGIN).status_code == 200
+            elif end == "expired":
+                with sf() as s:
+                    s.query(UserSession).update({"expires_ts": 1})
+                    s.commit()
             else:  # diganti dari perangkat lain
                 with sf() as s:
                     set_password(s, "owner", "new-password-123", NOW)
@@ -392,10 +396,15 @@ def test_ws_survives_a_failed_session_check(sf, monkeypatch):
             def broken(*a):
                 raise RuntimeError("db gone")
 
-            monkeypatch.setattr(ws_mod, "user_for_token", broken)
-            time.sleep(0.1)
+            with monkeypatch.context() as m:
+                m.setattr(ws_mod, "user_for_token", broken)
+                time.sleep(0.1)
             client.portal.call(hub.publish, "tick", {"price": 1.0, "ts": NOW})
             assert ws.receive_json()["type"] == "tick"
+            client.post("/api/logout", headers=ORIGIN)  # pengecekan tetap jalan setelah sempat gagal
+            with pytest.raises(WebSocketDisconnect) as e:
+                ws.receive_json()
+            assert e.value.code == 4401
 
 
 class LifeRunner:
