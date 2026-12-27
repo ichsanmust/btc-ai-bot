@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import hmac
+import ipaddress
 import secrets
 import threading
 import time
@@ -30,7 +31,7 @@ class LoginFailed(Exception):
 
 
 class LoginLocked(Exception):
-    """Too many failures; login is locked until `locked_until`."""
+    """Too many failures from this address; it may try again after LOCK_SECONDS."""
 
 
 def _b64(raw: bytes) -> str:
@@ -69,8 +70,48 @@ def _token_key(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-# login() does read-verify-write around a slow PBKDF2; serialize it so parallel
-# guesses cannot share one failed_count. The app runs a single worker (spec 6.14).
+class LoginLimiter:
+    """Failed logins per client address, in memory (one worker). Counted per address and not per account, so
+    nobody can lock the owner out by guessing, and known and unknown usernames behave the same.
+    Changes are made under _LOGIN_LOCK."""
+
+    def __init__(self, max_entries: int = 10_000):
+        self._max = max_entries
+        self._fails: dict[str, tuple[int, int]] = {}  # address -> (count, forget at)
+
+    def __len__(self) -> int:
+        return len(self._fails)
+
+    @staticmethod
+    def _key(ip: str) -> str:
+        """One IPv6 user usually owns a whole /64."""
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            return ip
+        if addr.version == 6 and addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.ip_network((addr, 64), strict=False)) if addr.version == 6 else ip
+
+    def locked(self, ip: str, now: int) -> bool:
+        count, until = self._fails.get(self._key(ip), (0, 0))
+        return count >= MAX_FAILURES and now < until
+
+    def failed(self, ip: str, now: int) -> None:
+        key = self._key(ip)
+        count, until = self._fails.pop(key, (0, 0))
+        if len(self._fails) >= self._max:
+            self._fails = {k: v for k, v in self._fails.items() if v[1] > now}
+            while len(self._fails) >= self._max:
+                self._fails.pop(next(iter(self._fails)))  # the oldest
+        self._fails[key] = (count + 1 if now < until else 1, now + LOCK_SECONDS)
+
+    def clear(self, ip: str) -> None:
+        self._fails.pop(self._key(ip), None)
+
+
+# login() does check-verify-count around a slow PBKDF2; serialize it so parallel
+# guesses cannot slip past the limiter. The app runs a single worker (spec 6.14).
 _LOGIN_LOCK = threading.Lock()
 
 
@@ -96,18 +137,29 @@ def set_password(session: Session, username: str, pw: str, now: int) -> None:
         session.flush()
     else:
         user.password_hash = hash_password(pw)
-        user.failed_count = 0
-        user.locked_until = None
         _drop_sessions(session, user.id)
     session.commit()
 
 
-def login(session: Session, username: str, pw: str, now: int) -> str:
+def login(session: Session, username: str, pw: str, now: int, limiter: LoginLimiter | None = None,
+          ip: str = "") -> str:
     """Returns the plaintext session token. Holds a process-wide lock for its whole
     duration (~0.3s of PBKDF2), so the HTTP route calling it MUST be a sync `def`
     (run in the threadpool), never `async def`, or it would block the event loop."""
+    if limiter is not None and limiter.locked(ip, now):
+        raise LoginLocked()  # before the lock: a locked address must not hold up other logins
     with _LOGIN_LOCK:
-        return _login(session, username, pw, now)
+        if limiter is None:
+            return _login(session, username, pw, now)
+        if limiter.locked(ip, now):
+            raise LoginLocked()
+        try:
+            token = _login(session, username, pw, now)
+        except LoginFailed:
+            limiter.failed(ip, now)
+            raise
+        limiter.clear(ip)
+        return token
 
 
 def _login(session: Session, username: str, pw: str, now: int) -> str:
@@ -115,19 +167,8 @@ def _login(session: Session, username: str, pw: str, now: int) -> str:
     if user is None:
         verify_password(pw, _dummy_hash())
         raise LoginFailed()
-    if user.locked_until is not None:
-        if user.locked_until > now:
-            raise LoginLocked()
-        user.locked_until = None
-        user.failed_count = 0
     if not verify_password(pw, user.password_hash):
-        user.failed_count += 1
-        if user.failed_count >= MAX_FAILURES:
-            user.locked_until = now + LOCK_SECONDS
-        session.commit()
         raise LoginFailed()
-    user.failed_count = 0
-    user.locked_until = None
     session.execute(delete(UserSession).where(UserSession.expires_ts <= now))
     token = secrets.token_urlsafe(32)
     session.add(UserSession(token=_token_key(token), user_id=user.id, created_ts=now,

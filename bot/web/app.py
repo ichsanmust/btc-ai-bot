@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from bot.auth import require_user
+from bot.auth import LoginLimiter, require_user
 from bot.web import api, ws
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -55,6 +55,7 @@ def create_app(session_factory, runner, hub, feed, env) -> FastAPI:
     app.state.feed = feed
     app.state.env = env
     app.state.candle_cache = {}
+    app.state.login_limiter = LoginLimiter()
     app.state.diag_last = {}  # connection-test cooldowns (Setting page)
 
     for route, name in PAGES.items():
