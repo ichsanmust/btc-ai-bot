@@ -17,7 +17,7 @@ from bot.models import AIDecision
 from bot.process_log import STAGES
 from bot.settings_store import BotSettings, get_state, load_settings
 from bot.timeutil import fmt_wib, next_boundary
-from bot.web.status import build_status
+from bot.web.status import BRAKE_LABEL, build_status
 
 UNKNOWN = "Belum ada sejak bot start"
 TRIGGER_LABEL = {
@@ -37,7 +37,7 @@ def _headline(state: str, title: str, detail: str, next_ts: int | None = None) -
     return {"state": state, "title": title, "detail": detail, "next_ts": next_ts}
 
 
-def build_headline(status: dict, health: dict, trade) -> dict:
+def build_headline(status: dict, health: dict, trade, reentry_until: int | None = None) -> dict:
     """Satu keadaan terpenting, urut prioritas: problem, ai, off, blocked, position, order, wait."""
     age = health["last_tick_age_s"]
     if not health["loops_ok"]:
@@ -51,11 +51,18 @@ def build_headline(status: dict, health: dict, trade) -> dict:
         return _headline("ai", "AI sedang berpikir", f"{ai['agent']} sedang menjawab. Pemicu: {label}.")
     next_ai = status["next_ai"]
     if not status["bot_enabled"]:
-        guarded = " Posisi yang terbuka tetap dijaga." if trade is not None else ""
-        return _headline("off", "Bot nonaktif", f"AI tidak membuka posisi baru.{guarded}",
-                         next_ai["ts"] if trade is not None else None)
+        if trade is not None and trade.status == "OPEN":
+            return _headline("off", "Bot nonaktif", f"AI tidak membuat order baru. Posisi {trade.side} #{trade.id} "
+                             "tetap dijaga.", next_ai["ts"])
+        if trade is not None:
+            return _headline("off", "Bot nonaktif", f"AI tidak membuat order baru, tetapi order limit {trade.side} "
+                             f"#{trade.id} di {format_number(trade.entry_price)} masih bisa terisi.", trade.expires_ts)
+        return _headline("off", "Bot nonaktif", "AI tidak membuat order baru.")
     if next_ai["blocked"]:
-        return _headline("blocked", "Entry ditahan", next_ai["blocked"], next_ai["ts"])
+        # hanya cooldown yang dilewati re-entry; batas harian menahan keduanya
+        waiting = reentry_until if BRAKE_LABEL["sl_cooldown"] in next_ai["blocked"] else None
+        again = f". Re-entry masih bisa terjadi sampai {_hm(waiting)} WIB" if waiting else ""
+        return _headline("blocked", "Entry ditahan", f"{next_ai['blocked']}{again}", next_ai["ts"])
     if trade is not None and trade.status == "OPEN":
         return _headline("position", f"Menjaga posisi {trade.side} #{trade.id}",
                          "Position Manager mengecek lagi pada jam berikutnya, atau lebih cepat bila darurat.",
@@ -79,7 +86,7 @@ def _triggers(runner, trade, price: float | None, now: int) -> list[dict]:
     if dist > 0:
         near = trade.sl_current + tw.NEAR_SL_FRACTION * dist * (1 if long else -1)
         out.append({"name": "Dekat stop loss", "price": round(near, 1),
-                    "text": f"Harga tinggal {tw.NEAR_SL_FRACTION * 100:g}% jarak ke SL."})
+                    "text": f"Harga tinggal {_num(tw.NEAR_SL_FRACTION * 100)}% jarak ke SL."})
     market = getattr(runner, "market", None)
     atr = _finite(market.atr1h()) if market is not None else None
     ticks = [p for ts, p in list(getattr(runner.ai, "_ticks", ())) if ts >= now - tw.ADVERSE_WINDOW_S]
@@ -87,11 +94,11 @@ def _triggers(runner, trade, price: float | None, now: int) -> list[dict]:
     if atr is not None and atr > 0 and price is not None and ticks:
         step = tw.ADVERSE_MOVE_ATR * atr
         move = round(max(ticks) - step if long else min(ticks) + step, 1)
-    size = f"{tw.ADVERSE_MOVE_ATR:g}\u00d7 ATR 1 jam"
+    size = f"{_num(tw.ADVERSE_MOVE_ATR)}\u00d7 ATR 1 jam"
     out.append({"name": "Harga berbalik cepat", "price": move,
                 "text": f"Berbalik lebih dari {size} dari titik terbaik {tw.ADVERSE_WINDOW_S // 60} menit terakhir."})
     out.append({"name": "Volume melonjak", "price": None,
-                "text": f"Volume 5 menit lebih dari {tw.VOLUME_MULT:g}\u00d7 rata-rata "
+                "text": f"Volume 5 menit lebih dari {_num(tw.VOLUME_MULT)}\u00d7 rata-rata "
                         f"{tw.VOLUME_LOOKBACK} candle sebelumnya."})
     return out
 
@@ -134,7 +141,11 @@ def _stages_from_decision(d: AIDecision) -> dict:
     if d.status == "ACCEPTED":
         put("guard", "pass", "Aksi dijalankan" if manage else "Order dibuka")
     elif d.status == "REJECTED":
-        detail = json.loads(d.guard_detail) if d.guard_detail else None
+        try:
+            detail = json.loads(d.guard_detail) if d.guard_detail else None
+        except ValueError:
+            detail = None
+        detail = detail if isinstance(detail, dict) else None
         put("guard", "stop", guard_lines(d.guard_reason or "", detail)[0])
     return stages
 
@@ -160,16 +171,23 @@ def _live_values(s: Session, runner, settings: BotSettings, now: int) -> dict[st
     day = load_day_state(s, "AI", now)
     loss = -day.realized_pnl_usdt / day.start_equity * 100 if day.start_equity else 0.0
     cooldown = 0 if day.last_sl_ts is None else day.last_sl_ts + settings.sl_cooldown_minutes * 60 - now
-    pr = getattr(runner.ai, "pending_reentry", None)
-    until = pr["ts"] + settings.reentry_window_minutes * 60 if pr and not pr.get("used") else 0
+    until = _reentry_until(runner, settings, now)
     return {
         "max_entries_per_day": f"{day.entries} dari {settings.max_entries_per_day}",
         "max_losing_streak": f"{day.losing_streak} dari {settings.max_losing_streak}",
         "max_daily_loss_pct": f"rugi {_num(max(0.0, round(loss, 1)))}% dari {_num(settings.max_daily_loss_pct)}%",
         "sl_cooldown_minutes": f"sisa {math.ceil(cooldown / 60)} menit" if cooldown > 0 else "tidak aktif",
-        "reentry_window_minutes": (f"menunggu sampai {_hm(until)} WIB" if settings.bot_enabled and now < until
-                                   else "tidak aktif"),
+        "reentry_window_minutes": (f"menunggu sampai {_hm(until)} WIB" if until else "tidak aktif"),
     }
+
+
+def _reentry_until(runner, settings: BotSettings, now: int) -> int | None:
+    """Batas waktu re-entry yang masih menunggu, atau None."""
+    pr = getattr(runner.ai, "pending_reentry", None)
+    if not pr or pr.get("used") or not settings.bot_enabled:
+        return None
+    until = pr["ts"] + settings.reentry_window_minutes * 60
+    return until if now < until else None
 
 
 def _num(v: float) -> str:
@@ -199,7 +217,7 @@ def build_process(s: Session, runner, now: int) -> dict:
     return {
         "now": now,
         "server_started_ts": runner.started_at,
-        "headline": build_headline(status, runner.health(), trade),
+        "headline": build_headline(status, runner.health(), trade, _reentry_until(runner, settings, now)),
         "run": _run(s, snap["run"]),
         "position": _position(runner, trade, now),
         "jobs": _jobs(snap["jobs"], now),

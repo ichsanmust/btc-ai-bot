@@ -96,6 +96,9 @@ def test_headline_off(session_factory):
     assert build(session_factory, make())["headline"]["state"] == "off"
     h = build(session_factory, make(ai_trade=trade()))["headline"]
     assert h["state"] == "off" and "dijaga" in h["detail"]
+    h = build(session_factory, make(ai_trade=trade(status="PENDING", expires_ts=T0 + 900)))["headline"]
+    assert h["state"] == "off" and "masih bisa terisi" in h["detail"] and "dijaga" not in h["detail"]
+    assert h["next_ts"] == T0 + 900
 
 
 def test_headline_blocked(session_factory):
@@ -105,6 +108,27 @@ def test_headline_blocked(session_factory):
         s.commit()
     h = build(session_factory, make())["headline"]
     assert h["state"] == "blocked" and "entry harian" in h["detail"]
+    h = build(session_factory, make(pending=REENTRY))["headline"]  # batas harian juga menahan re-entry
+    assert "Re-entry" not in h["detail"]
+
+
+REENTRY = {"trade_id": 3, "side": "LONG", "sl_price": 99_300.0, "ts": T0 - 600, "used": False}
+
+
+def test_cooldown_headline_mentions_waiting_reentry(session_factory):
+    with session_factory() as s:
+        add_trade(s, exit_reason="SL", realized_pnl_usdt=-10.0, r_multiple=-1.0)
+        s.commit()
+    h = build(session_factory, make(pending=REENTRY))["headline"]
+    assert h["state"] == "blocked" and "Re-entry masih bisa terjadi" in h["detail"]
+
+
+def test_from_db_survives_damaged_guard_detail(session_factory):
+    for raw in ("bukan json", "[1]", None):
+        with session_factory() as s:
+            add_decision(s, action="LONG", status="REJECTED", guard_reason="rr_too_low", guard_detail=raw)
+            s.commit()
+        assert states(build(session_factory, make())["run"])["guard"][0] == "stop"
 
 
 def test_headline_position(session_factory):
