@@ -228,6 +228,10 @@ class BotRunner:
             await self.market.refresh_atr(now)
         except Exception:
             log.exception("ATR warm-up failed")
+        try:  # sebelum pemulihan, supaya funding yang jatuh sesaat setelah start tidak terlewat
+            self._funding = await asyncio.wait_for(self.feed.funding(), FUNDING_TIMEOUT_S)
+        except Exception as e:
+            log.warning("funding schedule unavailable at start: %s: %s", type(e).__name__, e)
         try:
             await self.recover(now, strict=True, holes_ok=False)
             self._price_ts = self._price_at = now
@@ -472,6 +476,8 @@ class BotRunner:
                     part = _replayable(eng.broker, c)
                     if part is not None:
                         msgs += self._recovery_msgs(eng.label, eng.replay_candle(part, end), note)
+            for f in due if candles else ():  # jatuh di menit yang candle-nya belum ada
+                self._settle(f, candles[-1].close, now)
         finally:  # a trade closed before a failure is not replayed again, so its message goes out now
             log.info("recovery: %d 1m candles, %d events", len(candles), len(msgs))
             if msgs:
@@ -485,12 +491,12 @@ class BotRunner:
         """Settlements not charged yet up to `now`, oldest first, with the rates MEXC settled. Never raises: SL and
         TP come first."""
         known = self._funding
-        if known is not None and known.next_settle_ts > now:
+        if known is not None and known.next_settle_ts > now and last >= known.next_settle_ts - FUNDING_LOOKBACK_S:
             return []
         with self.session_factory() as s:
             done = get_state(s, "funding_settled_ts")
         start = last if done is None else max(done, last - FUNDING_LOOKBACK_S)
-        fallback = [known] if known is not None else []
+        fallback = [known] if known is not None and known.next_settle_ts <= now else []
         try:
             got = await asyncio.wait_for(self.feed.funding_history(start, now), FUNDING_TIMEOUT_S)
         except Exception as e:
@@ -599,7 +605,9 @@ class BotRunner:
         f = self._funding
         if f is None or now < f.next_settle_ts:
             try:
-                self._funding = await self.feed.funding()
+                new = await self.feed.funding()
+                if f is None or _now() < f.next_settle_ts or new.next_settle_ts == f.next_settle_ts:
+                    self._funding = new  # jawaban yang lewat waktunya tidak boleh menimpa funding yang belum dihitung
             except Exception as e:
                 if f is None:
                     raise

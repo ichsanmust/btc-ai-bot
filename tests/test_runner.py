@@ -826,3 +826,53 @@ async def test_failed_funding_refresh_keeps_the_last_rate(session_factory):
     with pytest.raises(RuntimeError):
         await r._funding_step(T0 + 3601)
     assert reload(session_factory, t.id).funding_usdt == pytest.approx(0.0001 * 0.02 * PRICE)
+
+
+async def test_missed_funding_is_asked_even_when_the_next_schedule_is_already_loaded(session_factory):
+    r, feed, _, _ = make_runner(session_factory)
+    t = r.ai_broker.open(order(), "FIRST", 72, T0)
+    set_last_tick(session_factory, T0 + 60)
+    settle = T0 + 3600
+    r._funding = Funding(0.0002, settle + 8 * 3600)  # dimuat sebelum pemulihan berhasil
+    feed.settled = [Funding(0.0003, settle)]
+    feed.candles["Min1"] = flat("Min1", T0, settle + 600)
+    await r.recover(settle + 600)
+    assert reload(session_factory, t.id).funding_usdt == pytest.approx(0.0003 * 0.02 * PRICE)
+
+
+async def test_funding_settled_after_the_newest_candle_is_still_charged(session_factory):
+    r, feed, _, _ = make_runner(session_factory)
+    t = r.ai_broker.open(order(), "FIRST", 72, T0)
+    settle = (T0 // 3600 + 1) * 3600
+    set_last_tick(session_factory, settle - 120)
+    feed.settled = [Funding(0.0003, settle)]
+    feed.candles["Min1"] = flat("Min1", settle - 120, settle)  # candle yang sedang berjalan belum ada
+    await r.recover(settle + 5)
+    assert reload(session_factory, t.id).funding_usdt == pytest.approx(0.0003 * 0.02 * PRICE)
+
+
+async def test_slow_refresh_across_the_settlement_keeps_the_unsettled_rate(session_factory, monkeypatch):
+    r, feed, _, _ = make_runner(session_factory)
+    t = r.ai_broker.open(order(), "FIRST", 72, T0)
+    r.price = PRICE
+    await r._funding_step(T0 + 10)
+    feed.fund = Funding(0.0009, T0 + 3600 + 8 * 3600)
+    monkeypatch.setattr(runner_mod, "_now", lambda: T0 + 3605)
+    await r._funding_step(T0 + 3590)
+    await r._funding_step(T0 + 3650)
+    assert reload(session_factory, t.id).funding_usdt == pytest.approx(0.0001 * 0.02 * PRICE)
+
+
+async def test_start_loads_the_funding_schedule_first(session_factory, monkeypatch):
+    r, feed, _, _ = make_runner(session_factory)
+    monkeypatch.setattr(runner_mod, "_now", lambda: T0)
+    seen = []
+
+    async def recover(*a, **kw):
+        seen.append(r._funding)
+
+    monkeypatch.setattr(r, "recover", recover)
+    monkeypatch.setattr(r.stream, "run", lambda: asyncio.sleep(0))
+    await r.start()
+    await r.stop()
+    assert seen == [feed.fund]
