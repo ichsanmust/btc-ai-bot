@@ -137,6 +137,7 @@ def test_restore_without_yes_changes_nothing(tmp_path):
 
 
 def test_restore_needs_the_app_stopped(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "require_mysql", lambda u: u)  # tanpa .env, seperti di CI
     monkeypatch.setattr(db, "_app_running", lambda *a: True)
     monkeypatch.setattr(db, "restore", lambda *a: pytest.fail("tidak boleh jalan"))
     with pytest.raises(SystemExit, match="masih jalan"):
