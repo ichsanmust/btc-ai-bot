@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.pool import StaticPool
 
 from bot import auth
-from bot.auth import (COOKIE_NAME, LoginFailed, LoginLocked, change_password, check_origin,
+from bot.auth import (COOKIE_NAME, LoginFailed, LoginLimiter, LoginLocked, change_password, check_origin,
                       hash_password, login, logout, require_user, set_password,
                       user_for_token, verify_password)
 from bot.db import init_db, make_engine, make_session_factory
@@ -36,17 +36,63 @@ def test_set_password_min_length_and_replace(session):
     assert session.query(User).count() == 1
 
 
-def test_login_lockout_after_five_failures(session):
+def wrong(session, limiter, ip, username="owner", now=NOW):
+    with pytest.raises(LoginFailed):
+        login(session, username, "wrong-password-x", now, limiter, ip)
+
+
+def test_login_lockout_is_per_address(session):
     set_password(session, "owner", PW, NOW)
+    limiter = LoginLimiter()
     for _ in range(5):
-        with pytest.raises(LoginFailed):
-            login(session, "owner", "wrong-password-x", NOW)
-    user = session.scalar(select(User))
-    assert user.locked_until == NOW + 300
+        wrong(session, limiter, "203.0.113.9")
     with pytest.raises(LoginLocked):
-        login(session, "owner", PW, NOW + 10)  # even the right password
-    assert login(session, "owner", PW, NOW + 301)  # lock expired
-    assert user.failed_count == 0
+        login(session, "owner", PW, NOW + 10, limiter, "203.0.113.9")  # even the right password
+    assert login(session, "owner", PW, NOW + 10, limiter, "198.51.100.7")  # pemilik tidak ikut terkunci
+    assert login(session, "owner", PW, NOW + 301, limiter, "203.0.113.9")  # lock expired
+
+
+def test_lockout_does_not_reveal_whether_a_username_exists(session):
+    set_password(session, "owner", PW, NOW)
+    limiter = LoginLimiter()
+    for ip, name in (("203.0.113.1", "owner"), ("203.0.113.2", "nobody")):
+        for _ in range(5):
+            wrong(session, limiter, ip, name)
+        with pytest.raises(LoginLocked):
+            login(session, name, "wrong-password-x", NOW, limiter, ip)
+
+
+def test_successful_login_clears_failures(session):
+    set_password(session, "owner", PW, NOW)
+    limiter = LoginLimiter()
+    for _ in range(3):
+        for _ in range(4):
+            wrong(session, limiter, "203.0.113.9")
+        assert login(session, "owner", PW, NOW, limiter, "203.0.113.9")
+
+
+def test_old_failures_are_forgotten(session):
+    set_password(session, "owner", PW, NOW)
+    limiter = LoginLimiter()
+    for _ in range(4):
+        wrong(session, limiter, "203.0.113.9")
+    wrong(session, limiter, "203.0.113.9", now=NOW + 301)
+    assert login(session, "owner", PW, NOW + 302, limiter, "203.0.113.9")
+
+
+def test_ipv6_neighbours_share_one_limit():
+    limiter = LoginLimiter()
+    for n in range(5):
+        limiter.failed(f"2001:db8:1:2::{n + 1:x}", NOW)
+    assert limiter.locked("2001:db8:1:2:ffff::1", NOW)
+    assert not limiter.locked("2001:db8:1:3::1", NOW)
+
+
+def test_limiter_memory_is_bounded():
+    limiter = LoginLimiter(max_entries=100)
+    for n in range(1000):
+        limiter.failed(f"10.0.{n // 250}.{n % 250}", NOW)
+    assert len(limiter) <= 100
 
 
 def test_unknown_user_same_error(session):
@@ -71,19 +117,18 @@ def test_concurrent_wrong_guesses_lock_out(tmp_path):
     with session_factory() as s:
         set_password(s, "owner", PW, NOW)
 
+    limiter = LoginLimiter()
+
     def attempt(_):
         with session_factory() as s:
             try:
-                login(s, "owner", "wrong-password-x", NOW)
+                login(s, "owner", "wrong-password-x", NOW, limiter, "203.0.113.9")
             except (LoginFailed, LoginLocked) as e:
                 return type(e)
 
     with ThreadPoolExecutor(8) as ex:
         results = list(ex.map(attempt, range(8)))
     assert results.count(LoginFailed) == 5 and results.count(LoginLocked) == 3
-    with session_factory() as s:
-        user = s.scalar(select(User))
-        assert user.failed_count >= 5 and user.locked_until == NOW + 300
 
 
 def test_token_stored_hashed_and_expired_purged(session):

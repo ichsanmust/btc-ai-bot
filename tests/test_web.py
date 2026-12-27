@@ -16,6 +16,7 @@ from bot.events import EventHub
 from bot.models import Account, AIDecision, Counterfactual, User
 from bot.settings_store import set_state
 from bot.web import api
+from bot.web import ws as ws_mod
 from bot.web.app import create_app
 from tests.conftest import NOW
 from tests.test_ai_runner import RecNotifier
@@ -316,11 +317,17 @@ def test_login_logout_password_and_pages(rig, sf):
     assert c.get("/api/state").status_code == 200  # own session kept
     assert c.post("/api/logout", headers=ORIGIN).status_code == 200
     assert c.get("/api/state").status_code == 401
-    with sf() as s:
-        s.query(User).update({"locked_until": int(time.time()) + 300})
-        s.commit()
-    r = c.post("/api/login", json={"username": "owner", "password": "new-password-123"}, headers=ORIGIN)
-    assert r.status_code == 429
+
+
+def test_login_lock_per_address_over_http(rig):
+    def attempt(ip, name, pw):
+        c = TestClient(rig.app, base_url="http://testserver", client=(ip, 50000))
+        return c.post("/api/login", json={"username": name, "password": pw}, headers=ORIGIN).status_code
+
+    for ip, name in (("203.0.113.1", "owner"), ("203.0.113.2", "nobody")):
+        assert [attempt(ip, name, "wrong-password-x") for _ in range(6)] == [401] * 5 + [429]
+    assert attempt("203.0.113.1", "owner", PW) == 429
+    assert attempt("198.51.100.7", "owner", PW) == 200
 
 
 def test_clearing_telegram_token_applies_live(rig):
@@ -351,6 +358,44 @@ def test_ws_requires_session(rig):
         with rig.client.websocket_connect("/ws") as ws:
             ws.receive_json()
     assert e.value.code == 4401
+
+
+@pytest.mark.parametrize("end", ["logout", "password"])
+def test_ws_closes_when_session_ends(sf, monkeypatch, end):
+    monkeypatch.setattr(ws_mod, "SESSION_CHECK_S", 0.05)
+    hub = EventHub()
+    app = create_app(sf, LifeRunner(), hub, None, Env(_env_file=None))
+    with TestClient(app, base_url="http://testserver") as client:
+        login(client)
+        with client.websocket_connect("/ws", headers=ORIGIN) as ws:
+            assert ws.receive_json()["type"] == "status"
+            if end == "logout":
+                assert client.post("/api/logout", headers=ORIGIN).status_code == 200
+            else:  # diganti dari perangkat lain
+                with sf() as s:
+                    set_password(s, "owner", "new-password-123", NOW)
+            with pytest.raises(WebSocketDisconnect) as e:
+                ws.receive_json()
+            assert e.value.code == 4401
+    assert hub._subs == set()
+
+
+def test_ws_survives_a_failed_session_check(sf, monkeypatch):
+    monkeypatch.setattr(ws_mod, "SESSION_CHECK_S", 0.02)
+    hub = EventHub()
+    app = create_app(sf, LifeRunner(), hub, None, Env(_env_file=None))
+    with TestClient(app, base_url="http://testserver") as client:
+        login(client)
+        with client.websocket_connect("/ws", headers=ORIGIN) as ws:
+            ws.receive_json()
+
+            def broken(*a):
+                raise RuntimeError("db gone")
+
+            monkeypatch.setattr(ws_mod, "user_for_token", broken)
+            time.sleep(0.1)
+            client.portal.call(hub.publish, "tick", {"price": 1.0, "ts": NOW})
+            assert ws.receive_json()["type"] == "tick"
 
 
 class LifeRunner:

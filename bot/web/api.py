@@ -117,7 +117,8 @@ def post_login(body: LoginBody, request: Request):
     # Sync def on purpose: auth.login holds a threading.Lock around PBKDF2 (runs in the threadpool).
     with request.app.state.session_factory() as s:
         try:
-            token = auth.login(s, body.username, body.password, _now())
+            token = auth.login(s, body.username, body.password, _now(), request.app.state.login_limiter,
+                               request.client.host if request.client else "")
         except LoginLocked:
             raise HTTPException(429, "login terkunci sementara, coba lagi nanti") from None
         except LoginFailed:

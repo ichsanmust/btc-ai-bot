@@ -14,6 +14,7 @@ log = logging.getLogger(__name__)
 
 CLOSE_UNAUTHORIZED = 4401
 CLOSE_BAD_ORIGIN = 4403
+SESSION_CHECK_S = 5  # socket putus paling lama segini setelah logout, ganti password, atau sesi habis
 
 router = APIRouter()
 
@@ -47,6 +48,24 @@ async def _until_disconnect(ws: WebSocket) -> None:
         pass
 
 
+async def _until_logged_out(ws: WebSocket, scope: anyio.CancelScope) -> None:
+    """Close the socket once its session is gone. A failed check (database trouble) is tried again."""
+    while True:
+        await asyncio.sleep(SESSION_CHECK_S)
+        try:
+            if _authorized(ws):
+                continue
+        except Exception:
+            log.warning("ws session check failed", exc_info=True)
+            continue
+        try:
+            await ws.close(CLOSE_UNAUTHORIZED)
+        except Exception as e:  # client already gone
+            log.debug("ws close failed: %s", type(e).__name__)
+        scope.cancel()
+        return
+
+
 @router.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket) -> None:
     await ws.accept()  # accept first so the browser sees the close code
@@ -63,6 +82,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
         await ws.send_json({"type": "status", "data": _status(ws)})
         async with anyio.create_task_group() as tg:
             tg.start_soon(_pump, ws, queue, tg.cancel_scope)
+            tg.start_soon(_until_logged_out, ws, tg.cancel_scope)
             await _until_disconnect(ws)
             tg.cancel_scope.cancel()
     except WebSocketDisconnect:
