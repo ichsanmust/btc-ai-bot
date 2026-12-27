@@ -121,3 +121,45 @@ def test_orbits_are_centred_and_never_clipped(js):
       return [worst, off];
     """)
     assert out[0] < 0.97 and out[1] < 0.01
+
+
+def test_normal_stop_is_not_an_error(js):
+    out = js("""
+      const s = (id, text, state = "stop") => ({id, text, state});
+      return [s("entry", "NO_TRADE"), s("trend", "4h UP, 1d DOWN tidak searah"), s("entry", "AI gagal menjawab"),
+        s("trend", "Berhenti karena error"), s("guard", "R:R 1,2 di bawah minimal 1,5"), s("entry", "NO_TRADE", "pass"),
+      ].map(L.isCalmStop);
+    """)
+    assert out == [True, True, False, False, False, False]
+
+
+def test_orbit_labels_avoid_balls_and_other_labels(js):
+    out = js("""
+      const w = 60;
+      const items = [];
+      for (let i = 0; i < 400; i++) {  // empat bola di orbit berbeda, letaknya disebar tetap
+        items.push([1.3, 2.1, 3.7, 5.2].map((k, n) => ({x: 170 + (50 + n * 35) * Math.cos(i * k), w, r: 6,
+          y: 160 + (20 + n * 20) * Math.sin(i * k)})));
+      }
+      let outside = 0, covered = 0;
+      for (const four of items) {
+        const at = S.placeLabels(four, 350, 320);
+        at.forEach((p, i) => {
+          if (p.left < 0 || p.left + w > 350 || p.top < 0 || p.top + 18 > 320) outside += 1;
+          const hit = (l, t, bw, bh) => p.left < l + bw && l < p.left + w && p.top < t + bh && t < p.top + 18;
+          if (four.some((b, k) => k !== i && hit(b.x - 6, b.y - 6, 12, 12))
+            || at.some((q, k) => k !== i && hit(q.left, q.top, w, 18))) covered += 1;
+        });
+      }
+      return [S.placeLabels([{x: 100, y: 50, r: 5, w}], 300, 200), outside, covered];
+    """)
+    assert out[0] == [{"left": 110, "top": 41}]
+    assert out[1] == 0
+    assert out[2] <= 16  # dari 1600 nama: hanya saat bola-bolanya sendiri berimpit
+
+
+def test_every_orbit_has_its_own_color_and_name(js):
+    out = js("return S.ORBITS.map((o) => [o.color, o.label]);")
+    assert len({c for c, _ in out}) == 4 and len({n for _, n in out}) == 4
+    shell = (STATIC / "shell.js").read_text()
+    assert all(f"{c}:" in shell for c, _ in out)

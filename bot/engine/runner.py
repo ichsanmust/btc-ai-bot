@@ -54,7 +54,7 @@ class Job:
 
 
 JOBS = (
-    Job("1h", H, "_hour_step", 5, "Pengecekan AI per jam",
+    Job("1h", H, "_hour_step", 5, "AI",
         "Trailing Stop digeser, lalu Position Manager menilai posisi yang terbuka atau Entry Agent mencari entry."),
     Job("4h", 4 * H, "_four_hour_step", 5, "Level T1 dan T1-LONG",
         "Batas harga masuk T1 dan T1-LONG dihitung ulang dari candle 4 jam. Tanpa AI."),

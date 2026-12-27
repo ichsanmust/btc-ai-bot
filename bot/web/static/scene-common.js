@@ -1,15 +1,63 @@
 // Bagian bersama ruang kontrol 3D dan 2D: orbit, sudut menurut jam asli, dan kapan boleh menggambar.
-// Dari dalam ke luar; satu putaran = satu jadwal.
+// Dari dalam ke luar; satu putaran = satu jadwal. `color` = nama warna di PALETTE; `label` ditulis di sebelah bola.
 export const ORBITS = [
-  { job: "5m", radius: 1.55, tiltX: 0.35, tiltZ: 0, every: 300 },
-  { job: "spike", radius: 1.95, tiltX: -0.3, tiltZ: 0.35, every: 900 },
-  { job: "1h", radius: 2.4, tiltX: 0.15, tiltZ: -0.3, every: 3600, main: true },
-  { job: "4h", radius: 2.85, tiltX: -0.12, tiltZ: 0.15, every: 14400 },
+  { job: "5m", radius: 1.55, tiltX: 0.35, tiltZ: 0, every: 300, color: "orbitVolume", label: "Volume" },
+  { job: "spike", radius: 1.95, tiltX: -0.3, tiltZ: 0.35, every: 900, color: "orbitSpike", label: "Lonjakan" },
+  { job: "1h", radius: 2.4, tiltX: 0.15, tiltZ: -0.3, every: 3600, main: true, color: "accent", label: "AI" },
+  { job: "4h", radius: 2.85, tiltX: -0.12, tiltZ: 0.15, every: 14400, color: "text", label: "T1" },
 ];
 export const CORE_RADIUS = 0.92;
 export const PRICE_DOTS = 60;
+export const RING_OPACITY = 0.5;
 export const FOV = 42;
 export const ELEVATION = 0.33;  // radian: dilihat sedikit dari atas
+
+const LABEL_H = 18;
+const LABEL_GAP = 5;
+/**
+ * Letak nama tiap bola: kanan, kiri, bawah, atau atas; dipilih yang pertama tidak menutupi bola atau nama lain.
+ * `items` = [{x, y, r, w}] dalam piksel canvas; hasilnya [{left, top}] dengan urutan yang sama.
+ */
+export function placeLabels(items, width, height) {
+  const boxes = items.map(({ x, y, r }) => ({ left: x - r, top: y - r, w: r * 2, h: r * 2 }));  // bola, lalu nama
+  const shared = (a, b) => Math.max(0, Math.min(a.left + a.w, b.left + b.w) - Math.max(a.left, b.left))
+    * Math.max(0, Math.min(a.top + a.h, b.top + b.h) - Math.max(a.top, b.top));
+  return items.map(({ x, y, r, w }) => {
+    const away = r + LABEL_GAP;
+    const [mid, low, high] = [y - LABEL_H / 2, y + away, y - away - LABEL_H];
+    const [right, left] = [x + away, x - away - w];
+    let best = null;
+    for (const [l, t] of [[right, mid], [left, mid], [x - w / 2, low], [x - w / 2, high],
+      [right, low], [left, low], [right, high], [left, high]]) {
+      const box = { left: Math.min(Math.max(0, l), width - w), top: Math.min(Math.max(0, t), height - LABEL_H), w, h: LABEL_H };
+      const cover = boxes.reduce((sum, other) => sum + shared(box, other), 0);
+      if (!best || cover < best.cover) best = { box, cover };
+      if (!cover) break;
+    }
+    boxes.push(best.box);
+    return { left: best.box.left, top: best.box.top };
+  });
+}
+
+/** Nama bola sebagai teks HTML di atas canvas; `move([{x, y, r}])` dipanggil tiap gambar. */
+export function createLabels(host, orbits) {
+  const nodes = orbits.map((o) => {
+    const node = document.createElement("span");
+    node.dataset.job = o.job;
+    node.textContent = o.label;
+    return node;
+  });
+  host.replaceChildren(...nodes);
+  host.hidden = true;  // sampai letaknya dihitung
+  return {
+    move(points, width, height) {
+      host.hidden = false;
+      const at = placeLabels(points.map((p, i) => ({ ...p, w: nodes[i].offsetWidth })), width, height);
+      at.forEach((p, i) => { nodes[i].style.transform = `translate(${p.left.toFixed(1)}px, ${p.top.toFixed(1)}px)`; });
+    },
+    destroy() { host.replaceChildren(); },
+  };
+}
 
 export const orbitsFor = (jobs) => ORBITS.map((o) => ({ ...o, every: jobs.find((j) => j.name === o.job)?.every || o.every }));
 
@@ -178,17 +226,21 @@ export function createRunner(canvas, { draw, degrade, restore, onStats }) {
     }
   }
 
-  /** Satu gambar di luar putaran: ukuran berubah atau digeser. */
+  /** Langsung gambar: mengubah ukuran mengosongkan canvas, dan gambar pertama tidak perlu menunggu putaran. */
+  const redraw = () => { if (visible()) render(0); };
+  /** Terlihat lagi: ukurannya bisa berubah, atau belum pernah digambar, selagi tersembunyi. */
+  const shown = () => { sync(); redraw(); };
+  /** Satu gambar di luar putaran, saat digeser. */
   const refresh = () => { if (!raf && visible()) render(0); };
   /** Keadaan bot berubah: pada mode kurangi gerakan gambar diamnya diperbarui. */
   const nudge = () => { if (reduce.matches && !paused) refresh(); };
 
   const seen = new IntersectionObserver((entries) => {
     onScreen = entries.at(-1).isIntersecting;
-    sync();
+    shown();
   });
   seen.observe(canvas);
-  document.addEventListener("visibilitychange", sync, listen);
+  document.addEventListener("visibilitychange", shown, listen);
   reduce.addEventListener("change", () => { sync(); refresh(); }, listen);
   canvas.addEventListener("pointerdown", (ev) => { drag = ev.clientX; canvas.setPointerCapture(ev.pointerId); }, listen);
   canvas.addEventListener("pointermove", (ev) => {
@@ -201,9 +253,9 @@ export function createRunner(canvas, { draw, degrade, restore, onStats }) {
 
   return {
     moving,
-    refresh,
+    redraw,
     nudge,
-    start() { sync(); refresh(); },
+    start: shown,
     setPaused(value) { paused = value; sync(); },
     destroy() {
       cancelAnimationFrame(raf);

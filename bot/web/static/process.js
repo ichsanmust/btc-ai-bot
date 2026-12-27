@@ -1,6 +1,6 @@
 // Halaman Proses: apa yang sedang dikerjakan bot. Hanya membaca; judul keadaan selalu dari server (/api/process).
 import { infoIcon } from "/static/info.js";
-import { MAX_ROWS, mayRefetchPast, messageTracker, pickRun, plain, rememberRun, timelineList,
+import { isCalmStop, MAX_ROWS, mayRefetchPast, messageTracker, pickRun, plain, rememberRun, timelineList,
   TRIGGER_LABEL } from "/static/process-logic.js";
 import { ORBITS } from "/static/scene-common.js";
 import { FIELDS } from "/static/setting-fields.js";
@@ -39,6 +39,7 @@ const view = {
   paused: false,
   filter: "all",
   openGroups: new Set(),
+  openRules: new Set(),
   drawn: {},        // bagian -> JSON terakhir yang digambar
   scene: null,
   scenePaused: false,  // tombol "Jeda gambar"
@@ -72,12 +73,8 @@ function every(sec) {
   return `tiap ${sec} detik`;
 }
 
-/** Tanggal dan jam; jam saja bila hari ini. */
-function stamp(ts) {
-  const today = fmtWib(serverNow(), true).split(" ").slice(0, 2).join(" ");
-  const full = fmtWib(ts, true);
-  return full.startsWith(`${today} `) ? fmtWib(ts) : full;
-}
+/** Tanggal dan jam WIB: di halaman ini jam selalu ditulis dengan tanggalnya. */
+const stamp = (ts) => fmtWib(ts, true);
 
 const triggerLabel = (code) => TRIGGER_LABEL[code] || code;
 const running = () => (view.run && view.run.ended_ts == null ? view.run : null);
@@ -116,12 +113,14 @@ function renderCountdown() {
   if (label && !view.connected) [label, value] = ["Hitung mundur berhenti", ""];
   setText($("now-count-label"), label);
   setText($("now-count-value"), value);
+  const { state, next_ts: next } = view.data.headline;
+  setText($("now-count-at"), value && state !== "ai" && next != null ? `${stamp(next)} WIB` : "");
   renderLiveRow();
 }
 
 function renderConnection() {
   const text = view.connected ? ""
-    : `Terputus, data terakhir ${view.lastData == null ? "belum ada" : fmtWib(view.lastData)}`;
+    : `Terputus, data terakhir ${view.lastData == null ? "belum ada" : stamp(view.lastData)}`;
   setText($("conn"), text);
   document.querySelector(".proses").classList.toggle("is-stale", !view.connected);
   renderCountdown();
@@ -141,7 +140,7 @@ function stageRow(run, s) {
   let text = s.text || (s.state === "skip" ? skipReason(run, s) : "");
   if (text === STAGE_LABEL[s.state]) text = "";  // "Lolos" tidak perlu ditulis dua kali
   text = plain(text);
-  return el("li", { class: `pr-stage is-${s.state}` },
+  return el("li", { class: `pr-stage is-${s.state}${isCalmStop(s) ? " is-calm" : ""}` },
     el("span", { class: "pr-mark", "aria-hidden": "true" }),
     el("span", { class: "pr-stage-name", text: s.name }),
     el("span", { class: "pr-stage-state", text: STAGE_LABEL[s.state] || s.state }),
@@ -158,7 +157,7 @@ function renderStages() {
     return;
   }
   const trigger = triggerLabel(run.trigger);
-  setText($("run-note"), run.ended_ts == null ? `Sedang berjalan, ${trigger}` : `${stamp(run.started_ts)}, ${trigger}`);
+  setText($("run-note"), run.ended_ts == null ? `${stamp(run.started_ts)}, sedang berjalan` : `${stamp(run.started_ts)}, ${trigger}`);
   if (changed("stages", [run.kind, run.stages])) $("stages").replaceChildren(...run.stages.map((s) => stageRow(run, s)));
 }
 
@@ -226,12 +225,14 @@ function renderLiveRow() {
     sub = label ? `${label} ${value}` : h.title;
   }
   liveRow.classList.toggle("is-active", active);
-  setText(liveRow.firstChild, fmtWib(view.connected ? serverNow() : view.lastData));
+  setText(liveRow.firstChild, stamp(view.connected ? serverNow() : view.lastData));
   setText(liveRow.lastChild.firstChild, title);
   setText(liveRow.lastChild.lastChild, sub);
   const list = $("events");
   if (list.firstChild !== liveRow) list.prepend(liveRow);
 }
+
+const lowerFirst = (text) => (/^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text);
 
 /** Satu run yang selesai jadi satu baris: hasil singkat dan tahap yang lolos. */
 function runRow(key, run) {
@@ -240,14 +241,16 @@ function runRow(key, run) {
   const agent = by("manage") || by("entry");
   const guard = by("guard");
   let title = "Pengecekan selesai";
-  if (stop) title = `Berhenti di ${stop.name}${stop.text ? `: ${plain(stop.text)}` : ""}`;
+  const calm = !!stop && isCalmStop(stop);
+  if (calm) title = `${stop.name}: ${lowerFirst(plain(stop.text))}`;
+  else if (stop) title = `Berhenti di ${stop.name}${stop.text ? `: ${plain(stop.text)}` : ""}`;
   else if (agent) title = `${agent.name}: ${plain(agent.text)}${guard ? `, ${guard.text.toLowerCase()}` : ""}`;
   const passed = run.stages.filter((s) => s.state === "pass").map((s) => s.name);
-  return { key: `run|${key}`, ts: run.started_ts, tone: stop ? "stop" : "pass", title,
+  return { key: `run|${key}`, ts: run.started_ts, tone: calm ? "calm" : stop ? "stop" : "pass", title,
     sub: [`Pengecekan ${triggerLabel(run.trigger)}`, passed.length ? `lolos ${passed.join(", ")}` : ""].filter(Boolean).join(", ") };
 }
 
-/** Kejadian yang sudah diwakili baris sebuah run: AI, aturan, dan "pengecekan per jam selesai" (bukan yang gagal). */
+/** Kejadian yang sudah diwakili baris sebuah run: AI, aturan, dan "AI selesai" (bukan yang gagal). */
 function inRun(e) {
   const runs = [...view.runs.values()];
   if (e.kind === "ai" || e.kind === "rule") return runs.some((r) => e.ts >= r.started_ts && e.ts <= r.ended_ts);
@@ -275,14 +278,14 @@ function renderEvents(animate) {
     let node = rowNodes.get(row.key);
     if (!node) {
       node = el("li", { class: `tl-item is-${row.tone}${animate ? " is-new" : ""}` },
-        el("span", { class: "tl-time num", text: fmtWib(row.ts) }),
+        el("span", { class: "tl-time num" }),
         el("div", { class: "tl-body" },
           el("div", { class: "tl-title" }),
           el("div", { class: "tl-sub" })));
       node.addEventListener("animationend", () => node.classList.remove("is-new"));
       rowNodes.set(row.key, node);
     }
-    setText(node.firstChild, fmtWib(row.ts));  // baris harga gabungan memakai waktu terbarunya
+    setText(node.firstChild, stamp(row.ts));  // baris harga gabungan memakai waktu terbarunya
     setText(node.lastChild.firstChild, row.title);
     setText(node.lastChild.lastChild, row.sub);
     keep.add(row.key);
@@ -313,12 +316,6 @@ function changeText(c) {
   return `${c.old} menjadi ${c.new}`;
 }
 
-function ruleLink(rule) {
-  if (rule.source !== "setting") return el("span", { class: "st-badge", text: SOURCE_LABEL[rule.source] || rule.source });
-  const href = rule.setting === "llm_model" ? "/settings" : `/settings#s-${rule.setting}`;
-  return el("a", { class: "pr-setlink", href, "aria-label": `Setting, ubah ${rule.name}`, text: "Setting" });
-}
-
 /** Nama diikuti ikon info; ikonnya menempel pada kata terakhir supaya tidak turun sendirian ke baris baru. */
 function withInfo(name, info) {
   if (!info) return [el("span", { text: name })];
@@ -328,19 +325,41 @@ function withInfo(name, info) {
 }
 
 const liveNodes = new Map();  // id aturan -> teks "Sekarang ..."
+const LONG_VALUE = 24;  // nilai yang lebih panjang ditulis di bawah nama
 
+function ruleHow(rule) {
+  if (rule.source !== "setting") {
+    return el("span", { text: rule.source === "ai" ? "Instruksi untuk AI, hanya bisa diubah lewat kode." : "Hanya bisa diubah lewat kode." });
+  }
+  const href = rule.setting === "llm_model" ? "/settings" : `/settings#s-${rule.setting}`;
+  return el("a", { class: "pr-setlink", href, "aria-label": `Ubah ${rule.name} di Setting`, text: "Ubah di Setting" });
+}
+
+/** Satu baris: nama dan nilai. Penjelasan, cara mengubah, dan perubahan terakhir terbuka saat diketuk. */
 function ruleRow(rule) {
-  const info = rule.info || fieldInfo.get(rule.setting);
   const live = el("span", { class: "pr-rule-live", text: rule.live ? `Sekarang ${rule.live}` : "" });
   liveNodes.set(rule.id, live);
-  return el("li", { class: "pr-rule" },
-    el("div", { class: "pr-rule-name" }, withInfo(rule.name, info),
-      isNew(rule) ? el("span", { class: "st-badge pr-new", text: "Baru" }) : null),
-    el("div", { class: "pr-rule-value" },
-      rule.value == null ? null : el("span", { text: rule.value }),
-      live),
-    el("div", { class: "pr-rule-how" }, ruleLink(rule),
-      rule.changed ? el("span", { class: "muted", text: `${fmtWib(rule.changed.ts, true)}, ${changeText(rule.changed)}` }) : null));
+  const value = rule.value ?? "dinilai AI";
+  const box = el("details", { class: `pr-rule${value.length > LONG_VALUE ? " is-long" : ""}`, open: view.openRules.has(rule.id) },
+    el("summary", {},
+      el("span", { class: "pr-rule-name" }, rule.name,
+        isNew(rule) ? el("span", { class: "st-badge pr-new", text: "Baru" }) : null),
+      el("span", { class: "pr-rule-value" }, el("span", { text: value }), live)),
+    el("div", { class: "pr-rule-more" },
+      el("p", { text: rule.info || fieldInfo.get(rule.setting) || "" }),
+      el("p", {}, ruleHow(rule)),
+      rule.changed ? el("p", { class: "muted", text: `${stamp(rule.changed.ts)}: ${changeText(rule.changed)}` }) : null));
+  box.addEventListener("toggle", () => view.openRules[box.open ? "add" : "delete"](rule.id));
+  return el("li", {}, box);
+}
+
+/** Aturan satu kelompok, dipisah menurut cara mengubahnya. */
+function ruleParts(list) {
+  const parts = [["Bisa diubah di Setting", list.filter((r) => r.source === "setting")],
+    ["Hanya lewat kode", list.filter((r) => r.source !== "setting")]].filter(([, rules]) => rules.length);
+  return parts.flatMap(([title, rules]) => [
+    view.filter === "all" ? el("h4", { class: "pr-part", text: title }) : null,
+    el("ul", { class: "pr-list" }, rules.map(ruleRow))]);
 }
 
 function renderRules() {
@@ -359,10 +378,10 @@ function renderRules() {
   }
   $("rules").replaceChildren(...[...groups].map(([name, list]) => {
     const fresh = list.filter(isNew).length;
-    const box = el("details", { class: "set-group", open: view.openGroups.has(name) },
+    const box = el("details", { class: "set-group", name: "rules", open: view.openGroups.has(name) },
       el("summary", {}, el("span", { class: "set-title", text: name }),
         el("span", { class: "pr-sum", text: fresh ? `${fresh} baru, ${list.length} aturan` : `${list.length} aturan` })),
-      el("ul", { class: "pr-list" }, list.map(ruleRow)));
+      ruleParts(list));
     box.addEventListener("toggle", () => view.openGroups[box.open ? "add" : "delete"](name));
     return box;
   }));
@@ -396,7 +415,7 @@ function renderJobLast(j) {
     node.replaceChildren(el("span", { class: "muted", text: "Belum jalan sejak bot start" }));
     return;
   }
-  node.replaceChildren(el("span", { class: "muted", text: `Terakhir ${fmtWib(j.last_ts)} ` }),
+  node.replaceChildren(el("span", { class: "muted", text: `Terakhir ${stamp(j.last_ts)} ` }),
     el("span", { class: j.ok ? "up" : "down", text: j.ok ? "Berhasil" : "Gagal" }));
 }
 
@@ -416,7 +435,7 @@ function renderUpdates() {
   const updates = view.data.updates;
   if (!changed("updates", updates)) return;
   $("updates").replaceChildren(...(updates.length ? updates.map((u) => el("li", { class: "pr-update" },
-    el("span", { class: "num muted", text: fmtWib(u.ts, true) }),
+    el("span", { class: "num muted", text: stamp(u.ts) }),
     el("span", {}, el("span", { class: "who", text: u.name }), `, ${changeText(u)}`),
     el("span", { class: "muted", text: SOURCE_LABEL[u.source] || u.source })))
     : [el("li", { class: "empty", text: "Belum ada aturan yang berubah sejak menu ini dipasang." })]));
@@ -425,29 +444,15 @@ function renderUpdates() {
 // ---- ruang kontrol ----------------------------------------------------------------------
 const legendNodes = new Map();  // nama pekerjaan -> {next}
 
-/** Ikon cincin: menunjukkan orbit ke berapa (dari dalam) milik jadwal ini. */
-function ringIcon(index) {
-  const NS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "0 0 20 20");
-  svg.setAttribute("aria-hidden", "true");
-  ORBITS.forEach((_, i) => {
-    const c = document.createElementNS(NS, "circle");
-    for (const [k, v] of [["cx", 10], ["cy", 10], ["r", 2.5 + i * 2.3]]) c.setAttribute(k, v);
-    if (i === index) c.setAttribute("class", "on");
-    svg.append(c);
-  });
-  return svg;
-}
-
 function renderLegend() {
   legendNodes.clear();
-  $("scene-legend").replaceChildren(...ORBITS.flatMap((o, i) => {
+  $("scene-legend").replaceChildren(...ORBITS.flatMap((o) => {
     const job = view.data.jobs.find((j) => j.name === o.job);
     if (!job) return [];
     const next = el("span", { class: "num muted" });
     legendNodes.set(o.job, { next });
-    return el("li", { class: o.main ? "is-main" : null }, ringIcon(i), el("span", { text: job.label }), next);
+    return el("li", { "data-job": o.job }, el("span", { class: "pr-dot", "aria-hidden": "true" }),
+      el("span", { text: job.label }), next);
   }));
   renderJobNext();
 }
@@ -467,6 +472,7 @@ async function loadScene(from = 0) {
       $("scene").replaceWith(canvas);
       $("scene-box").hidden = false;
       view.scene = createScene(canvas, {
+        labels: $("scene-labels"),
         jobs: view.data.jobs,
         now: () => Date.now() / 1000 + view.offset,
         onStats: (stats) => { window.sceneStats = stats; },  // hanya untuk pengecekan, tidak ditampilkan
@@ -612,7 +618,7 @@ function onMessage({ type, data }) {
 $("events-pause").addEventListener("click", (ev) => {
   view.paused = !view.paused;
   ev.currentTarget.setAttribute("aria-pressed", String(view.paused));
-  ev.currentTarget.textContent = view.paused ? "Lanjutkan" : "Jeda";
+  ev.currentTarget.textContent = view.paused ? "Lanjutkan daftar" : "Tahan daftar";
   renderEvents(false);
 });
 $("rules-filter").addEventListener("click", (ev) => {
