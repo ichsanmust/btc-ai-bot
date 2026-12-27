@@ -473,7 +473,8 @@ class AIRunner:
                 msgs.append((ev.actor, fmt_cancelled(t), ev.ts, t.id, True))
             elif ev.kind in CLOSE_KINDS:
                 msgs.append((ev.actor, fmt_closed(t, balance=balance), ev.ts, t.id, True))
-                if ev.kind == "SL" and t.r_multiple < 0:  # SL yang mengunci untung bukan stop hunt
+                locked = t.sl_current >= t.fill_price if t.side == "LONG" else t.sl_current <= t.fill_price
+                if ev.kind == "SL" and not locked:  # SL yang sudah melewati harga masuk bukan stop hunt
                     self._set_pending({"trade_id": t.id, "side": t.side, "sl_price": t.sl_current,
                                        "ts": ev.ts, "used": False})
             else:

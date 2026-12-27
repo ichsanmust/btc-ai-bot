@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-28 (funding saat bot mati ikut dihitung, tombol tutup posisi di Dashboard, pemantau bot mati, grafik saldo; sebelumnya: harga yang terlewat saat feed putus diperiksa ulang, Telegram lewat antrean, cek AI yang gagal dikabarkan; sebelumnya: definisi tren harian di prompt Entry Agent disamakan dengan kode, tanpa replay; sebelumnya: model live diganti Claude Haiku 5.5, risiko per trade 1%, menu Proses ditambahkan; sebelumnya: syarat Risk Guard sebelum uang asli dicatat di §8; ide REENTRY dengan konfirmasi 15 menit dicatat di §9.4; pesan Telegram diawali judul BTC AI Bot; tampilan HP dan tablet dirapikan, koneksi AI di Setting jadi satu kartu; Dashboard disusun ulang: harga dan posisi AI paling atas, status satu baris, ketiga akun dalam satu tabel; margin dan hasil USDT di kartu posisi dan Audit; format pesan Telegram dirapikan; ikon info di setiap isian Setting; persiapan VPS: backup, update database, prompt agent; koneksi AI dikelola di halaman Setting; biaya, Telegram, dan alamat MEXC diatur di halaman Setting; notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
+Terakhir diperbarui: 2026-12-28 (cooldown dan re-entry tidak berlaku untuk SL yang sudah untung, EMA200 dari 800 candle, darurat volume hanya bila melawan posisi; funding saat bot mati ikut dihitung, tombol tutup posisi di Dashboard, pemantau bot mati, grafik saldo; sebelumnya: harga yang terlewat saat feed putus diperiksa ulang, Telegram lewat antrean, cek AI yang gagal dikabarkan; sebelumnya: definisi tren harian di prompt Entry Agent disamakan dengan kode, tanpa replay; sebelumnya: model live diganti Claude Haiku 5.5, risiko per trade 1%, menu Proses ditambahkan; sebelumnya: syarat Risk Guard sebelum uang asli dicatat di §8; ide REENTRY dengan konfirmasi 15 menit dicatat di §9.4; pesan Telegram diawali judul BTC AI Bot; tampilan HP dan tablet dirapikan, koneksi AI di Setting jadi satu kartu; Dashboard disusun ulang: harga dan posisi AI paling atas, status satu baris, ketiga akun dalam satu tabel; margin dan hasil USDT di kartu posisi dan Audit; format pesan Telegram dirapikan; ikon info di setiap isian Setting; persiapan VPS: backup, update database, prompt agent; koneksi AI dikelola di halaman Setting; biaya, Telegram, dan alamat MEXC diatur di halaman Setting; notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -33,11 +33,11 @@ Setiap candle 1h tutup, sebelum Entry Agent dipanggil, kode menilai tren ([`bot/
 
 ### 2.3 Re-entry
 
-Setelah SL kena, Entry Agent dalam mode REENTRY boleh menilai ulang dalam `reentry_window_minutes` (120 menit). Syarat seleksi sama, risiko tidak dinaikkan.
+Setelah SL kena (dan SL itu belum digeser melewati harga masuk), Entry Agent dalam mode REENTRY boleh menilai ulang dalam `reentry_window_minutes` (120 menit). Syarat seleksi sama, risiko tidak dinaikkan.
 
 ### 2.4 Position Manager
 
-Dipanggil setiap candle 1h tutup selama ada posisi, dan langsung bila ada pemicu darurat (harga melawan > 1× ATR dari ekstrem 15 menit, harga di 20% terakhir jarak ke SL, atau volume 5 menit > 3× rata-rata 20 candle; jeda minimal 15 menit). Pilihan:
+Dipanggil setiap candle 1h tutup selama ada posisi, dan langsung bila ada pemicu darurat (harga melawan > 1× ATR dari ekstrem 15 menit, harga di 20% terakhir jarak ke SL, atau volume 5 menit > 3× rata-rata 20 candle yang melawan posisi; jeda minimal 15 menit). Pilihan:
 
 | Aksi | Aturan |
 |---|---|
@@ -62,7 +62,7 @@ AI tidak bisa melewati aturan ini; jawaban yang melanggar dibuang. Nilai di bawa
 | Entry per hari | maks 10 | 5 |
 | Rugi berturut-turut | berhenti setelah 3 | 3 |
 | Rugi harian | berhenti di 20% (sebelumnya 10%) | 5% |
-| Jeda setelah SL | 120 menit (kecuali lewat re-entry) | 120 |
+| Jeda setelah SL yang rugi | 120 menit (kecuali lewat re-entry) | 120 |
 | Lama posisi | maks 24 jam | 24 |
 
 Risiko 3% berlaku mulai trade AI #14 (24 Des 14:00 WIB) sampai diturunkan lagi ke 1% pada 27 Des; hasil lama dan baru dibandingkan dengan R, bukan USDT.

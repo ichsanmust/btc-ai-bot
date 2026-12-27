@@ -9,10 +9,11 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from bot.market.context import N_EMA
 from bot.market.types import Candle
 
 WEEK = 604800
-WARMUP_4H = 800  # sama dengan N_EMA di bot/engine/runner.py
+WARMUP_4H = N_EMA
 TAIL_SECONDS = 74 * 3600  # 72 jam batas tahan + 1 jam setelah jendela, dengan sisa 1 jam
 TICKS_PER_CANDLE = 30
 TICK_SECONDS = 10

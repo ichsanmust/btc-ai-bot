@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from bot import broker, risk_guard, trailing
 from bot.ai import agents, prompts
 from bot.engine import spike, t1_baseline, trigger_watcher
+from bot.market import context
 from bot.settings_store import BotSettings, get_state, load_settings, set_state
 
 SNAPSHOT_KEY = "rules_snapshot"
@@ -27,6 +28,7 @@ ENTRY, MANAGE, GUARD, BRAKE, TRAIL, PAPER, T1, SPIKE = GROUPS
 # Konstanta angka yang hanya urusan teknis, bukan aturan.
 NOT_RULES = frozenset({
     "risk_guard.RR_TOLERANCE",  # kelonggaran pembulatan R:R
+    "context.H", "context.DAY", "context.ROUND_STEP",  # satuan waktu dan level angka bulat
     "spike.N_15M", "spike.STEP_15M", "spike.H",  # jumlah dan panjang candle
 })
 
@@ -95,6 +97,9 @@ RULES: tuple[Rule, ...] = (
           "dan entry yang melawan tren ditolak. Tren 4 jam naik bila harga di atas EMA20 dan EMA20 di atas EMA50. "
           "Tren 1 hari naik bila harga tertinggi dan terendah candle harian terakhir lebih tinggi daripada candle "
           "2 hari sebelumnya. Tren turun kebalikannya.", reasons=("trend_mismatch",)),
+    _code("ema_history", ENTRY, "Riwayat untuk EMA", lambda: f"{context.N_EMA} candle",
+          "Jumlah candle 1 jam dan 4 jam yang dipakai menghitung EMA untuk AI dan filter tren, supaya EMA200 tidak "
+          "meleset.", covers=("context.N_EMA",)),
     _prompt("entry_prompt", ENTRY, "Instruksi Entry Agent", "ENTRY_SYSTEM",
             "Instruksi yang dibaca AI saat memutuskan masuk LONG, SHORT, atau tidak masuk. "
             "Sebagian isinya juga dipaksa kode, seperti tren, jarak SL, dan R:R. Sisanya, seperti pemilihan level "
@@ -104,7 +109,7 @@ RULES: tuple[Rule, ...] = (
             "pasar sudah berbalik."),
     _code("stop_hunt", ENTRY, "Re-entry setelah stop loss", lambda: "sekali per stop loss",
           "Bila harga kembali melewati level SL ke arah semula di dalam jendela re-entry, bot mencoba entry sekali "
-          "lagi tanpa menunggu cooldown. Hanya setelah stop loss yang rugi, bukan Trailing Stop atau ditutup AI. Daily "
+          "lagi tanpa menunggu cooldown. Hanya bila SL belum digeser melewati harga masuk, bukan Trailing Stop atau ditutup AI. Daily "
           "Brake lain dan filter tren tetap berlaku, dan bila ditahan kesempatan itu hangus."),
     _setting("reentry_window_minutes", ENTRY, "Jendela re-entry", "{} menit"),
     # ---- Position Manager -------------------------------------------------

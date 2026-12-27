@@ -11,6 +11,7 @@ H = 3600
 DAY = 86400
 SESSIONS = {"asia": (0, 8), "london": (8, 16), "ny": (13, 21)}  # jam UTC [mulai, akhir)
 ROUND_STEP = 1000.0
+N_EMA = 800  # candle 1h dan 4h yang diambil: dengan 260, EMA200 masih meleset sampai 3,7%
 
 
 def _iso(ts: int) -> str:

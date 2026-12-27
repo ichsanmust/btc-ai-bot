@@ -876,3 +876,21 @@ async def test_start_loads_the_funding_schedule_first(session_factory, monkeypat
     await r.start()
     await r.stop()
     assert seen == [feed.fund]
+
+
+@pytest.mark.parametrize("missing,requests", [(700, 1), (100, 2)])
+async def test_only_recent_holes_are_asked_again(monkeypatch, missing, requests):
+    async def no_sleep(_):
+        pass
+    monkeypatch.setattr("bot.engine.runner._sleep", no_sleep)
+    step = 4 * 3600
+    now = NOW // step * step + 5
+    calls = []
+
+    class Feed:
+        async def klines(self, interval, start, end):
+            calls.append(start)
+            last = now // step * step
+            return [Candle(t, 1, 1, 1, 1, 1) for t in range(last - 799 * step, last, step) if t != last - missing * step]
+    await runner_mod.fetch_closed(Feed(), "Hour4", 800, now, 2)
+    assert len(calls) == requests

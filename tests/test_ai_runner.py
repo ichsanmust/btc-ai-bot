@@ -887,3 +887,20 @@ async def test_manual_close_is_not_scored_as_the_position_managers_result(rig):
     with runner.session_factory() as s:
         await resolve_counterfactuals(s, candles, broker.fees, T0 + 7200)
         assert performance_summary(s, None)["manage_vs_hold"]["total"]["trades"] == 0
+
+
+async def test_original_stop_after_a_partial_close_still_prepares_a_reentry(rig):
+    runner, broker, ea, *_ = rig
+    t = await open_long(runner, ea)
+    risk = t.fill_price - t.sl_initial
+    broker.partial_close(t.id, t.fill_price + 1.6 * risk, T0 + 60)  # total akhirnya untung, tetapi SL asli kena
+    await runner.on_tick(t.sl_initial - 1, T0 + 120)
+    assert state(runner, "pending_reentry")["trade_id"] == t.id
+
+
+async def test_stop_just_beyond_entry_prepares_no_reentry(rig):
+    runner, broker, ea, *_ = rig
+    t = await open_long(runner, ea)
+    broker.set_sl(t.id, t.fill_price + 10, T0 + 60, "Position Manager")  # rugi tipis hanya karena fee
+    await runner.on_tick(t.fill_price + 9, T0 + 120)
+    assert state(runner, "pending_reentry") is None

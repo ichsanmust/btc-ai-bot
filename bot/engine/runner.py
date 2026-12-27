@@ -17,7 +17,7 @@ from bot.engine.spike import COOLDOWN_S, N_15M, spike_signal
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub, activity
 from bot.exits import CLOSE_KINDS
-from bot.market.context import build_market_context
+from bot.market.context import N_EMA, build_market_context
 from bot.market.feed import STEP, TF, FeedStream, MarketFeed, check_fresh, closed_only, has_holes
 from bot.market.indicators import atr_simple
 from bot.market.types import Candle, Funding
@@ -31,8 +31,8 @@ from bot.timeutil import next_boundary
 log = logging.getLogger(__name__)
 
 H = 3600
+HOLE_WINDOW = 260  # candle terbaru yang harus lengkap sebelum AI ditanya
 N_4H, N_1D = 260, 30  # candles requested: >= 250 closed (T1 levels) / >= 20 closed
-N_EMA = 800  # candle 1h dan 4h untuk konteks AI: dengan 260, EMA200 masih meleset sampai 3,7%
 N_5M = 30  # volume_spike needs 21 closed 5m candles
 N_ATR = 30  # ATR14(1h) needs 15 closed 1h candles
 OI_EVERY = 300
@@ -70,7 +70,8 @@ JOBS = (
     Job("4h", 4 * H, "_four_hour_step", 5, "Level T1 dan T1-LONG",
         "Batas harga masuk T1 dan T1-LONG dihitung ulang dari candle 4 jam. Tanpa AI."),
     Job("5m", 300, "_five_min_step", 5, "Cek volume",
-        "Saat ada posisi AI, volume 5 menit yang melonjak memanggil Position Manager lebih cepat."),
+        "Saat ada posisi AI, volume 5 menit yang melonjak memanggil Position Manager lebih cepat, bila harganya "
+        "melawan posisi."),
     Job("spike", 900, "_spike_step", 10, "Cek lonjakan harga",
         "Mengirim notifikasi bila harga bergerak sangat cepat. Tidak membuka order."),
     Job("funding", 60, "_funding_step", 1, "Funding",
@@ -119,7 +120,7 @@ async def fetch_closed(feed: MarketFeed, interval: str, n: int, now: int, tries:
             if left == 0:
                 raise
         else:
-            if not has_holes(closed, step):
+            if not has_holes(closed[-HOLE_WINDOW:], step):  # lubang yang lebih tua nyaris tidak menggeser EMA
                 return closed
             if left == 0:
                 log.warning("%s candles have holes", interval)
