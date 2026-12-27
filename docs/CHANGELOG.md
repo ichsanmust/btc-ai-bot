@@ -25,6 +25,18 @@ git log --oneline -- bot/risk_guard.py
 
 ---
 
+## 2026-12-27
+
+### Fitur
+
+- `3922b0d`..`5f17932` Menu **Proses**: ruang kontrol 3D dengan jadwal bot yang mengorbit AI, keadaan bot sekarang, linimasa aktivitas live, tahap keputusan, dan jadwal. Semua aturan tampil dengan nilai, penjelasan, dan cara mengubahnya (Setting atau kode), dan perubahannya tercatat otomatis. Hanya membaca: keputusan trading, prompt, dan nilai aturan tidak berubah. Aktivitas disimpan di memori, jadi mulai kosong setelah restart. Tidak ada tabel baru; catatan aturan disimpan di `bot_state`. Detail: [spec](superpowers/specs/2026-12-27-menu-proses-design.md). Deploy: belum
+
+### Dokumen
+
+- Setting live yang diubah pemilik dicatat di [`ringkasan-bot.md`](ringkasan-bot.md): model AI menjadi Claude Haiku 5.5 (27 Des 10:19 WIB) dan risiko per trade 1% (sebelumnya 3%). Pemicu darurat volume 5 menit, yang sudah lama ada di kode, ikut ditulis.
+- `CLAUDE.md`: aturan, angka, pekerjaan berkala, dan tahap keputusan baru wajib didaftarkan supaya muncul di menu Proses.
+- Desain dan rencana menu Proses ditulis. Detail: [spec](superpowers/specs/2026-12-27-menu-proses-design.md), [plan](superpowers/plans/2026-12-27-menu-proses.md).
+
 ## 2026-12-26
 
 ### Perbaikan bug

@@ -12,7 +12,16 @@ from bot.auth import require_user
 from bot.web import api, ws
 
 STATIC = Path(__file__).resolve().parent / "static"
-PAGES = {"/": "index", "/audit": "audit", "/performance": "performance", "/settings": "settings"}
+PAGES = {"/": "index", "/audit": "audit", "/performance": "performance", "/settings": "settings", "/process": "process"}
+
+
+class _Static(StaticFiles):
+    """Browser selalu bertanya ulang (304 bila sama), supaya JS lama dan baru tidak tercampur sesudah deploy."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 def _page(name: str):
@@ -52,7 +61,7 @@ def create_app(session_factory, runner, hub, feed, env) -> FastAPI:
         app.add_api_route(route, _page_route(name), methods=["GET"], include_in_schema=False,
                           dependencies=[Depends(require_user)])
     app.add_api_route("/login", _page_route("login"), methods=["GET"], include_in_schema=False)
-    app.mount("/static", StaticFiles(directory=STATIC, check_dir=False), name="static")
+    app.mount("/static", _Static(directory=STATIC, check_dir=False), name="static")
     app.include_router(api.router)
     app.include_router(ws.router)
     return app

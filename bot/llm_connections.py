@@ -137,7 +137,7 @@ def delete(s: Session, conn_id: int) -> None:
     s.commit()
 
 
-def _readable(c: LLMConnection) -> bool:
+def readable(c: LLMConnection) -> bool:
     try:
         secret_box.decrypt(c.api_key_enc)
     except secret_box.SecretUnreadable:
@@ -148,7 +148,7 @@ def _readable(c: LLMConnection) -> bool:
 def public(s: Session) -> list[dict]:
     now = active_id(s)
     return [{"id": c.id, "name": c.name, "kind": c.kind, "base_url": c.base_url, "model": c.model,
-             "thinking": c.thinking, "active": c.id == now, "key_ok": _readable(c)}
+             "thinking": c.thinking, "active": c.id == now, "key_ok": readable(c)}
             for c in s.query(LLMConnection).order_by(LLMConnection.id)]
 
 

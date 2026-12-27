@@ -1,0 +1,94 @@
+"""ProcessLog: in-memory record of what the bot is doing now (decision stages, timed jobs, recent events),
+for the Proses page. Purely observational: nothing here feeds back into a trading decision."""
+from __future__ import annotations
+
+import logging
+import threading
+from collections import deque
+
+log = logging.getLogger(__name__)
+
+# Urutan sama dengan urutan pemeriksaan di AIRunner.
+STAGES = (("brake", "Daily Brake"), ("data", "Data pasar"), ("trend", "Filter tren"), ("entry", "Entry Agent"),
+          ("guard", "Risk Guard"), ("manage", "Position Manager"))
+# Tahap yang tidak pernah dilewati sebuah jenis pengecekan: langsung "skip", bukan "wait".
+UNUSED = {"entry": ("manage",), "manage": ("brake", "trend", "entry")}
+MAX_EVENTS = 50
+
+
+def trace_call(trace, method: str, *args) -> None:
+    """Call a trace method; a broken trace must never reach the trading path."""
+    try:
+        getattr(trace, method)(*args)
+    except Exception:
+        log.exception("process log %s failed", method)
+
+
+class ProcessLog:
+    """Stage state: wait -> run -> pass | stop | skip. Locked: web threads read while the bot loop writes."""
+
+    def __init__(self, hub=None):
+        self._hub = hub
+        self._lock = threading.Lock()
+        self._run: dict | None = None
+        self._jobs: dict[str, dict] = {}
+        self._events: deque[dict] = deque(maxlen=MAX_EVENTS)
+
+    def begin(self, kind: str, trigger: str, now: int) -> None:
+        with self._lock:
+            self._run = {"kind": kind, "trigger": trigger, "started_ts": now, "ended_ts": None,
+                         "stages": {sid: {"state": "skip" if sid in UNUSED.get(kind, ()) else "wait", "text": "",
+                                         "ts": None} for sid, _ in STAGES}}
+            data = self._copy_run()
+        self._publish({"run": data})
+
+    def stage(self, id: str, state: str, text: str, now: int) -> None:
+        with self._lock:
+            if self._run is None:
+                return
+            self._run["stages"][id] = {"state": state, "text": text, "ts": now}
+        self._publish({"stage": {"id": id, "state": state, "text": text, "ts": now}})
+
+    def end(self, now: int) -> None:
+        """Close the run: unvisited stages were skipped; one still running was cut short by an error."""
+        with self._lock:
+            if self._run is None:
+                return
+            self._run["ended_ts"] = now
+            for st in self._run["stages"].values():
+                if st["state"] == "wait":
+                    st["state"] = "skip"
+                elif st["state"] == "run":
+                    st.update(state="stop", text="Berhenti karena error", ts=now)
+            data = self._copy_run()
+        self._publish({"run": data})
+
+    def job(self, name: str, now: int, ok: bool) -> None:
+        with self._lock:
+            self._jobs[name] = {"last_ts": now, "ok": ok}
+        self._publish({"job": {"name": name, "last_ts": now, "ok": ok}})
+
+    def event(self, kind: str, text: str, now: int) -> None:
+        """kind: job | ai | rule | order | setting."""
+        ev = {"kind": kind, "text": text, "ts": now}
+        with self._lock:
+            self._events.appendleft(ev)
+        self._publish({"event": dict(ev)})
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return {"run": self._copy_run(), "jobs": {k: dict(v) for k, v in self._jobs.items()},
+                    "events": [dict(e) for e in self._events]}
+
+    def _copy_run(self) -> dict | None:
+        if self._run is None:
+            return None
+        return self._run | {"stages": {k: dict(v) for k, v in self._run["stages"].items()}}
+
+    def _publish(self, data: dict) -> None:
+        if self._hub is None:
+            return
+        try:
+            self._hub.publish("trace", data)
+        except Exception:
+            log.exception("process log publish failed")

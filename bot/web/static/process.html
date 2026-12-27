@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Proses - BTC AI Bot</title>
+<link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header id="nav"></header>
+<main class="page proses">
+  <div class="pr-top">
+    <div class="pr-col pr-right">
+      <section class="card pr-now" aria-labelledby="now-title">
+        <p class="pr-conn" id="conn" role="status"></p>
+        <div class="pr-state"><span class="st-badge" id="now-badge">Memuat</span></div>
+        <h1 class="pr-title" id="now-title" aria-live="polite">Memuat&hellip;</h1>
+        <p class="pr-detail" id="now-detail"></p>
+        <p class="pr-count" id="now-count" hidden><span class="label" id="now-count-label"></span> <b class="num" id="now-count-value"></b></p>
+      </section>
+      <section class="card pr-live" aria-labelledby="events-head">
+        <div class="section-head"><h3 id="events-head">Aktivitas live</h3><button class="pill" type="button" id="events-pause" aria-pressed="false">Jeda</button></div>
+        <ol class="pr-events" id="events" tabindex="0" aria-label="Linimasa aktivitas, terbaru di atas"></ol>
+      </section>
+      <div class="stack pr-side">
+        <section class="card" aria-labelledby="jobs-head">
+          <div class="section-head"><h3 id="jobs-head">Jadwal</h3><span class="aside">waktu WIB</span></div>
+          <ul class="pr-list" id="jobs"></ul>
+        </section>
+        <section class="card" aria-labelledby="updates-head">
+          <div class="section-head"><h3 id="updates-head">Pembaruan aturan</h3></div>
+          <ul class="pr-list pr-updates" id="updates" tabindex="0" aria-label="Pembaruan aturan, terbaru di atas"></ul>
+        </section>
+      </div>
+    </div>
+    <div class="pr-col pr-left">
+      <section class="card pr-scene" id="scene-box" hidden aria-labelledby="scene-head">
+        <div class="section-head"><h3 id="scene-head">Ruang kontrol</h3><button class="pill" type="button" id="scene-pause">Jeda gambar</button></div>
+        <canvas id="scene" aria-hidden="true"></canvas>
+        <ul class="pr-legend" id="scene-legend" aria-label="Orbit, dari dalam ke luar"></ul>
+        <p class="pr-scene-note">Tengah: AI, oranye saat menjawab. Titik yang masuk: harga baru.</p>
+      </section>
+      <section class="card pr-stages" aria-labelledby="stages-head">
+        <div class="section-head"><h3 id="stages-head">Tahap keputusan</h3><span class="aside" id="run-note"></span></div>
+        <ol class="pr-stagelist" id="stages"></ol>
+        <div id="position" hidden></div>
+      </section>
+      <section class="card pr-rulebox" aria-labelledby="rules-head">
+        <div class="section-head"><h3 id="rules-head">Aturan</h3><span class="aside" id="rules-count"></span></div>
+        <div class="pr-filter" id="rules-filter" role="group" aria-label="Saring aturan">
+          <button type="button" class="pill on" data-filter="all" aria-pressed="true">Semua</button>
+          <button type="button" class="pill" data-filter="setting" aria-pressed="false">Bisa di Setting</button>
+          <button type="button" class="pill" data-filter="code" aria-pressed="false">Hanya lewat kode</button>
+        </div>
+        <div class="pr-rules" id="rules"></div>
+      </section>
+    </div>
+  </div>
+</main>
+<script type="module" src="/static/process.js"></script>
+</body>
+</html>

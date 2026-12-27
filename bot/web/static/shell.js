@@ -3,6 +3,7 @@
 export const PALETTE = {
   bg: "#000000", card: "#131312", surface: "#1e1e1c", line: "#33322e", text: "#eeece6", muted: "#969187",
   up: "#1fd17f", down: "#ff5a4f", accent: "#f7931a", manage: "#b794ff",
+  soft: "#bfbbb1", lineStrong: "#524f48",
   grid: "rgba(238, 236, 230, 0.05)",
   upVol: "rgba(31, 209, 127, 0.3)", downVol: "rgba(255, 90, 79, 0.3)",
 };
@@ -11,6 +12,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "
 // Halaman, label, dan ikon menu bawah di HP (garis 24x24).
 const TABS = [
   ["/", "Dashboard", "M7 4v3M7 15v5M17 3v5M17 16v4M5 7h4v8H5zM15 8h4v8h-4z"],
+  ["/process", "Proses", "M3 12h4l3-7 4 14 3-7h4"],
   ["/audit", "Audit", "M4 6h2M4 12h2M4 18h2M10 6h10M10 12h10M10 18h10"],
   ["/performance", "Performa", "M4 20h16M5 14l4-5 4 3 6-7"],
   ["/settings", "Setting", "M4 7h9M19 7h1M4 17h1M11 17h9M19 7a3 3 0 1 1-6 0a3 3 0 1 1 6 0M11 17a3 3 0 1 1-6 0a3 3 0 1 1 6 0"],
@@ -191,7 +193,7 @@ export async function initShell() {
   }
   const host = document.getElementById("nav");
   const here = location.pathname.replace(/\/+$/, "") || "/";
-  const pageName = { "/": "dashboard", "/audit": "audit", "/performance": "performance", "/settings": "settings" }[here];
+  const pageName = { "/": "dashboard", "/process": "process", "/audit": "audit", "/performance": "performance", "/settings": "settings" }[here];
   if (pageName) document.body.classList.add("page-" + pageName);
   nav.bot = el("span", { class: "stat", text: "Bot …" });
   nav.feed = el("span", { class: "stat", text: "Menyambung…" });
@@ -267,6 +269,7 @@ export function connectWs(onMessage) {
     ws.addEventListener("close", (ev) => {
       nav.wsOpen = false;
       renderFeed();
+      onMessage({ type: "close", data: null });
       if (ev.code === CLOSE_UNAUTHORIZED) {
         location.assign("/login");
         return;

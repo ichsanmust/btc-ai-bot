@@ -15,6 +15,7 @@ from bot.market.types import Candle
 from bot.models import Account, Trade
 from bot.notifier import Notifier, fmt_closed, fmt_expired, fmt_filled
 from bot.position_sizer import size_order
+from bot.process_log import ProcessLog, trace_call
 from bot.settings_store import get_state, load_settings, set_state
 
 log = logging.getLogger(__name__)
@@ -24,6 +25,7 @@ STATE_KEY = "t1_arm"
 T1L_ACCOUNT = "T1L"
 LABELS = {"T1": "T1 Baseline", T1L_ACCOUNT: "T1-LONG"}
 T1_PARAMS = {"channel": 55, "sl_atr": 2.0, "tp_r": 5.0, "max_hours": 168}
+T1_RISK_PCT = 1.0
 
 
 @dataclass(frozen=True)
@@ -62,6 +64,7 @@ class T1Baseline:
         self.hub = hub
         self.mmr_getter = mmr_getter
         self.env = env
+        self.trace = ProcessLog()  # BotRunner memasang yang dipakai bersama
         with session_factory() as s:
             raw = get_state(s, self.state_key)
         self._arm: Arm | None = Arm(**raw) if raw else None
@@ -92,6 +95,7 @@ class T1Baseline:
             if telegram:
                 await self.notifier.send(text)
             self.hub.publish("activity", activity(self.label, text, ts, trade_id=trade_id))
+            trace_call(self.trace, "event", "order", text.split("\n")[0], ts)
 
     def replay_candle(self, c: Candle) -> list[BrokerEvent]:
         """Recovery from a 1m candle: exits for an open trade, else a fill at the gap-aware stop price.
@@ -117,7 +121,7 @@ class T1Baseline:
             equity = s.get(Account, self.account).balance
             max_leverage = load_settings(s).max_leverage
         order = size_order(side, "MARKET", price, price - d * arm.risk, price + d * T1_PARAMS["tp_r"] * arm.risk,
-                           equity, 1.0, max_leverage, self.mmr_getter(), self.env.liq_buffer_pct)
+                           equity, T1_RISK_PCT, max_leverage, self.mmr_getter(), self.env.liq_buffer_pct)
         self._set_arm(None)
         if order is None:
             log.warning("%s %s @ %.2f skipped: leverage/liquidation guard", self.account, side, price)

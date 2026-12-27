@@ -7,19 +7,23 @@ import logging
 import math
 from typing import Protocol
 
+from bot.ai.agents import FAILURE_ALERT
 from bot.broker import BrokerEvent, PaperBroker
 from bot.daily_brake import brakes_block, load_day_state
 from bot.engine.trigger_watcher import (
+    ADVERSE_WINDOW_S,
     EMERGENCY_MOVE, EMERGENCY_NEAR_SL, EMERGENCY_VOLUME, HOUR_CLOSE, STOP_HUNT,
     adverse_move, emergency_allowed, near_sl, stop_hunt, volume_spike,
 )
 from bot.events import EventHub, activity
+from bot.guard_text import guard_lines
 from bot.market.types import Candle
 from bot.models import Account, Counterfactual, Trade
 from bot.notifier import (
     Notifier, fmt_brakes, fmt_closed, fmt_error, fmt_expired, fmt_filled, fmt_hold, fmt_manage,
     fmt_order, fmt_rejected, fmt_tp_released,
 )
+from bot.process_log import ProcessLog, trace_call
 from bot.risk_guard import (
     BEP_MIN_R, MARKET_BAND_ATR, ROUTINE_TIGHTEN_MIN_R, SL_MAX_ATR, SL_MIN_ATR, TIGHTEN_MIN_ATR, EntryProposal, check_entry, check_release_tp,
     check_tighten_sl, release_lock_sl,
@@ -31,12 +35,20 @@ from bot.trailing import apply_trailing
 log = logging.getLogger(__name__)
 
 ACCOUNT = "AI"
-TICK_WINDOW = 900  # adverse_move looks at the last 15 minutes
 CLOSE_KINDS = ("SL", "TP", "TRAIL", "LIQUIDATION", "TIME", "AI_CLOSE")
 _TRADE_FIELDS = ("id", "category", "side", "order_type", "status", "entry_price", "fill_price", "sl_initial",
                  "sl_current", "tp_initial", "tp", "trail_active", "qty", "qty_open", "leverage", "liq_price",
                  "risk_usdt", "created_ts", "expires_ts", "filled_ts", "deadline_ts", "partial_done",
                  "ai_reason")
+
+
+def _guard_text(reason: str, detail: dict | None) -> str:
+    """Kalimat alasan untuk halaman Proses. Tidak boleh melempar: dipanggil di jalur keputusan."""
+    try:
+        return guard_lines(reason, detail)[0]
+    except Exception:
+        log.exception("guard text failed for %s", reason)
+        return reason
 
 
 class MarketView(Protocol):
@@ -64,7 +76,8 @@ class AIRunner:
     """
 
     def __init__(self, session_factory, broker: PaperBroker, entry_agent, position_manager,
-                 notifier: Notifier, hub: EventHub, market: MarketView, env):
+                 notifier: Notifier, hub: EventHub, market: MarketView, env,
+                 trace: ProcessLog | None = None):
         self.session_factory = session_factory
         self.broker = broker
         self.entry_agent = entry_agent
@@ -73,6 +86,7 @@ class AIRunner:
         self.hub = hub
         self.market = market
         self.env = env
+        self.trace = trace if trace is not None else ProcessLog()
         self._ticks: list[tuple[int, float]] = []
         self._last_tick: tuple[int, float] | None = None  # (ts, price)
         self._last_emergency: tuple[int, int] | None = None  # (trade_id, ts)
@@ -103,7 +117,7 @@ class AIRunner:
         if events:
             await self._handle_events(events)
         self._ticks.append((now, price))
-        self._ticks = [(ts, p) for ts, p in self._ticks if ts >= now - TICK_WINDOW]
+        self._ticks = [(ts, p) for ts, p in self._ticks if ts >= now - ADVERSE_WINDOW_S]
         if self._busy.locked():
             return
         t = self.broker.active_trade()
@@ -174,33 +188,56 @@ class AIRunner:
             settings = load_settings(s)
         if not settings.bot_enabled:
             return
+        self._trace("begin", "entry", trigger, now)
+        try:
+            await self._entry_steps(settings, category, trigger, price, now, sl_event)
+        finally:
+            self._trace("end", self._latest(now, price)[0])
+
+    async def _entry_steps(self, settings: BotSettings, category: str, trigger: str, price: float, now: int,
+                           sl_event: dict | None) -> None:
+        self._trace("stage", "brake", "run", "", now)
         reason, detail, new = self._brake(category, now)
         if reason is not None:
+            text = _guard_text(reason, detail)
+            self._trace("stage", "brake", "stop", text, now)
+            if not new:  # the first block of the day is announced by _brake_notice
+                self._trace("event", "rule", f"Daily Brake menahan entry: {text}", now)
             await self._brake_notice(reason, new, now, detail)
             return
+        self._trace("stage", "brake", "pass", "Lolos", now)
         mode = "REENTRY" if category == "REENTRY" else "ENTRY"
+        self._trace("stage", "data", "run", "", now)
         context = await self.market.context(now)
+        self._trace("stage", "data", "pass", "Lengkap", now)
         tf = context["trend_filter"]
         if tf["allowed"] is None:
+            self._trace("stage", "trend", "stop", f"4h {tf['trend_4h']}, 1d {tf['trend_1d']} tidak searah", now)
             self._skip_trend(tf, mode, trigger, now)
             return
         self._trend_skip_state = None
+        self._trace("stage", "trend", "pass", f"Hanya {tf['allowed']}", now)
         model = self._model(settings)
+        self._trace("stage", "entry", "run", "", now)
         d, did = await self._ask("Entry Agent", trigger, model, now, None, self.entry_agent.decide(
             context=context, status=self._status(now, category), mode=mode, trigger=trigger,
             model=model, sl_event=sl_event, ts=lambda: self._latest(now, price)[0]))
         await self._check_failures(self.entry_agent, "Entry Agent")
         now, price = self._latest(now, price)
         if d is None:
+            self._trace("stage", "entry", "stop", "AI gagal menjawab", now)
             self._activity("Entry Agent", "AI gagal menjawab", now, "warn")
             return
+        self._trace("stage", "entry", "stop" if d.action == "NO_TRADE" else "pass", d.action, now)
         self._activity("Entry Agent", f"{d.action} - {d.reason}", now)
         if d.action == "NO_TRADE":
             return
+        self._trace("stage", "guard", "run", "", now)
         if d.action != tf["allowed"]:
             detail = {"action": d.action, "allowed": tf["allowed"], "trend_4h": tf["trend_4h"],
                       "trend_1d": tf["trend_1d"]}
             self.entry_agent.mark(did, "REJECTED", "trend_mismatch", detail)
+            self._trace("stage", "guard", "stop", _guard_text("trend_mismatch", detail), now)
             await self._rejected(d, "trend_mismatch", now, detail=detail)
             return
         trade, reason, detail = await self._open(d, category, did, price, now)
@@ -218,6 +255,8 @@ class AIRunner:
         if state != self._trend_skip_state:
             self._trend_skip_state = state
             self._activity("Entry Agent", reason, now)
+        else:
+            self._trace("event", "rule", reason, now)
 
     async def _open(self, d, category: str, decision_id: int, price: float,
                     now: int) -> tuple[Trade | None, str | None, dict | None]:
@@ -243,8 +282,10 @@ class AIRunner:
             except RuntimeError:
                 reason = "trade_active"
         if reason is not None:
+            self._trace("stage", "guard", "stop", _guard_text(reason, detail), now)
             await self._brake_notice(reason, new_brake, now, detail)
             return None, reason, detail
+        self._trace("stage", "guard", "pass", "Order dibuka", now)
         if self._pending is not None and not self._pending["used"]:
             self._set_pending(self._pending | {"used": True})
         msgs = [("Entry Agent", fmt_order(t), now, t.id, True)]
@@ -278,23 +319,39 @@ class AIRunner:
         t = self.broker.active_trade()
         if t is None or t.id != trade_id or t.status != "OPEN":
             return
+        self._trace("begin", "manage", trigger, now)
+        try:
+            await self._manage_steps(t, trigger, price, now)
+        finally:
+            self._trace("end", self._latest(now, price)[0])
+
+    async def _manage_steps(self, t: Trade, trigger: str, price: float, now: int) -> None:
         with self.session_factory() as s:
             settings = load_settings(s)
         model = self._model(settings)
+        self._trace("stage", "data", "run", "", now)
+        context = await self.market.context(now)
+        self._trace("stage", "data", "pass", "Lengkap", now)
+        self._trace("stage", "manage", "run", "", now)
         d, did = await self._ask("Position Manager", trigger, model, now, t.id, self.position_manager.decide(
-            context=await self.market.context(now), status=self._status(now, "FLIP"),
+            context=context, status=self._status(now, "FLIP"),
             position=self._position(t, price, now), trigger=trigger, model=model,
             trade_id=t.id, ts=lambda: self._latest(now, price)[0]))
         await self._check_failures(self.position_manager, "Position Manager")
         now, price = self._latest(now, price)
+        failed = self.position_manager.consecutive_failures > 0
+        self._trace("stage", "manage", "stop" if failed else "pass", "AI gagal menjawab" if failed else d.action, now)
         if d.action == "HOLD":
             self._activity("Position Manager", fmt_hold(t, d, trigger), now, trade_id=t.id)
             return
+        self._trace("stage", "guard", "run", "", now)
         reason, detail, ev = self._apply(t.id, d, did, trigger, price, now)
         if reason is not None:
             self.position_manager.mark(did, "REJECTED", reason, detail)
+            self._trace("stage", "guard", "stop", _guard_text(reason, detail), now)
             await self._rejected(d, reason, now, t.id, detail=detail, side=t.side)
             return
+        self._trace("stage", "guard", "pass", "Aksi dijalankan", now)
         # Build every message from a snapshot before the first await: a tick may close the trade later.
         msgs = [("Position Manager", fmt_manage(t, d), now, t.id, True)]
         if d.action == "RELEASE_TP":
@@ -376,7 +433,7 @@ class AIRunner:
         for actor, text, ts, trade_id, telegram in msgs:
             if telegram:
                 await self.notifier.send(text)
-            self._activity(actor, text, ts, trade_id=trade_id)
+            self._activity(actor, text, ts, trade_id=trade_id, kind="order")
 
     def _set_pending(self, value: dict) -> None:
         self._pending = value
@@ -391,6 +448,7 @@ class AIRunner:
         """Await one agent decision while exposing it as `current` (published as a `process` event)."""
         self.current = {"agent": agent, "trigger": trigger, "model": model, "started_ts": now, "trade_id": trade_id}
         self.hub.publish("process", {"ai": self.current})
+        self._trace("event", "ai", f"{agent} dipanggil", now)
         try:
             return await call
         finally:
@@ -471,8 +529,8 @@ class AIRunner:
 
     # ---- output ----------------------------------------------------------
     async def _check_failures(self, agent, name: str) -> None:
-        if agent.consecutive_failures == 3:
-            await self.notifier.send(fmt_error(f"{name} gagal menjawab 3x berturut-turut"))
+        if agent.consecutive_failures == FAILURE_ALERT:
+            await self.notifier.send(fmt_error(f"{name} gagal menjawab {FAILURE_ALERT}x berturut-turut"))
 
     async def _rejected(self, decision, reason: str, now: int, trade_id: int | None = None,
                         detail: dict | None = None, side: str | None = None) -> None:
@@ -485,9 +543,14 @@ class AIRunner:
         self._activity(actor, text, now, level, trade_id, guard_reason=guard_reason, guard_detail=guard_detail)
 
     def _activity(self, actor: str, text: str, now: int, level: str = "info", trade_id: int | None = None,
-                  guard_reason: str | None = None, guard_detail: dict | None = None) -> None:
+                  guard_reason: str | None = None, guard_detail: dict | None = None, kind: str | None = None) -> None:
         self.hub.publish("activity", activity(actor, text, now, level, trade_id, guard_reason=guard_reason,
                                               guard_detail=guard_detail))
+        kind = kind or ("rule" if actor in ("Risk Guard", "Daily Brake") else "ai")
+        self._trace("event", kind, ". ".join(text.split("\n")[:1 if kind == "order" else 2]), now)
+
+    def _trace(self, method: str, *args) -> None:
+        trace_call(self.trace, method, *args)
 
     def _publish_position(self) -> None:
         t = self.broker.active_trade()

@@ -16,6 +16,7 @@ MARKET_BAND_ATR = 0.1      # entry within this distance of price fills MARKET, i
 BEP_MIN_R = 0.5           # routine tighten must lock more than this many R
 ROUTINE_TIGHTEN_MIN_R = 1.0  # routine tighten needs at least this much open profit, in R
 RELEASE_MIN_R = 1.5       # RELEASE_TP needs at least this much open profit, in R
+RELEASE_LOCK_R = 1.0  # untung yang dikunci SL saat TP dilepas
 
 # A rejection: (reason code, numbers behind it or None). None as a whole = allowed.
 Rejection = tuple[str, dict | None]
@@ -162,5 +163,5 @@ def check_release_tp(
 def release_lock_sl(side: str, entry: float, sl_initial: float, sl_current: float) -> float:
     risk = abs(entry - sl_initial)
     if side == "LONG":
-        return max(sl_current, entry + risk)
-    return min(sl_current, entry - risk)
+        return max(sl_current, entry + RELEASE_LOCK_R * risk)
+    return min(sl_current, entry - RELEASE_LOCK_R * risk)

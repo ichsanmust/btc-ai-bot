@@ -11,6 +11,11 @@
 - Perubahan yang mengubah strategi, aturan risiko, setting live, fitur, atau status/hasil paper test juga memperbarui [`docs/ringkasan-bot.md`](docs/ringkasan-bot.md) (bagian yang terdampak dan tanggal "Terakhir diperbarui").
 - Semua ditulis di branch yang sama dengan perubahannya. Setelah perubahan aktif di lokal atau VPS, perbarui status di file `fixes/`, di tabel README, dan kolom Deploy di changelog.
 
+## Aturan bot dan menu Proses
+- Setiap aturan, angka trading, atau instruksi AI yang baru atau berubah didaftarkan di [`bot/rules.py`](bot/rules.py) di branch yang sama: nama, nilai, penjelasan singkat, dan cara mengubahnya (Setting atau kode). Angka ditulis sebagai konstanta bernama, supaya perubahannya tercatat otomatis di menu Proses.
+- Pekerjaan berkala baru ditambahkan ke `JOBS` di [`bot/engine/runner.py`](bot/engine/runner.py), dan tahap keputusan baru ke `STAGES` di [`bot/process_log.py`](bot/process_log.py).
+- Aturan berupa logika tanpa angka dan tanpa kode penolakan tidak bisa dideteksi test, jadi penjelasannya di `bot/rules.py` diperiksa sendiri setiap kali logikanya berubah.
+
 ## Status spec, plan, dan bug fix
 - Setiap file di `docs/superpowers/specs/`, `plans/`, dan `fixes/` punya baris `Status:` di bagian atas. Pilihan status dan artinya ada di [`docs/superpowers/README.md`](docs/superpowers/README.md).
 - Setiap kali status berubah (spec disetujui, eksekusi plan mulai, selesai, atau batal), perbarui baris `Status:` di file itu dan baris yang sama di tabel `docs/superpowers/README.md`. Spec, plan, atau bug fix baru langsung ditambahkan ke tabelnya.

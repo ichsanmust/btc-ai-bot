@@ -6,6 +6,7 @@ import pytest
 from bot.ai.schemas import EntryDecision, ManageDecision
 from bot.broker import FeeConfig, PaperBroker
 from bot.config import Env
+from bot.engine import ai_runner as ai_runner_module
 from bot.engine.ai_runner import AIRunner
 from bot.guard_text import format_number
 from bot.market.types import Candle
@@ -647,3 +648,118 @@ async def test_allowed_direction_opens(rig):
     ea.answers.append(long_entry())
     await runner.on_hour_close(T0, PRICE)
     assert broker.active_trade() is not None and ea.marks[1] == ("ACCEPTED", None)
+
+
+# ---- pencatat proses (halaman Proses) ----------------------------------------------------------
+def stages(runner):
+    run = runner.trace.snapshot()["run"]
+    assert run["ended_ts"] is not None
+    return {k: v["state"] for k, v in run["stages"].items()}
+
+
+def stage_text(runner, sid):
+    return runner.trace.snapshot()["run"]["stages"][sid]["text"]
+
+
+async def test_trace_entry_opened(rig):
+    runner, broker, ea, *_ = rig
+    await open_long(runner, ea)
+    assert stages(runner) == {"brake": "pass", "data": "pass", "trend": "pass", "entry": "pass", "guard": "pass",
+                              "manage": "skip"}
+    kinds = [e["kind"] for e in runner.trace.snapshot()["events"]]
+    assert "ai" in kinds and "order" in kinds
+
+
+async def test_trace_no_trade(rig):
+    runner, broker, ea, *_ = rig
+    ea.answers.append(EntryDecision(action="NO_TRADE", reason="sepi"))
+    await runner.on_hour_close(T0, PRICE)
+    assert stages(runner)["entry"] == "stop" and stage_text(runner, "entry") == "NO_TRADE"
+    assert stages(runner)["guard"] == "skip"
+
+
+async def test_trace_failed_answer(rig):
+    runner, broker, ea, pm, *_ = rig
+    ea.answers.append(None)
+    await runner.on_hour_close(T0, PRICE)
+    assert stages(runner)["entry"] == "stop" and stage_text(runner, "entry") == "AI gagal menjawab"
+    await open_long(runner, ea, now=T0 + 3600)
+    pm.answers.append(None)
+    await runner.on_hour_close(T0 + 7200, PRICE)
+    assert stages(runner)["manage"] == "stop" and stage_text(runner, "manage") == "AI gagal menjawab"
+
+
+async def test_trace_trend_and_brake_block(rig, session_factory):
+    runner, broker, ea, pm, notifier, hub, market = rig
+    SkipRec(ea)
+    market.trend = {"trend_4h": "UP", "trend_1d": "DOWN", "allowed": None}
+    for i in range(2):  # aktivitas hanya sekali, tetapi kejadian tercatat di setiap pengecekan
+        await runner.on_hour_close(T0 + i * 3600, PRICE)
+    assert stages(runner)["trend"] == "stop" and stages(runner)["entry"] == "skip" and ea.calls == []
+    assert len(runner.trace.snapshot()["events"]) == 2
+    with session_factory() as s:
+        save_settings(s, {"max_entries_per_day": 1})
+    market.trend = {"trend_4h": "UP", "trend_1d": "UP", "allowed": "LONG"}
+    t = await open_long(runner, ea, now=T0 + 7200)
+    broker.close(t.id, PRICE, T0 + 7300)
+    await runner.on_hour_close(T0 + 10800, PRICE)
+    assert stages(runner)["brake"] == "stop" and stages(runner)["data"] == "skip"
+    assert "1/1" in stage_text(runner, "brake")
+
+
+async def test_trace_guard_rejection(rig):
+    runner, broker, ea, *_ = rig
+    ea.answers.append(long_entry(sl=PRICE - 100))
+    await runner.on_hour_close(T0, PRICE)
+    assert stages(runner)["guard"] == "stop"
+    assert stage_text(runner, "guard").startswith("Jarak SL")
+    ea.answers.append(EntryDecision(action="SHORT", entry=PRICE, stop_loss=PRICE + 700, take_profit=PRICE - 1400,
+                                    reason="x"))
+    await runner.on_hour_close(T0 + 3600, PRICE)
+    assert stages(runner)["guard"] == "stop" and "filter tren" in stage_text(runner, "guard")
+
+
+async def test_trace_manage(rig):
+    runner, broker, ea, pm, *_ = rig
+    await open_long(runner, ea)
+    await runner.on_hour_close(T0 + 3600, PRICE)
+    assert stages(runner) == {"brake": "skip", "data": "pass", "trend": "skip", "entry": "skip", "guard": "skip",
+                              "manage": "pass"}
+    assert stage_text(runner, "manage") == "HOLD"
+    pm.answers.append(manage("TIGHTEN_SL", new_stop_loss=PRICE - 650))
+    await runner.on_hour_close(T0 + 7200, PRICE)
+    assert stages(runner)["manage"] == "pass" and stages(runner)["guard"] == "stop"
+    pm.answers.append(manage("CLOSE_NOW"))
+    await runner.on_hour_close(T0 + 10800, PRICE)
+    assert stages(runner)["guard"] == "pass"
+
+
+async def test_trace_context_failure_stops_data_stage(rig):
+    runner, broker, ea, pm, notifier, hub, market = rig
+
+    async def boom(now):
+        raise RuntimeError("x")
+    market.context = boom
+    with pytest.raises(RuntimeError):
+        await runner.on_hour_close(T0, PRICE)
+    assert stages(runner)["data"] == "stop"
+
+
+async def test_broken_trace_does_not_stop_entry(rig):
+    runner, broker, ea, pm, *_ = rig
+
+    class Broken:
+        def __getattr__(self, name):
+            def boom(*a):
+                raise RuntimeError("trace rusak")
+            return boom
+    runner.trace = Broken()
+    await open_long(runner, ea)
+    pm.answers.append(manage("CLOSE_NOW"))
+    await runner.on_hour_close(T0 + 3600, PRICE)
+    assert broker.active_trade() is None
+
+
+def test_guard_text_never_raises(monkeypatch):
+    monkeypatch.setattr(ai_runner_module, "guard_lines", lambda *a: [])
+    assert ai_runner_module._guard_text("rr_too_low", None) == "rr_too_low"

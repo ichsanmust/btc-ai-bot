@@ -11,6 +11,8 @@ from bot.ai.schemas import EntryDecision, ManageDecision, parse_json_object
 from bot.models import AIDecision
 
 TREND_FILTER_MODEL = "trend-filter"
+ANSWER_TRIES = 2  # panggilan LLM per keputusan sebelum dianggap gagal
+FAILURE_ALERT = 3  # keputusan gagal berturut-turut sebelum Telegram diberi tahu
 
 
 @dataclass
@@ -37,7 +39,7 @@ class _Agent:
     async def _call(self, model: str, system: str, user: str, schema: type[BaseModel]) -> _Outcome:
         """Ask the LLM, validate against schema; one retry. Updates consecutive_failures."""
         raw, ptok, ctok, lat = "", None, None, 0
-        for _ in range(2):
+        for _ in range(ANSWER_TRIES):
             try:
                 res = await self.llm.chat(model, system, user)
             except LLMError as e:

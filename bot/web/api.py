@@ -28,6 +28,7 @@ from bot.performance import account_flows, performance_summary
 from bot.settings_store import (PeriodBlocked, current_period, get_state, load_settings, save_settings,
                                 start_new_period)
 from bot.timeutil import wib_day_start
+from bot.web.process import build_process
 from bot.web.status import build_status
 
 log = logging.getLogger(__name__)
@@ -232,6 +233,13 @@ async def get_status(request: Request):
         return build_status(s, st.runner, _now())
 
 
+@router.get("/process", dependencies=authed)
+async def get_process(request: Request):
+    st = request.app.state
+    with st.session_factory() as s:
+        return build_process(s, st.runner, _now())
+
+
 @router.get("/candles", dependencies=authed)
 async def get_candles(request: Request, tf: Literal["1m", "5m", "15m", "1h", "4h", "1d"] = "1h",
                       start: int | None = None, end: int | None = None):
@@ -408,6 +416,12 @@ async def post_brakes_reset(request: Request):
 
 
 # ---- settings ----------------------------------------------------------------
+def _sync_rules(request: Request) -> None:
+    runner = request.app.state.runner
+    if runner is not None:
+        runner.sync_rules()
+
+
 @router.get("/settings", dependencies=authed)
 async def get_settings(request: Request):
     with request.app.state.session_factory() as s:
@@ -428,6 +442,7 @@ async def post_settings(request: Request, changes: dict):
         if infra:
             env_settings.save(s, infra)
             st.runner.apply_env_settings(infra)
+        _sync_rules(request)  # sesudah env live diperbarui
         return asdict(saved) | env_settings.public(s, st.env)
 
 
@@ -475,6 +490,7 @@ async def post_llm(request: Request, data: dict):
 async def put_llm(request: Request, conn_id: int, data: dict):
     with request.app.state.session_factory() as s, _llm_errors():
         llm_connections.save(s, data, conn_id)
+        _sync_rules(request)
         return llm_connections.public(s)
 
 
@@ -482,6 +498,7 @@ async def put_llm(request: Request, conn_id: int, data: dict):
 async def delete_llm(request: Request, conn_id: int):
     with request.app.state.session_factory() as s, _llm_errors():
         llm_connections.delete(s, conn_id)
+        _sync_rules(request)
         return llm_connections.public(s)
 
 
@@ -489,6 +506,7 @@ async def delete_llm(request: Request, conn_id: int):
 async def post_llm_activate(request: Request, conn_id: int):
     with request.app.state.session_factory() as s, _llm_errors():
         c = llm_connections.activate(s, conn_id)
+        _sync_rules(request)
         log.info("koneksi LLM aktif: %s (%s)", c.name, c.model)
         return llm_connections.public(s)
 
