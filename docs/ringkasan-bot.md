@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-26 (syarat Risk Guard sebelum uang asli dicatat di §8; ide REENTRY dengan konfirmasi 15 menit dicatat di §9.4; pesan Telegram diawali judul BTC AI Bot; tampilan HP dan tablet dirapikan, koneksi AI di Setting jadi satu kartu; Dashboard disusun ulang: harga dan posisi AI paling atas, status satu baris, ketiga akun dalam satu tabel; margin dan hasil USDT di kartu posisi dan Audit; format pesan Telegram dirapikan; ikon info di setiap isian Setting; persiapan VPS: backup, update database, prompt agent; koneksi AI dikelola di halaman Setting; biaya, Telegram, dan alamat MEXC diatur di halaman Setting; notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
+Terakhir diperbarui: 2026-12-27 (model live diganti Claude Haiku 5.5, risiko per trade 1%, menu Proses ditambahkan; sebelumnya: syarat Risk Guard sebelum uang asli dicatat di §8; ide REENTRY dengan konfirmasi 15 menit dicatat di §9.4; pesan Telegram diawali judul BTC AI Bot; tampilan HP dan tablet dirapikan, koneksi AI di Setting jadi satu kartu; Dashboard disusun ulang: harga dan posisi AI paling atas, status satu baris, ketiga akun dalam satu tabel; margin dan hasil USDT di kartu posisi dan Audit; format pesan Telegram dirapikan; ikon info di setiap isian Setting; persiapan VPS: backup, update database, prompt agent; koneksi AI dikelola di halaman Setting; biaya, Telegram, dan alamat MEXC diatur di halaman Setting; notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -8,7 +8,7 @@ Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap per
 
 - Bot **paper trading** BTC_USDT futures intraday, data publik MEXC. Tidak ada order sungguhan dan tidak ada API key MEXC.
 - Tiga akun paper: **AI**, **T1** (pembanding), dan **T1-LONG** (T1 tanpa short). Modal simulasi awal $1.000 per akun (`paper_start_equity`).
-- AI lewat NanoGPT, model `qwen/qwen3.5-397b-a17b`. Koneksi AI dikelola di Setting: beberapa koneksi bisa disimpan (OpenAI-compatible atau Anthropic, thinking bawaan/aktif/mati), satu yang dipakai, ganti tanpa restart. API key terenkripsi di database, kuncinya di `data/llm.key`. Setiap keputusan mencatat modelnya, jadi hasil paper bisa dipisah per model.
+- AI lewat NanoGPT, model `anthropic/claude-haiku-5.5` sejak 27 Des 2026 10:19 WIB (sebelumnya `qwen/qwen3.5-397b-a17b`; diganti tanpa replay, dinilai langsung di paper test). Koneksi AI dikelola di Setting: beberapa koneksi bisa disimpan (OpenAI-compatible atau Anthropic, thinking bawaan/aktif/mati), satu yang dipakai, ganti tanpa restart. API key terenkripsi di database, kuncinya di `data/llm.key`. Setiap keputusan mencatat modelnya, jadi hasil paper bisa dipisah per model.
 - Dijalankan di VPS sejak 2026-12-26; bot di Mac dimatikan. Panduannya: [`prompt-agent-vps.md`](prompt-agent-vps.md) (deploy pertama dan update rutin) dan [`database/README.md`](../database/README.md) (backup dan update database).
 
 Pembagian dengan aplikasi lain: **BTC Trade and Investment** untuk spot dan spot plus (leverage ≤10×, patokan cycle). **btc-ai-bot** untuk futures intraday dengan AI.
@@ -37,7 +37,7 @@ Setelah SL kena, Entry Agent dalam mode REENTRY boleh menilai ulang dalam `reent
 
 ### 2.4 Position Manager
 
-Dipanggil setiap candle 1h tutup selama ada posisi, dan langsung bila ada pemicu darurat (harga melawan > 1× ATR dari ekstrem 15 menit, atau harga di 20% terakhir jarak ke SL). Pilihan:
+Dipanggil setiap candle 1h tutup selama ada posisi, dan langsung bila ada pemicu darurat (harga melawan > 1× ATR dari ekstrem 15 menit, harga di 20% terakhir jarak ke SL, atau volume 5 menit > 3× rata-rata 20 candle; jeda minimal 15 menit). Pilihan:
 
 | Aksi | Aturan |
 |---|---|
@@ -51,11 +51,11 @@ TP tidak bisa diubah selain lewat RELEASE_TP.
 
 ## 3. Aturan keras di kode
 
-AI tidak bisa melewati aturan ini; jawaban yang melanggar dibuang. Nilai di bawah adalah setting live per 2026-12-24 (bisa diubah di halaman Setting tanpa restart; default ada di [`bot/settings_store.py`](../bot/settings_store.py)).
+AI tidak bisa melewati aturan ini; jawaban yang melanggar dibuang. Nilai di bawah adalah setting live per 2026-12-24, kecuali risiko per trade (27 Des) (bisa diubah di halaman Setting tanpa restart; default ada di [`bot/settings_store.py`](../bot/settings_store.py)).
 
 | Aturan | Nilai live | Default |
 |---|---|---|
-| Risiko per trade | 3% saldo (sebelumnya 1%) | 1% |
+| Risiko per trade | 1% saldo sejak 27 Des (3% pada 24–27 Des) | 1% |
 | Jarak SL | 0,5–3× ATR14 1h | — |
 | R:R minimal | 1,5 | 1,5 |
 | Leverage | terkecil yang cukup untuk ukuran posisi, maks 50×, likuidasi harus di luar SL | maks 20× |
@@ -65,7 +65,7 @@ AI tidak bisa melewati aturan ini; jawaban yang melanggar dibuang. Nilai di bawa
 | Jeda setelah SL | 120 menit (kecuali lewat re-entry) | 120 |
 | Lama posisi | maks 24 jam | 24 |
 
-Risiko 3% berlaku mulai trade AI #14 (24 Des 14:00 WIB); trade AI sebelumnya memakai 1%, jadi hasil lama dan baru dibandingkan dengan R, bukan USDT. Tiga SL berturut-turut sekarang berarti rugi sekitar 10% saldo.
+Risiko 3% berlaku mulai trade AI #14 (24 Des 14:00 WIB) sampai diturunkan lagi ke 1% pada 27 Des; hasil lama dan baru dibandingkan dengan R, bukan USDT.
 
 Hari dihitung per hari WIB. Biaya simulasi default: taker 0,02%, maker 0%, slippage 0,02%, funding dihitung. Biaya bisa diubah di Setting dan langsung dipakai ketiga akun, termasuk saat menutup posisi yang sudah terbuka, jadi catat tanggalnya kalau diubah di tengah paper test. Replay baru juga memakai biaya, buffer likuidasi, dan MMR cadangan dari Setting (tercatat di `meta.json`); bandingkan dua replay hanya kalau biayanya sama.
 
@@ -79,6 +79,7 @@ Strategi tanpa AI di akun paper terpisah ([`bot/engine/t1_baseline.py`](../bot/e
 
 - **Web app berlogin** (`http://127.0.0.1:8001`):
   - Dashboard: paling atas harga dan posisi AI (R berjalan, perkiraan USDT, letak harga di antara SL terkini dan TP); status satu baris yang menjadi kotak merah saat ada masalah (feed putus, harga berhenti, proses bot bermasalah, AI gagal menjawab), dengan rincian yang bisa dibuka; chart; rincian posisi AI (margin, size, umur, alasan); Daily Brake; tabel perbandingan akun AI, T1 Baseline, dan T1-LONG yang barisnya bisa dibuka; aktivitas dalam kalimat biasa.
+  - Proses: ruang kontrol 3D (jadwal bot mengorbit AI dengan waktu asli), keadaan bot sekarang, linimasa aktivitas live, tahap keputusan (Daily Brake, data, filter tren, AI, Risk Guard), dan jadwal. Semua aturan tampil dengan nilai, penjelasan, dan cara mengubahnya (Setting atau kode); perubahannya tercatat otomatis. Hanya membaca. Aktivitas disimpan di memori, jadi mulai kosong setelah restart. Aturan didaftarkan di [`bot/rules.py`](../bot/rules.py).
   - Audit: setiap keputusan AI dengan prompt, jawaban, dan alasan penolakan Risk Guard; tiap trade menampilkan hasil, harga keluar, leverage, size, dan margin.
   - Performa: AI vs T1, Position Manager vs hold (counterfactual).
   - Setting: setiap isian punya ikon i berisi penjelasannya (hover atau klik); dikelompokkan dan terlipat (Risiko, Waktu, Simulasi paper, Telegram & MEXC dengan toggle hapus token dan chat ID), dan Kelola koneksi AI (tabel: tambah, tes, pakai, ubah, hapus). Kartu kanan menampilkan koneksi AI yang dipakai dengan tombol Tes, plus tes Telegram. Biaya simulasi, buffer likuidasi, MMR cadangan, Telegram, dan alamat MEXC disimpan di database ([`bot/env_settings.py`](../bot/env_settings.py)): nilai `.env` disalin sekali saat start pertama, sesudah itu Setting yang berlaku. Alamat MEXC dan MMR cadangan butuh restart. Token dan chat ID Telegram tidak pernah ditampilkan lagi setelah disimpan.
