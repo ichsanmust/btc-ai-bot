@@ -26,6 +26,7 @@ GUARD_REASON_ID = {
     "atr_unavailable": "data ATR 1h belum tersedia",
     "trade_active": "masih ada posisi atau order aktif",
     "trend_mismatch": "arah entry tidak sesuai filter tren 4h+1d",
+    "price_gap": "data harga sempat putus saat AI menjawab, jadi jawabannya sudah basi",
 }
 
 

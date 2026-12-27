@@ -13,8 +13,9 @@ H4 = 4 * 3600
 
 
 def c4h(n=60, base=100_000.0):
-    """n 4h candles: highs rise by 10 per candle, constant range 200 -> every TR is 200 or 210."""
-    return [Candle(NOW + i * H4, base + i * 10, base + i * 10 + 100, base + i * 10 - 100, base + i * 10, 1.0)
+    """n 4h candles: highs rise by 10 per candle, constant range 200 -> every TR is 200 or 210.
+    The 60th closes at NOW."""
+    return [Candle(NOW + (i - 60) * H4, base + i * 10, base + i * 10 + 100, base + i * 10 - 100, base + i * 10, 1.0)
             for i in range(n)]
 
 

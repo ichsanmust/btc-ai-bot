@@ -62,6 +62,7 @@ class RecAI:
 
     def __init__(self):
         self.calls: list[tuple] = []
+        self.gaps = 0
 
     async def on_tick(self, price, now):
         self.calls.append(("tick", price, now))
@@ -73,6 +74,9 @@ class RecAI:
         self.calls.append(("5m", c5, now, price))
 
     async def drain(self):
+        pass
+
+    async def cancel(self):
         pass
 
     def publish_position(self):
@@ -677,13 +681,6 @@ async def test_timed_steps_wait_while_price_is_stale(session_factory, monkeypatc
     r, feed, *_ = make_runner(session_factory)
     clock = {"t": T0}
     monkeypatch.setattr(runner_mod, "_now", lambda: clock["t"])
-    waiting = asyncio.Event()
-
-    async def fake_sleep(s):
-        waiting.set()
-        await asyncio.sleep(0)
-
-    monkeypatch.setattr(runner_mod, "_sleep", fake_sleep)
     await r.on_price(PRICE, T0)
     clock["t"] = T0 + 900
     feed.candles["Hour4"] = [Candle(NOW - (60 - i) * 14400, PRICE, PRICE + 100, PRICE - 100, PRICE, 1)
@@ -691,13 +688,14 @@ async def test_timed_steps_wait_while_price_is_stale(session_factory, monkeypatc
     feed.candles["Min1"] = flat("Min1", T0 // 60 * 60, T0 + 900)
     step = asyncio.create_task(r._four_hour_step(T0 + 900))
     hour = asyncio.create_task(r._hour_step(T0 + 900))
-    await waiting.wait()
     for _ in range(5):
         await asyncio.sleep(0)
     assert r.t1.armed() is None and not step.done() and not hour.done()
-    await r.on_price(PRICE, T0 + 900)
-    await asyncio.wait_for(asyncio.gather(step, hour), 2)
-    await r._drain_tasks()
+    for i in range(5):  # celah diperiksa, lalu tiap langkah menunggu satu harga baru
+        await r.on_price(PRICE, T0 + 900 + i)
+        await wait_synced(r)
+        await asyncio.sleep(0)
+    await asyncio.wait_for(asyncio.gather(step, hour, r._drain_tasks()), 2)
     assert r.t1.armed() is not None and any(c[0] == "hour" for c in r.ai.calls)
 
 
