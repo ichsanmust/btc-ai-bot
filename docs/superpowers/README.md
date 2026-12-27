@@ -80,5 +80,5 @@ Bug fix:
 | 2026-12-16 | Entry Agent memilih NO_TRADE karena membaca `market_band` sebagai larangan | [entry-market-band-prompt](fixes/2026-12-16-entry-market-band-prompt.md) | Aktif di lokal sejak 16 Des 22:19; VPS sejak 2026-12-26 | `cff1f7f` |
 | 2026-12-17 | Entry Agent memilih NO_TRADE "Daily Brake aktif" saat `losing_streak` 2 (batas 3), karena batas tidak dikirim ke AI | [ai-brake-limits-in-status](fixes/2026-12-17-ai-brake-limits-in-status.md) | Aktif di lokal sejak 17 Des 06:22; VPS sejak 2026-12-26 | `ee6d9a7`, `63b03b0` |
 | 2026-12-25 | Restore backup lama gagal, dan update VPS tetap lanjut saat backup gagal | [restore-dan-update-aman](fixes/2026-12-25-restore-dan-update-aman.md) | Aktif di lokal sejak 2026-12-25; VPS sejak 2026-12-26 | `70fa839` |
-| 2026-12-28 | Login bisa dikunci orang lain, data live tetap mengalir setelah logout | [login-dan-websocket](fixes/2026-12-28-login-dan-websocket.md) | Diperbaiki (belum aktif) | `26aacbd` |
+| 2026-12-28 | Login bisa dikunci orang lain, data live tetap mengalir setelah logout | [login-dan-websocket](fixes/2026-12-28-login-dan-websocket.md) | Diperbaiki (belum aktif) | `26aacbd`..`0e1907e` |
 | 2026-12-28 | Entry Agent selalu NO_TRADE karena menilai tren harian berbeda dari kode | [tren-harian-prompt](fixes/2026-12-28-tren-harian-prompt.md) | Diperbaiki (belum aktif; tanpa replay) | `bb8fc21` |
