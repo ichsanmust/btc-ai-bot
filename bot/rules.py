@@ -104,7 +104,7 @@ RULES: tuple[Rule, ...] = (
             "pasar sudah berbalik."),
     _code("stop_hunt", ENTRY, "Re-entry setelah stop loss", lambda: "sekali per stop loss",
           "Bila harga kembali melewati level SL ke arah semula di dalam jendela re-entry, bot mencoba entry sekali "
-          "lagi tanpa menunggu cooldown. Hanya setelah kena stop loss, bukan Trailing Stop atau ditutup AI. Daily "
+          "lagi tanpa menunggu cooldown. Hanya setelah stop loss yang rugi, bukan Trailing Stop atau ditutup AI. Daily "
           "Brake lain dan filter tren tetap berlaku, dan bila ditahan kesempatan itu hangus."),
     _setting("reentry_window_minutes", ENTRY, "Jendela re-entry", "{} menit"),
     # ---- Position Manager -------------------------------------------------
@@ -124,7 +124,8 @@ RULES: tuple[Rule, ...] = (
     _code("volume_spike", MANAGE, "Darurat: volume melonjak",
           lambda: (f"lebih dari {_num(trigger_watcher.VOLUME_MULT)}\u00d7 rata-rata "
                    f"{trigger_watcher.VOLUME_LOOKBACK} candle 5 menit"),
-          "Saat ada posisi AI, volume 5 menit yang jauh di atas biasanya memanggil Position Manager lebih cepat.",
+          "Saat ada posisi AI, volume 5 menit yang jauh di atas biasanya memanggil Position Manager lebih cepat, hanya "
+          "bila harganya bergerak melawan posisi. Di pergantian jam, pengecekan per jam yang menilainya.",
           covers=("trigger_watcher.VOLUME_MULT", "trigger_watcher.VOLUME_LOOKBACK")),
     _code("emergency_gap", MANAGE, "Jeda panggilan darurat",
           lambda: f"{_num(trigger_watcher.EMERGENCY_MIN_GAP_S / 60)} menit",

@@ -12,7 +12,7 @@ from pathlib import Path
 from bot.market.types import Candle
 
 WEEK = 604800
-WARMUP_4H = 260
+WARMUP_4H = 800  # sama dengan N_EMA di bot/engine/runner.py
 TAIL_SECONDS = 74 * 3600  # 72 jam batas tahan + 1 jam setelah jendela, dengan sisa 1 jam
 TICKS_PER_CANDLE = 30
 TICK_SECONDS = 10
@@ -85,7 +85,7 @@ def _slice_candles(rows: list[dict], period: int, lo: int, hi: int, name: str, m
 
 
 def load_series(data_dir: Path, start: int, end: int, mask: Mask) -> Series:
-    """Muat candle dan funding untuk [start - 260 candle 4h, end + 74 jam], lalu samarkan."""
+    """Muat candle dan funding untuk [start - WARMUP_4H candle 4h, end + 74 jam], lalu samarkan."""
     lo = start - WARMUP_4H * 4 * 3600
     hi = end + TAIL_SECONDS
     out: dict[str, list[Candle]] = {}

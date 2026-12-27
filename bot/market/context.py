@@ -64,18 +64,24 @@ def build_market_context(c1h: list[Candle], c4h: list[Candle], c1d: list[Candle]
     prev_day = next((c for c in c1d if c.time == today - DAY), None)
     today_1h = [c for c in c1h if c.time >= today]
     week_start = today - ((today // DAY + 3) % 7) * DAY  # 1970-01-01 = Kamis; Senin = 0
-    week_candle = next((c for c in c1d if c.time == week_start), None)
+    week_open = next((c.open for c in c1h if c.time == week_start), None)  # candle harian Senin baru tutup Selasa
+    if week_open is None:
+        week_open = next((c.open for c in c1d if c.time == week_start), None)
+    if week_open is None and c1h and c1h[-1].time == week_start - H:  # jam pertama minggu ini belum tutup
+        week_open = c1h[-1].close
     sessions = {
         name: _range([c for c in today_1h if a * H <= c.time - today < b * H])
         for name, (a, b) in SESSIONS.items()
     }
+    a, b = SESSIONS["ny"]
+    sessions["ny_yesterday"] = _range([c for c in c1h if a * H <= c.time - (today - DAY) < b * H])
     levels = {
         "prev_day_high": _r(prev_day.high, 1) if prev_day else None,
         "prev_day_low": _r(prev_day.low, 1) if prev_day else None,
         "today_high": _r(max(c.high for c in today_1h), 1) if today_1h else None,
         "today_low": _r(min(c.low for c in today_1h), 1) if today_1h else None,
         "sessions": sessions,
-        "week_open": _r(week_candle.open, 1) if week_candle else None,
+        "week_open": _r(week_open, 1),
         "round_above": (math.floor(price / ROUND_STEP) + 1) * ROUND_STEP,
         "round_below": (math.ceil(price / ROUND_STEP) - 1) * ROUND_STEP,
     }

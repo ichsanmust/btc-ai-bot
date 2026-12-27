@@ -13,7 +13,7 @@ from bot.daily_brake import brakes_block, load_day_state
 from bot.engine.trigger_watcher import (
     ADVERSE_WINDOW_S,
     EMERGENCY_MOVE, EMERGENCY_NEAR_SL, EMERGENCY_VOLUME, HOUR_CLOSE, STOP_HUNT,
-    adverse_move, emergency_allowed, near_sl, stop_hunt, volume_spike,
+    adverse_move, emergency_allowed, near_sl, stop_hunt, volume_against, volume_spike,
 )
 from bot.events import EventHub, activity
 from bot.exits import CLOSE_KINDS
@@ -151,7 +151,8 @@ class AIRunner:
         if now % HOUR < FIVE_MIN:
             return
         t = self.broker.active_trade()
-        if t is None or t.status != "OPEN" or not volume_spike(c5_closed) or not self._emergency_ok(t.id, now):
+        if t is None or t.status != "OPEN" or not volume_spike(c5_closed) \
+                or not volume_against(t.side, c5_closed[-1]) or not self._emergency_ok(t.id, now):
             return
         async with self._busy:
             now, price = self._latest(now, price)
@@ -472,7 +473,7 @@ class AIRunner:
                 msgs.append((ev.actor, fmt_cancelled(t), ev.ts, t.id, True))
             elif ev.kind in CLOSE_KINDS:
                 msgs.append((ev.actor, fmt_closed(t, balance=balance), ev.ts, t.id, True))
-                if ev.kind == "SL":
+                if ev.kind == "SL" and t.r_multiple < 0:  # SL yang mengunci untung bukan stop hunt
                     self._set_pending({"trade_id": t.id, "side": t.side, "sl_price": t.sl_current,
                                        "ts": ev.ts, "used": False})
             else:

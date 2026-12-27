@@ -31,7 +31,8 @@ from bot.timeutil import next_boundary
 log = logging.getLogger(__name__)
 
 H = 3600
-N_1H, N_4H, N_1D = 260, 260, 30  # candles requested: >= 250 / 250 / 20 closed
+N_4H, N_1D = 260, 30  # candles requested: >= 250 closed (T1 levels) / >= 20 closed
+N_EMA = 800  # candle 1h dan 4h untuk konteks AI: dengan 260, EMA200 masih meleset sampai 3,7%
 N_5M = 30  # volume_spike needs 21 closed 5m candles
 N_ATR = 30  # ATR14(1h) needs 15 closed 1h candles
 OI_EVERY = 300
@@ -149,8 +150,8 @@ class LiveMarketView:
         self._cache_atr(await self._closed("Min60", N_ATR, now))
 
     async def context(self, now: int) -> dict:
-        c1h = await fetch_closed(self.feed, "Min60", N_1H, now, CONTEXT_TRIES)
-        c4h = await fetch_closed(self.feed, "Hour4", N_4H, now, CONTEXT_TRIES)
+        c1h = await fetch_closed(self.feed, "Min60", N_EMA, now, CONTEXT_TRIES)
+        c4h = await fetch_closed(self.feed, "Hour4", N_EMA, now, CONTEXT_TRIES)
         c1d = await fetch_closed(self.feed, "Day1", N_1D, now, CONTEXT_TRIES)
         ticker = await self.feed.ticker()
         funding = await self.feed.funding()

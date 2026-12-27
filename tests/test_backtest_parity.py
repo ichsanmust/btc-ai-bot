@@ -7,7 +7,7 @@ from bot.ai.prompts import build_entry_prompt, build_manage_prompt
 from bot.backtest.data import load_data
 from bot.backtest.rule_llm import RuleLLM
 from bot.backtest.rules import R1_DEFAULT, build_proposal
-from bot.engine.runner import N_1D, N_1H, N_4H
+from bot.engine.runner import N_1D, N_EMA
 from bot.market.context import build_market_context
 from bot.market.types import Funding
 from bot.replay.data import DataMissing
@@ -29,7 +29,7 @@ def _closed(bars, now, n):
 
 
 def _context(d, now, price):
-    return build_market_context(_closed(d.c1h, now, N_1H), _closed(d.c4h, now, N_4H), _closed(d.c1d, now, N_1D),
+    return build_market_context(_closed(d.c1h, now, N_EMA), _closed(d.c4h, now, N_EMA), _closed(d.c1d, now, N_1D),
                                 price, now, Funding(0.0001, now + H), [])
 
 

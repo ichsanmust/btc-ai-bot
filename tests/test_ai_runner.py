@@ -854,3 +854,22 @@ async def test_manual_cancel_reports(rig):
     await runner.on_hour_close(T0, PRICE)
     await runner.cancel_manual(broker.active_trade().id, T0 + 60)
     assert broker.active_trade() is None and any("dibatalkan" in m for m in notifier.sent)
+
+
+async def test_stop_loss_in_profit_prepares_no_reentry(rig):
+    runner, broker, ea, *_ = rig
+    t = await open_long(runner, ea)
+    broker.set_sl(t.id, 100_500.0, T0 + 60, "Position Manager")
+    await runner.on_tick(100_450, T0 + 120)
+    assert broker.active_trade() is None and state(runner, "pending_reentry") is None
+
+
+async def test_volume_only_calls_the_ai_when_it_goes_against_the_position(rig):
+    runner, broker, ea, pm, *_ = rig
+    await open_long(runner, ea)
+    now = T0 + 3900
+    *base, last = spike_candles(now)
+    await runner.on_5m_close([*base, Candle(last.time, PRICE, PRICE + 200, PRICE, PRICE + 200, 100.0)], now, PRICE + 200)
+    assert pm.calls == []
+    await runner.on_5m_close([*base, Candle(last.time, PRICE, PRICE, PRICE - 200, PRICE - 200, 100.0)], now, PRICE - 200)
+    assert [c["trigger"] for c in pm.calls] == ["EMERGENCY_VOLUME"]

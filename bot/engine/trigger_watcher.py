@@ -34,6 +34,11 @@ def volume_spike(c5_closed: list[Candle]) -> bool:
     return c5_closed[-1].volume > VOLUME_MULT * avg
 
 
+def volume_against(side: str, c: Candle) -> bool:
+    """The candle did not close in the position's favour."""
+    return c.close <= c.open if side == "LONG" else c.close >= c.open
+
+
 def near_sl(side: str, entry: float, sl_current: float, price: float) -> bool:
     """True if price is inside the last 20% of the entry->SL distance.
     False when the SL already sits on the profit side (or at entry)."""

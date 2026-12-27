@@ -115,3 +115,11 @@ def test_day_state_counts_wib_day():
     assert d.losing_streak == 1 and d.entries == 1
     assert d.last_sl_ts == wib_midnight + 60
     assert d.start_equity == pytest.approx(sb.equity - d.realized_pnl_usdt)
+
+
+def test_stop_loss_in_profit_starts_no_cooldown():
+    sb = SimBroker(FEES, 1000.0)
+    sb.open_market(order(), 100_000, NOW, 24, "R1")
+    sb.active.sl_current = 100_500.0
+    sb.on_tick(100_450, NOW + 10)
+    assert sb.closed[-1].exit_reason == "SL" and day_state(sb, NOW + 20).last_sl_ts is None

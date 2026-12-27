@@ -118,3 +118,9 @@ def test_new_period_resets_brakes(session):
     start_new_period(session, t0 + 20)
     d = load_day_state(session, "AI", t0 + 30)
     assert (d.entries, d.losing_streak, d.realized_pnl_usdt, d.last_sl_ts) == (0, 0, 0.0, None)
+
+
+def test_a_stop_loss_that_ended_in_profit_starts_no_cooldown(session):
+    add_trade(session, DAY0 + 10, closed=DAY0 + 20, r=-1.0, pnl=-10.0, reason="SL")
+    add_trade(session, DAY0 + 30, closed=DAY0 + 40, r=0.7, pnl=7.0, reason="SL")
+    assert load_day_state(session, "AI", NOW).last_sl_ts == DAY0 + 20
