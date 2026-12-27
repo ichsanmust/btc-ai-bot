@@ -29,7 +29,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Dokumen
 
-- Desain menu Proses ditulis (keadaan bot sekarang, keterangan aturan, catatan pembaruan otomatis); belum ada kode, perilaku bot tidak berubah. Detail: [spec](superpowers/specs/2026-12-27-menu-proses-design.md).
+- Desain dan rencana menu Proses ditulis (ruang kontrol 3D, keadaan bot sekarang, keterangan aturan, catatan pembaruan otomatis); belum ada kode, perilaku bot tidak berubah. Detail: [spec](superpowers/specs/2026-12-27-menu-proses-design.md), [plan](superpowers/plans/2026-12-27-menu-proses.md).
 
 ## 2026-12-26
 

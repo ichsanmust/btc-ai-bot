@@ -1,6 +1,6 @@
 # Menu Proses: apa yang sedang dikerjakan bot, dan aturan yang berlaku
 
-Status: Draft (2026-12-27; menunggu persetujuan pemilik, belum ada kode)
+Status: Disetujui (2026-12-27; pemilik memilih ruang kontrol 3D; belum ada kode)
 
 ## 1. Maksud
 
@@ -41,6 +41,17 @@ Menu baru **Proses** di antara Dashboard dan Audit (`/process`). Urutan dari ata
 - Tahap yang sedang jalan ditandai oranye dan berpindah sendiri: data pasar, Daily Brake, filter tren, agent, Risk Guard.
 - Daftar kejadian bertambah sendiri di atas tanpa refresh: harga diterima (diringkas per menit), pengecekan berkala, panggilan dan jawaban AI, hasil aturan, order, dan perubahan Setting. Paling banyak 50 baris, bisa dijeda.
 - Semua gerak mewakili kejadian nyata dari bot. Kalau sambungan putus, tertulis "Terputus, data terakhir 13:42" dan hitung mundur berhenti.
+
+**Ruang kontrol 3D** (dipilih pemilik dari 6 contoh: alur, ruang kontrol, linimasa, orbit, gerbang, 3D). Digambar dengan Three.js di browser:
+
+| Yang terlihat | Arti |
+|---|---|
+| Bola titik di tengah | AI: tenang saat menunggu, oranye dan bergelombang saat menjawab |
+| Empat bola yang mengorbit | Jadwal 5 menit, 15 menit, 1 jam, 4 jam. Satu putaran = satu jadwal, memakai waktu asli |
+| Titik kecil masuk ke tengah | Harga yang diterima dari MEXC |
+| Baris tahap di bawahnya | Tahap keputusan; yang menahan berwarna merah beserta alasannya |
+
+Gambar bisa diputar dengan digeser dan dijeda. Semua informasinya juga ada sebagai teks, jadi 3D tidak wajib untuk memahami halaman.
 
 Bagian 1 dan 2 terbuka. Aturan dikelompokkan dan terlipat dengan ringkasan, supaya halaman tetap pendek.
 
@@ -84,10 +95,12 @@ Aturan yang berupa instruksi ke AI (prompt) tampil sebagai ringkasan dengan kete
 | `bot/trailing.py`, `bot/engine/trigger_watcher.py` | Angka 1,5× ATR dan jeda darurat 15 menit diberi nama konstanta, nilainya sama |
 | `bot/web/api.py`, `app.py`, `shell.js` | `GET /api/process`, halaman, dan menu |
 | `process.html`, `process.js`, `app.css` | Tampilan |
+| `process-scene.js`, `process-scene-2d.js` | Ruang kontrol 3D, dan versi 2D bila WebGL tidak ada atau Three.js gagal dimuat |
+| `vendor/three.module.min.js` | Three.js 0.170.0, disimpan di repo (tanpa CDN), dimuat hanya di halaman Proses |
 
 - Catatan di memori hilang saat restart. Setelah restart, tahap terakhir diambil dari keputusan AI di database; yang tidak diketahui ditulis "Belum ada sejak bot start".
 - Kegagalan mencatat tidak boleh menghentikan trading: pencatatan dibungkus, error masuk log.
-- Tahap dan pengecekan berkala dikirim sebagai kejadian baru lewat WebSocket yang sudah ada; 50 kejadian terakhir disimpan di memori supaya halaman tidak kosong saat dibuka. Ditambah ambil ulang tiap 15 detik selama halaman terbuka.
+- Tahap dan pengecekan berkala dikirim sebagai kejadian baru lewat WebSocket yang sudah ada; 50 kejadian terakhir disimpan di memori supaya halaman tidak kosong saat dibuka. Data lengkap diambil ulang tiap 60 detik dan setiap sambungan pulih, hanya selama tab terlihat.
 - Keterangan aturan yang juga ada di Setting tidak ditulis dua kali: satu sumber untuk kedua halaman.
 
 ## 7. Supaya aturan baru tidak terlupa
@@ -103,8 +116,9 @@ Batasnya: aturan yang ditulis sebagai logika tanpa konstanta dan tanpa kode peno
 ## 8. Tampilan
 
 - Gaya oranye dan hitam pekat yang sekarang. Oranye untuk tahap yang sedang berjalan; hijau dan merah hanya untuk lolos dan gagal. Status selalu punya teks, tidak hanya warna.
-- Gerak halus dan singkat (150 sampai 250 ms): perpindahan tahap, baris kejadian baru, dan angka yang berubah. Tanpa glow, gradient, atau animasi yang berputar terus. Mati bila perangkat memakai mode kurangi gerakan.
-- Laptop dan Legion Tab mendatar: tahap di kiri dan kejadian live di kanan; di bawahnya Aturan dan Jadwal berjajar. Tablet tegak dan iPhone: satu kolom, baris aturan jadi ringkas.
+- Gerak halus dan singkat (150 sampai 250 ms): perpindahan tahap, baris kejadian baru, dan angka yang berubah. Tanpa glow atau gradient. Mati bila perangkat memakai mode kurangi gerakan.
+- Beban: maksimal 30 gambar per detik, ketajaman maksimal 1,5×, berhenti saat tab tidak terlihat atau gambar di luar layar. Bila di bawah 24 gambar per detik selama 2 detik, ketajaman turun ke 1×, lalu jumlah titik dikurangi setengah. Server tidak menghitung animasi.
+- Laptop dan Legion Tab mendatar: ruang kontrol di kiri, keadaan sekarang dan kejadian live di kanan; di bawahnya Aturan dan Jadwal berjajar. Tablet tegak dan iPhone: satu kolom, baris aturan jadi ringkas.
 - Menu bawah iPhone menjadi lima; labelnya harus tetap muat di 393px.
 - Dicek di 1440, 1280, 1280x800, 800x1280, 393x852, dan 852x393. Screenshot memakai data contoh.
 
