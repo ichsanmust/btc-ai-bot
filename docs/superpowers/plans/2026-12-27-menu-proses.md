@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: Sedang dikerjakan (2026-12-27; task 1-6 selesai di branch `feat/menu-proses`, review akhir selesai, menunggu persetujuan merge)
+Status: Selesai (2026-12-27; `3922b0d`..`5f17932`; ruang kontrol 3D; belum dipasang di VPS)
 
 **Goal:** Halaman `/process` yang menunjukkan apa yang sedang dikerjakan bot, semua aturan beserta cara mengubahnya, dan catatan otomatis saat aturan berubah.
 
