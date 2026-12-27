@@ -1,6 +1,6 @@
 # Temuan bug dan rencana peningkatan
 
-Status: L1 sampai L6, B1, dan B2 aktif di VPS sejak 28 Des 05:46. Temuan lain sudah di `main` sejak 28 Des, belum di-deploy ke VPS. L15, masa simpan prompt (B7), dan syarat uang asli sengaja belum dikerjakan.
+Status: L1 sampai L6, B1, dan B2 aktif di VPS sejak 28 Des 05:46. Temuan lain aktif di VPS sejak 28 Des 06:47. L15, masa simpan prompt (B7), dan syarat uang asli sengaja belum dikerjakan.
 Tanggal: 2026-12-28, diperiksa di commit `1715225`
 
 Pemeriksaan awal tidak mengubah kode bot. Tanda bukti di setiap temuan:
@@ -18,15 +18,15 @@ Saat diperiksa, seluruh 786 test lolos, jadi temuan di bawah belum tertangkap ol
 | 2 | L3 | Telegram lambat menahan pemrosesan harga | Cek SL dan TP terlambat | Aktif di VPS |
 | 3 | L4 | Perintah tutup dari AI batal karena isian `reverse` | Posisi yang mau ditutup tetap terbuka | Aktif di VPS |
 | 4 | L5, L6 | Cek AI yang gagal hilang tanpa kabar, umur candle tidak dicek | Bot diam atau memutuskan dari data lama | Aktif di VPS |
-| 5 | L7 | SL yang sudah untung dihitung sebagai kena SL | Cooldown dan re-entry salah pemicu | Di `main`, belum di-deploy |
-| 6 | U1 | Aktivitas di Dashboard tidak menyebut akunnya | Exit T1 terlihat seperti exit posisi AI | Di `main`, belum di-deploy |
+| 5 | L7 | SL yang sudah untung dihitung sebagai kena SL | Cooldown dan re-entry salah pemicu | Aktif di VPS |
+| 6 | U1 | Aktivitas di Dashboard tidak menyebut akunnya | Exit T1 terlihat seperti exit posisi AI | Aktif di VPS |
 | 7 | B1, B2 | Akun bisa dikunci orang lain, WebSocket tetap hidup setelah logout | Keamanan login | Aktif di VPS |
 
 ## Status per temuan
 
 **Aktif di VPS sejak 28 Des 05:46:** L1, L2, L3, L4, L5, L6, B1, B2.
 
-**Sudah di `main`, belum di-deploy ke VPS**
+**Aktif di VPS sejak 28 Des 06:47**
 
 | ID | Isi | Catatan |
 |---|---|---|
@@ -36,7 +36,7 @@ Saat diperiksa, seluruh 786 test lolos, jadi temuan di bawah belum tertangkap ol
 | B7 (sebagian) | Snapshot saldo dipakai grafik Performa | Masa simpan prompt belum, lihat di bawah |
 | L7, L8, L9, L12 | Perilaku AI | Belum diuji replay |
 | Peningkatan logika 1 | Test keadaan gagal | |
-| Peningkatan logika 2 | Kabar Telegram saat bot mati | Setelah deploy perlu dipasang sekali di VPS |
+| Peningkatan logika 2 | Kabar Telegram saat bot mati | Layanannya belum dipasang di VPS |
 | Peningkatan logika 3 | Tutup posisi dan batalkan order manual | Hanya akun AI |
 | Peningkatan tampilan 1 sampai 3 | Grafik saldo, peringatan jumlah trade, tautan ke Audit | |
 
@@ -87,7 +87,7 @@ Saat diperiksa, seluruh 786 test lolos, jadi temuan di bawah belum tertangkap ol
 - Salahnya: candle diambil 5 detik setelah tutup. Kalau MEXC belum memuat candle terbaru, AI dan T1 memakai data satu candle lebih lama. Cek lonjakan harga sudah punya pemeriksaan ini.
 - Sebaiknya: pastikan candle terakhir sesuai jam yang diharapkan dan tidak ada yang bolong. Kalau tidak, ambil ulang.
 
-**L7. SL yang sudah digeser ke untung tetap dianggap "kena SL"** (Terbukti) Di `main`, belum di-deploy: tanpa cooldown dan tanpa re-entry.
+**L7. SL yang sudah digeser ke untung tetap dianggap "kena SL"** (Terbukti) Aktif di VPS: tanpa cooldown dan tanpa re-entry.
 - Di mana: `bot/broker.py:96`, `bot/daily_brake.py:52`, `bot/engine/ai_runner.py:425`
 - Salahnya: setelah Position Manager menggeser SL ke atas entry, exit untung tetap memicu cooldown 120 menit dan menyiapkan REENTRY.
 - Bukti: exit +0,73R tercatat `SL`, entry satu jam kemudian ditahan Daily Brake.

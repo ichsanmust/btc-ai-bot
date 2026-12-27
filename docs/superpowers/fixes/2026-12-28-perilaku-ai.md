@@ -1,6 +1,6 @@
 # Data dan pemicu AI yang keliru: SL untung, awal minggu, EMA200, darurat volume
 
-Status: Diperbaiki (2026-12-28; sudah di `main`, belum aktif di VPS, belum diuji replay)
+Status: Diperbaiki (2026-12-28; aktif di VPS sejak 28 Des 06:47 WIB, belum diuji replay)
 
 - **Gejala:**
   - SL yang sudah digeser ke untung tetap dianggap "kena SL". Contoh uji: exit +0,73R menahan entry satu jam kemudian dan menyiapkan re-entry (L7).
