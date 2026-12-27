@@ -873,3 +873,17 @@ async def test_volume_only_calls_the_ai_when_it_goes_against_the_position(rig):
     assert pm.calls == []
     await runner.on_5m_close([*base, Candle(last.time, PRICE, PRICE, PRICE - 200, PRICE - 200, 100.0)], now, PRICE - 200)
     assert [c["trigger"] for c in pm.calls] == ["EMERGENCY_VOLUME"]
+
+
+async def test_manual_close_is_not_scored_as_the_position_managers_result(rig):
+    from bot.performance import performance_summary, resolve_counterfactuals
+    runner, broker, ea, *_ = rig
+    t = await open_long(runner, ea)
+    runner._counterfactual(t.id, "TIGHTEN_SL", T0 + 60)
+    await runner.close_manual(t.id, 99_600.0, T0 + 120)
+
+    async def candles(a, b):
+        return [Candle(T0 + 300, 100_000, 102_000, 100_000, 102_000, 1)]
+    with runner.session_factory() as s:
+        await resolve_counterfactuals(s, candles, broker.fees, T0 + 7200)
+        assert performance_summary(s, None)["manage_vs_hold"]["total"]["trades"] == 0

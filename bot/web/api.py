@@ -449,7 +449,10 @@ async def post_period(request: Request):
         return {"id": p.id, "started_ts": p.started_ts}
 
 
-def _ai_trade(request: Request, trade_id: int):
+LIVE_PRICE_TIMEOUT_S = 8  # tutup manual menunggu harga live berikutnya paling lama selama ini
+
+
+async def _ai_trade(request: Request, trade_id: int):
     """BotRunner, once the AI account's trade may be changed by hand. The baselines run on fixed rules only."""
     runner = request.app.state.runner
     with request.app.state.session_factory() as s:
@@ -460,12 +463,16 @@ def _ai_trade(request: Request, trade_id: int):
             raise HTTPException(409, "hanya posisi AI yang bisa diubah manual")
     if runner is None or runner.price is None or not runner.synced():
         raise HTTPException(409, "harga live belum tersedia, coba lagi sebentar")
+    try:  # harga terakhir bisa berumur sampai 60 detik; SL dan TP di harga baru diperiksa lebih dulu
+        await asyncio.wait_for(runner.wait_price(), LIVE_PRICE_TIMEOUT_S)
+    except TimeoutError:
+        raise HTTPException(409, "harga live sedang tidak masuk, coba lagi sebentar") from None
     return runner
 
 
 @router.post("/trades/{trade_id}/close", dependencies=mutating)
 async def post_trade_close(request: Request, trade_id: int):
-    runner = _ai_trade(request, trade_id)
+    runner = await _ai_trade(request, trade_id)
     try:
         await runner.ai.close_manual(trade_id, runner.price, _now())
     except ValueError:
@@ -475,7 +482,7 @@ async def post_trade_close(request: Request, trade_id: int):
 
 @router.post("/trades/{trade_id}/cancel", dependencies=mutating)
 async def post_trade_cancel(request: Request, trade_id: int):
-    runner = _ai_trade(request, trade_id)
+    runner = await _ai_trade(request, trade_id)
     try:
         await runner.ai.cancel_manual(trade_id, _now())
     except ValueError:
