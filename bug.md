@@ -1,14 +1,14 @@
 # Temuan bug dan rencana peningkatan
 
-Status: semua temuan sudah ditangani. L1 sampai L6, B1, dan B2 aktif di VPS sejak 28 Des 05:46. Sisanya di branch `feat/tutup-manual` (memuat semua branch lain) dan `fix/perilaku-ai`, sudah di-push, belum di-merge. L15 dan masa simpan prompt (B7) sengaja tidak diubah.
+Status: L1 sampai L6, B1, dan B2 aktif di VPS sejak 28 Des 05:46. Temuan lain sudah di `main` sejak 28 Des, belum di-deploy ke VPS. L15, masa simpan prompt (B7), dan syarat uang asli sengaja belum dikerjakan.
 Tanggal: 2026-12-28, diperiksa di commit `1715225`
 
-Pemeriksaan ini tidak mengubah kode bot. Tanda bukti di setiap temuan:
+Pemeriksaan awal tidak mengubah kode bot. Tanda bukti di setiap temuan:
 
 - **Terbukti**: dijalankan ulang dengan skrip atau dilihat di tampilan asli, memakai data contoh.
 - **Dari kode**: terbaca jelas di kode, belum dijalankan ulang.
 
-Seluruh 786 test lolos, jadi temuan di bawah belum tertangkap oleh test yang ada.
+Saat diperiksa, seluruh 786 test lolos, jadi temuan di bawah belum tertangkap oleh test yang ada.
 
 ## Ringkasan: kerjakan dulu
 
@@ -18,26 +18,35 @@ Seluruh 786 test lolos, jadi temuan di bawah belum tertangkap oleh test yang ada
 | 2 | L3 | Telegram lambat menahan pemrosesan harga | Cek SL dan TP terlambat | Aktif di VPS |
 | 3 | L4 | Perintah tutup dari AI batal karena isian `reverse` | Posisi yang mau ditutup tetap terbuka | Aktif di VPS |
 | 4 | L5, L6 | Cek AI yang gagal hilang tanpa kabar, umur candle tidak dicek | Bot diam atau memutuskan dari data lama | Aktif di VPS |
-| 5 | L7 | SL yang sudah untung dihitung sebagai kena SL | Cooldown dan re-entry salah pemicu | Diperbaiki di `fix/perilaku-ai`, menunggu keputusan pemilik |
-| 6 | U1 | Aktivitas di Dashboard tidak menyebut akunnya | Exit T1 terlihat seperti exit posisi AI | Diperbaiki di `fix/tampilan-temuan` |
+| 5 | L7 | SL yang sudah untung dihitung sebagai kena SL | Cooldown dan re-entry salah pemicu | Di `main`, belum di-deploy |
+| 6 | U1 | Aktivitas di Dashboard tidak menyebut akunnya | Exit T1 terlihat seperti exit posisi AI | Di `main`, belum di-deploy |
 | 7 | B1, B2 | Akun bisa dikunci orang lain, WebSocket tetap hidup setelah logout | Keamanan login | Aktif di VPS |
 
 ## Status per temuan
 
-| ID | Status | Branch |
+**Aktif di VPS sejak 28 Des 05:46:** L1, L2, L3, L4, L5, L6, B1, B2.
+
+**Sudah di `main`, belum di-deploy ke VPS**
+
+| ID | Isi | Catatan |
 |---|---|---|
-| L1 sampai L6, B1, B2 | Aktif di VPS sejak 28 Des 05:46 | `main` |
-| U1 sampai U11, L18 | Selesai | `fix/tampilan-temuan` |
-| L10, L11, L13, L14, L16, L17 | Selesai | `fix/hitungan-temuan` |
-| B3, B4, B5, B6, B8, B9 | Selesai | `fix/backend-temuan` |
-| L7, L8, L9, L12 | Selesai, mengubah perilaku AI dan belum diuji replay | `fix/perilaku-ai` |
-| L15 | Tidak diubah: Setting sudah menulis bahwa limit yang tidak terisi ikut dihitung, dan melonggarkannya melemahkan aturan risiko | |
-| B7 | Snapshot saldo kini dipakai grafik Performa. Masa simpan prompt belum dibatasi, karena menghapus data permanen perlu keputusan pemilik | `fix/tampilan-temuan` |
-| Peningkatan logika 1 (test keadaan gagal) | Selesai, ada di test tiap perbaikan | |
-| Peningkatan logika 2 (kabar bot mati) | Selesai, perlu dipasang sekali di VPS | `feat/tutup-manual` |
-| Peningkatan logika 3 (tutup manual) | Selesai, hanya akun AI | `feat/tutup-manual` |
-| Peningkatan logika 4 (syarat uang asli) | Tetap tercatat di `docs/ringkasan-bot.md` §8, dikerjakan sebelum uang asli | |
-| Peningkatan tampilan 1 sampai 3 | Selesai | `fix/tampilan-temuan` |
+| U1 sampai U11, L18 | Tampilan | |
+| L10, L11, L13, L14, L16, L17 | Hitungan paper dan pemanggilan AI | |
+| B3, B4, B5, B6, B8, B9 | Keamanan dan backend | |
+| B7 (sebagian) | Snapshot saldo dipakai grafik Performa | Masa simpan prompt belum, lihat di bawah |
+| L7, L8, L9, L12 | Perilaku AI | Belum diuji replay |
+| Peningkatan logika 1 | Test keadaan gagal | |
+| Peningkatan logika 2 | Kabar Telegram saat bot mati | Setelah deploy perlu dipasang sekali di VPS |
+| Peningkatan logika 3 | Tutup posisi dan batalkan order manual | Hanya akun AI |
+| Peningkatan tampilan 1 sampai 3 | Grafik saldo, peringatan jumlah trade, tautan ke Audit | |
+
+**Sengaja belum dikerjakan**
+
+| ID | Alasan |
+|---|---|
+| L15 | Setting sudah menulis bahwa limit yang tidak terisi ikut dihitung, dan melonggarkannya melemahkan aturan risiko |
+| B7, masa simpan prompt | Menghapus data permanen, perlu keputusan pemilik |
+| Peningkatan logika 4, syarat uang asli | Tercatat di `docs/ringkasan-bot.md` §8, dikerjakan sebelum uang asli |
 
 ## 1. Logika trading
 
@@ -78,7 +87,7 @@ Seluruh 786 test lolos, jadi temuan di bawah belum tertangkap oleh test yang ada
 - Salahnya: candle diambil 5 detik setelah tutup. Kalau MEXC belum memuat candle terbaru, AI dan T1 memakai data satu candle lebih lama. Cek lonjakan harga sudah punya pemeriksaan ini.
 - Sebaiknya: pastikan candle terakhir sesuai jam yang diharapkan dan tidak ada yang bolong. Kalau tidak, ambil ulang.
 
-**L7. SL yang sudah digeser ke untung tetap dianggap "kena SL"** (Terbukti) Diperbaiki di `fix/perilaku-ai`: tanpa cooldown dan tanpa re-entry.
+**L7. SL yang sudah digeser ke untung tetap dianggap "kena SL"** (Terbukti) Di `main`, belum di-deploy: tanpa cooldown dan tanpa re-entry.
 - Di mana: `bot/broker.py:96`, `bot/daily_brake.py:52`, `bot/engine/ai_runner.py:425`
 - Salahnya: setelah Position Manager menggeser SL ke atas entry, exit untung tetap memicu cooldown 120 menit dan menyiapkan REENTRY.
 - Bukti: exit +0,73R tercatat `SL`, entry satu jam kemudian ditahan Daily Brake.

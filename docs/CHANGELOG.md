@@ -44,6 +44,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Dokumen
 
+- Daftar temuan pemeriksaan 28 Des beserta statusnya (aktif di VPS, di `main`, atau sengaja belum) ditulis di [`bug.md`](../bug.md).
 - Aturan kerja: sebelum deploy, pemilik ditanya dulu mau memakai Prompt 2 sendiri atau Claude yang deploy, dan membaca data di VPS juga selalu ditanya dulu. Detail: [`CLAUDE.md`](../CLAUDE.md).
 
 ### Dokumen
