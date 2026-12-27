@@ -1,0 +1,263 @@
+"""Daftar aturan bot untuk halaman Proses. Nilainya dibaca dari konstanta dan Setting yang dipakai bot, dan
+`sync_rules` mencatat setiap perubahan di bot_state (`rules_snapshot`, `rules_log`). Hanya membaca aturan:
+tidak ada yang di sini memengaruhi keputusan trading. Token, chat ID, API key, dan alamat server tidak didaftarkan.
+Aturan baru wajib ditambahkan ke RULES (dijaga tests/test_rules.py)."""
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from sqlalchemy.orm import Session
+
+from bot import broker, risk_guard, trailing
+from bot.ai import prompts
+from bot.engine import spike, t1_baseline, trigger_watcher
+from bot.settings_store import BotSettings, get_state, load_settings, set_state
+
+SNAPSHOT_KEY = "rules_snapshot"
+LOG_KEY = "rules_log"
+LOG_MAX = 100
+
+GROUPS = ("Entry Agent", "Position Manager", "Risk Guard dan ukuran posisi", "Daily Brake", "Trailing Stop",
+          "Paper Broker", "T1 dan T1-LONG", "Notifikasi lonjakan")
+ENTRY, MANAGE, GUARD, BRAKE, TRAIL, PAPER, T1, SPIKE = GROUPS
+
+# Konstanta angka yang hanya urusan teknis, bukan aturan.
+NOT_RULES = frozenset({
+    "risk_guard.RR_TOLERANCE",  # kelonggaran pembulatan R:R
+    "spike.N_15M", "spike.STEP_15M", "spike.H",  # jumlah dan panjang candle
+})
+
+
+@dataclass(frozen=True)
+class RuleCtx:
+    settings: BotSettings
+    env: object  # Env yang sedang berlaku
+
+
+@dataclass(frozen=True)
+class Rule:
+    id: str
+    group: str
+    name: str
+    source: str  # setting | code | ai
+    value: Callable[[RuleCtx], str]
+    info: str | None = None  # kosong untuk setting: halaman memakai teks dari halaman Setting
+    setting: str | None = None
+    covers: tuple[str, ...] = ()  # "modul.KONSTANTA"
+    reasons: tuple[str, ...] = ()  # kode penolakan di guard_text.GUARD_REASON_ID
+
+
+def _num(v) -> str:
+    """Angka tanpa nol di belakang dan tanpa notasi ilmiah, dengan koma desimal."""
+    return f"{float(v):.10f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def _setting(id: str, group: str, name: str, fmt: str = "{}", reasons: tuple[str, ...] = (),
+             from_env: bool = False) -> Rule:
+    def value(ctx: RuleCtx) -> str:
+        return fmt.format(_num(getattr(ctx.env if from_env else ctx.settings, id)))
+
+    return Rule(id, group, name, "setting", value, setting=id, reasons=reasons)
+
+
+def _code(id: str, group: str, name: str, value: Callable[[], str], info: str, covers: tuple[str, ...] = (),
+          reasons: tuple[str, ...] = ()) -> Rule:
+    return Rule(id, group, name, "code", lambda ctx: value(), info, covers=covers, reasons=reasons)
+
+
+def _prompt(id: str, group: str, name: str, attr: str, info: str) -> Rule:
+    def value(ctx: RuleCtx) -> str:
+        return hashlib.sha256(getattr(prompts, attr).encode()).hexdigest()[:8]
+
+    return Rule(id, group, name, "ai", value, info)
+
+
+RULES: tuple[Rule, ...] = (
+    # ---- Entry Agent ----------------------------------------------------
+    Rule("bot_enabled", ENTRY, "Bot aktif", "setting",
+         lambda ctx: "Aktif" if ctx.settings.bot_enabled else "Nonaktif",
+         "Bila nonaktif, AI tidak membuka posisi baru. Posisi AI yang terbuka tetap dijaga, dan T1 tetap jalan.",
+         setting="bot_enabled", reasons=("bot_disabled",)),
+    Rule("ai_model", ENTRY, "Model AI", "setting", lambda ctx: ctx.settings.llm_model or "belum diatur",
+         "Model yang menjawab Entry Agent dan Position Manager. Mengikuti koneksi AI yang aktif di Setting.",
+         setting="llm_model"),
+    _code("trend_filter", ENTRY, "Filter tren", lambda: "4 jam dan 1 hari harus searah",
+          "Kode menilai tren 4 jam dan 1 hari sebelum bertanya ke AI. Bila tidak searah, AI tidak dipanggil, "
+          "dan entry yang melawan tren ditolak.", reasons=("trend_mismatch",)),
+    _prompt("entry_prompt", ENTRY, "Instruksi Entry Agent", "ENTRY_SYSTEM",
+            "Instruksi yang dibaca AI saat memutuskan masuk LONG, SHORT, atau tidak masuk. "
+            "Dinilai AI, jadi tidak dipaksa kode."),
+    _prompt("reentry_prompt", ENTRY, "Instruksi re-entry", "REENTRY_NOTE",
+            "Tambahan instruksi saat AI ditanya lagi setelah stop loss: apakah peluangnya masih ada atau "
+            "pasar sudah berbalik."),
+    _code("stop_hunt", ENTRY, "Re-entry setelah stop loss", lambda: "sekali per stop loss",
+          "Bila setelah kena stop loss harga kembali melewati level SL ke arah semula, AI ditanya sekali lagi. "
+          "Ini untuk kejadian SL tersapu sebentar lalu harga berbalik."),
+    _setting("reentry_window_minutes", ENTRY, "Jendela re-entry", "{} menit"),
+    # ---- Position Manager -------------------------------------------------
+    _prompt("manage_prompt", MANAGE, "Instruksi Position Manager", "MANAGE_SYSTEM",
+            "Instruksi yang dibaca AI saat menilai posisi terbuka: tahan, tutup, tutup sebagian, perketat SL, "
+            "atau lepas TP. Dinilai AI."),
+    _code("adverse_move", MANAGE, "Darurat: harga berbalik cepat",
+          lambda: f"lebih dari {_num(trigger_watcher.ADVERSE_MOVE_ATR)}\u00d7 ATR 1 jam dalam 15 menit",
+          "Bila harga bergerak melawan posisi sejauh ini dari titik terbaik 15 menit terakhir, AI dipanggil "
+          "tanpa menunggu jam berikutnya.", covers=("trigger_watcher.ADVERSE_MOVE_ATR",)),
+    _code("near_sl", MANAGE, "Darurat: dekat stop loss",
+          lambda: f"tersisa {_num(trigger_watcher.NEAR_SL_FRACTION * 100)}% jarak ke SL",
+          "Bila harga tinggal sedekat ini ke SL, AI dipanggil untuk menilai posisi. Tidak berlaku bila SL sudah "
+          "di harga masuk atau di sisi untung.", covers=("trigger_watcher.NEAR_SL_FRACTION",)),
+    _code("volume_spike", MANAGE, "Darurat: volume melonjak",
+          lambda: (f"lebih dari {_num(trigger_watcher.VOLUME_MULT)}\u00d7 rata-rata "
+                   f"{trigger_watcher.VOLUME_LOOKBACK} candle 5 menit"),
+          "Saat ada posisi AI, volume 5 menit yang jauh di atas biasanya memanggil Position Manager lebih cepat.",
+          covers=("trigger_watcher.VOLUME_MULT", "trigger_watcher.VOLUME_LOOKBACK")),
+    _code("emergency_gap", MANAGE, "Jeda panggilan darurat",
+          lambda: f"{_num(trigger_watcher.EMERGENCY_MIN_GAP_S / 60)} menit",
+          "Panggilan darurat untuk posisi yang sama diberi jarak minimal ini, supaya AI tidak dipanggil "
+          "terus menerus.", covers=("trigger_watcher.EMERGENCY_MIN_GAP_S",)),
+    _code("sl_never_widens", MANAGE, "SL tidak boleh melebar", lambda: "hanya boleh diperketat",
+          "Stop loss tidak pernah dijauhkan, supaya risiko tidak bertambah. SL baru dari AI juga tidak boleh "
+          "melewati harga sekarang.", reasons=("not_tighter", "wrong_side")),
+    _code("tighten_distance", MANAGE, "Jarak SL baru dari harga",
+          lambda: f"minimal {_num(risk_guard.TIGHTEN_MIN_ATR)}\u00d7 ATR 1 jam",
+          "SL yang diperketat AI harus berjarak minimal ini dari harga, supaya tidak tersentuh gerakan kecil.",
+          covers=("risk_guard.TIGHTEN_MIN_ATR",), reasons=("too_close_to_price",)),
+    _code("routine_tighten", MANAGE, "Perketat SL pada cek per jam",
+          lambda: (f"untung minimal {_num(risk_guard.ROUTINE_TIGHTEN_MIN_R)}R, SL mengunci lebih dari "
+                   f"{_num(risk_guard.BEP_MIN_R)}R"),
+          "Pada cek per jam, SL baru boleh diperketat setelah untung cukup dan harus mengunci sebagian untung. "
+          "R adalah risiko awal trade, dan cek darurat tidak terkena syarat ini.",
+          covers=("risk_guard.ROUTINE_TIGHTEN_MIN_R", "risk_guard.BEP_MIN_R"),
+          reasons=("r_too_low", "bep_zone")),
+    _code("release_tp", MANAGE, "Lepas take profit",
+          lambda: f"untung minimal {_num(risk_guard.RELEASE_MIN_R)}R, sekali per posisi",
+          "AI boleh melepas take profit supaya untung bisa berlanjut. SL langsung dikunci minimal di untung 1R, "
+          "lalu Trailing Stop mengikuti harga.", covers=("risk_guard.RELEASE_MIN_R",),
+          reasons=("not_enough_profit", "already_released")),
+    _code("partial_close", MANAGE, "Tutup sebagian", lambda: "50%, sekali per posisi",
+          "AI boleh menutup setengah posisi untuk mengamankan hasil, hanya satu kali.", reasons=("partial_done",)),
+    _code("reverse_disabled", MANAGE, "Balik arah langsung", lambda: "Mati",
+          "Setelah menutup posisi, AI tidak bisa langsung membuka arah sebaliknya. Jawaban balik arah dari AI "
+          "diabaikan."),
+    _code("closed_meanwhile", MANAGE, "Posisi sudah tertutup", lambda: "aksi dibatalkan",
+          "Bila posisi tertutup saat AI masih berpikir, aksi dari AI tidak dijalankan.",
+          reasons=("trade_closed",)),
+    # ---- Risk Guard dan ukuran posisi -------------------------------------
+    _setting("risk_per_trade_pct", GUARD, "Risiko per trade", "{}%"),
+    _setting("max_leverage", GUARD, "Maks leverage", "{}\u00d7", reasons=("leverage_impossible",)),
+    _setting("min_rr", GUARD, "Min R:R", reasons=("rr_too_low",)),
+    _code("sl_distance", GUARD, "Jarak SL saat entry",
+          lambda: f"{_num(risk_guard.SL_MIN_ATR)} sampai {_num(risk_guard.SL_MAX_ATR)}\u00d7 ATR 1 jam",
+          "ATR adalah rata-rata gerak harga per jam. SL yang lebih dekat mudah tersentuh dan yang lebih jauh "
+          "membuat target sulit tercapai, jadi keduanya ditolak.",
+          covers=("risk_guard.SL_MIN_ATR", "risk_guard.SL_MAX_ATR"), reasons=("sl_too_close", "sl_too_far")),
+    _code("level_sides", GUARD, "Arah SL, TP, dan limit", lambda: "harus di sisi yang benar",
+          "Untuk LONG, SL di bawah harga masuk, TP di atasnya, dan order limit di bawah harga sekarang. "
+          "SHORT sebaliknya.", reasons=("sl_wrong_side", "tp_wrong_side", "limit_wrong_side")),
+    _code("market_band", GUARD, "Entry market atau limit",
+          lambda: f"market bila jaraknya maks {_num(risk_guard.MARKET_BAND_ATR)}\u00d7 ATR 1 jam",
+          "Entry yang dekat harga sekarang langsung dieksekusi, yang lebih jauh menjadi order limit yang menunggu. "
+          "Bila R:R di harga sekarang kurang, order limit di harga pilihan AI dicoba.",
+          covers=("risk_guard.MARKET_BAND_ATR",)),
+    _setting("liq_buffer_pct", GUARD, "Jarak aman likuidasi", "{}%", from_env=True),
+    _setting("mmr_fallback", GUARD, "MMR cadangan", from_env=True),
+    _code("one_position", GUARD, "Satu posisi per akun", lambda: "1 posisi atau order",
+          "Selama akun masih punya posisi atau order yang menunggu, tidak ada entry baru, supaya risiko tidak "
+          "menumpuk.", reasons=("trade_active",)),
+    _code("valid_data", GUARD, "Angka harus lengkap", lambda: "harga dan ATR tersedia",
+          "Order atau perubahan SL ditolak bila angkanya tidak valid atau ATR 1 jam belum tersedia.",
+          reasons=("invalid_number", "atr_unavailable")),
+    # ---- Daily Brake ------------------------------------------------------
+    _setting("max_entries_per_day", BRAKE, "Maks entry per hari", reasons=("max_entries",)),
+    _setting("max_losing_streak", BRAKE, "Maks rugi berturut", reasons=("losing_streak",)),
+    _setting("max_daily_loss_pct", BRAKE, "Maks rugi harian", "{}%", reasons=("daily_loss",)),
+    _setting("sl_cooldown_minutes", BRAKE, "Cooldown setelah SL", "{} menit", reasons=("sl_cooldown",)),
+    # ---- Trailing Stop ----------------------------------------------------
+    _code("trail_after_release", TRAIL, "Kapan Trailing Stop aktif", lambda: "setelah TP dilepas",
+          "SL hanya digeser otomatis setelah Position Manager melepas take profit."),
+    _code("trail_distance", TRAIL, "Jarak Trailing Stop", lambda: f"{_num(trailing.TRAIL_ATR)}\u00d7 ATR 1 jam",
+          "Setiap candle 1 jam tutup, SL digeser mendekati harga terbaik dengan jarak ini. SL tidak pernah "
+          "dilonggarkan.", covers=("trailing.TRAIL_ATR",)),
+    # ---- Paper Broker -----------------------------------------------------
+    _code("limit_ttl", PAPER, "Umur order limit", lambda: f"{_num(broker.LIMIT_TTL / 3600)} jam",
+          "Order limit yang belum terisi setelah selama ini dibatalkan.", covers=("broker.LIMIT_TTL",)),
+    _setting("max_hold_hours", PAPER, "Maks lama posisi", "{} jam"),
+    _setting("taker_fee_pct", PAPER, "Fee taker", "{}%", from_env=True),
+    _setting("maker_fee_pct", PAPER, "Fee maker", "{}%", from_env=True),
+    _setting("slippage_pct", PAPER, "Slippage", "{}%", from_env=True),
+    _code("pessimistic_recovery", PAPER, "SL didahulukan setelah bot mati", lambda: "SL menang atas TP",
+          "Saat mengejar data yang terlewat, candle 1 menit yang menyentuh SL dan TP sekaligus dianggap kena SL, "
+          "supaya hasil simulasi tidak terlalu bagus."),
+    _setting("paper_start_equity", PAPER, "Equity awal paper", "{} USDT"),
+    # ---- T1 dan T1-LONG ---------------------------------------------------
+    _code("t1_breakout", T1, "Aturan masuk dan keluar T1",
+          lambda: (f"tembus {t1_baseline.T1_PARAMS['channel']} candle 4 jam, SL "
+                   f"{_num(t1_baseline.T1_PARAMS['sl_atr'])}\u00d7 ATR 4 jam, TP "
+                   f"{_num(t1_baseline.T1_PARAMS['tp_r'])}R, maks "
+                   f"{_num(t1_baseline.T1_PARAMS['max_hours'] / 24)} hari"),
+          "T1 masuk saat harga menembus harga tertinggi atau terendah dari sejumlah candle 4 jam terakhir. "
+          "Ini pembanding untuk hasil AI.", covers=("t1_baseline.T1_PARAMS",)),
+    _code("t1_risk", T1, "Risiko per trade T1", lambda: f"{_num(t1_baseline.T1_RISK_PCT)}%",
+          "T1 dan T1-LONG memakai risiko tetap ini, tidak mengikuti Setting risiko AI.",
+          covers=("t1_baseline.T1_RISK_PCT",)),
+    _code("t1_no_ai", T1, "Jalan tanpa AI", lambda: "tanpa AI dan tanpa Daily Brake",
+          "T1 dan T1-LONG murni dijalankan kode, supaya jadi pembanding yang tetap. Keduanya tetap jalan walau "
+          "bot dinonaktifkan."),
+    _code("t1l_long_only", T1, "Arah T1-LONG", lambda: "hanya LONG",
+          "T1-LONG memakai aturan T1 tetapi tidak pernah membuka SHORT."),
+    # ---- Notifikasi lonjakan ----------------------------------------------
+    _code("spike_move", SPIKE, "Syarat lonjakan",
+          lambda: (f"lebih dari {_num(spike.MOVE_ATR)}\u00d7 ATR dalam {_num(spike.MOVE_BARS / 4)} jam, menembus "
+                   f"rentang {_num(spike.RANGE_BARS / 4)} jam"),
+          "Bila harga bergerak sangat cepat dan menembus harga tertinggi atau terendah sebelumnya, Telegram "
+          "mengirim info. Tidak ada order dan AI tidak dipanggil.",
+          covers=("spike.MOVE_ATR", "spike.MOVE_BARS", "spike.RANGE_BARS")),
+    _code("spike_cooldown", SPIKE, "Jeda notifikasi lonjakan",
+          lambda: f"{_num(spike.COOLDOWN_S / 3600)} jam per arah",
+          "Satu lonjakan cukup satu pesan, jadi arah yang sama diberi jeda.", covers=("spike.COOLDOWN_S",)),
+)
+
+
+def snapshot(ctx: RuleCtx) -> dict[str, dict]:
+    return {r.id: {"name": r.name, "value": r.value(ctx), "source": r.source} for r in RULES}
+
+
+def diff(old: dict, new: dict, now: int) -> list[dict]:
+    def change(id: str, rule: dict, kind: str, before: str | None, after: str | None) -> dict:
+        return {"ts": now, "id": id, "name": rule["name"], "source": rule["source"], "kind": kind,
+                "old": before, "new": after}
+
+    out = []
+    for id, rule in new.items():
+        if id not in old:
+            out.append(change(id, rule, "new", None, rule["value"]))
+        elif old[id]["value"] != rule["value"]:
+            out.append(change(id, rule, "changed", old[id]["value"], rule["value"]))
+    out += [change(id, rule, "removed", rule["value"], None) for id, rule in old.items() if id not in new]
+    return out
+
+
+def event_text(change: dict) -> str:
+    name = change["name"]
+    if change["kind"] == "removed":
+        return f"{name} dihapus"
+    if change["kind"] == "new":
+        return f"{name}: aturan baru"
+    if change["source"] == "ai":
+        return f"{name} berubah"
+    return f"{name}: {change['old']} menjadi {change['new']}"
+
+
+def sync_rules(session: Session, env, now: int) -> list[dict]:
+    """Bandingkan nilai semua aturan dengan yang tersimpan, simpan, dan tambahkan bedanya ke log (terbaru dulu).
+    Sinkron pertama hanya menyimpan nilai awal."""
+    new = snapshot(RuleCtx(load_settings(session), env))
+    old = get_state(session, SNAPSHOT_KEY)
+    changes = [] if old is None else diff(old, new, now)
+    if old is None or changes:
+        set_state(session, LOG_KEY, (changes + (get_state(session, LOG_KEY) or []))[:LOG_MAX])
+    if old != new:
+        set_state(session, SNAPSHOT_KEY, new)
+    return changes

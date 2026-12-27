@@ -408,6 +408,12 @@ async def post_brakes_reset(request: Request):
 
 
 # ---- settings ----------------------------------------------------------------
+def _sync_rules(request: Request) -> None:
+    runner = request.app.state.runner
+    if runner is not None:
+        runner.sync_rules()
+
+
 @router.get("/settings", dependencies=authed)
 async def get_settings(request: Request):
     with request.app.state.session_factory() as s:
@@ -428,6 +434,7 @@ async def post_settings(request: Request, changes: dict):
         if infra:
             env_settings.save(s, infra)
             st.runner.apply_env_settings(infra)
+        _sync_rules(request)  # sesudah env live diperbarui
         return asdict(saved) | env_settings.public(s, st.env)
 
 
@@ -475,6 +482,7 @@ async def post_llm(request: Request, data: dict):
 async def put_llm(request: Request, conn_id: int, data: dict):
     with request.app.state.session_factory() as s, _llm_errors():
         llm_connections.save(s, data, conn_id)
+        _sync_rules(request)
         return llm_connections.public(s)
 
 
@@ -482,6 +490,7 @@ async def put_llm(request: Request, conn_id: int, data: dict):
 async def delete_llm(request: Request, conn_id: int):
     with request.app.state.session_factory() as s, _llm_errors():
         llm_connections.delete(s, conn_id)
+        _sync_rules(request)
         return llm_connections.public(s)
 
 
@@ -489,6 +498,7 @@ async def delete_llm(request: Request, conn_id: int):
 async def post_llm_activate(request: Request, conn_id: int):
     with request.app.state.session_factory() as s, _llm_errors():
         c = llm_connections.activate(s, conn_id)
+        _sync_rules(request)
         log.info("koneksi LLM aktif: %s (%s)", c.name, c.model)
         return llm_connections.public(s)
 

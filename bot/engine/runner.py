@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass
 
 from sqlalchemy import text
 
-from bot import env_settings
+from bot import env_settings, rules
 from bot.broker import BrokerEvent, FeeConfig, PaperBroker
 from bot.engine.ai_runner import CLOSE_KINDS, AIRunner
 from bot.engine.spike import COOLDOWN_S, N_15M, spike_signal
@@ -192,11 +192,24 @@ class BotRunner:
             await self._four_hour_step(now)
         except Exception:
             log.exception("initial T1 arm failed")
+        self.sync_rules(now)
         self._loops = [asyncio.create_task(self.stream.run())]
         self._loops += [asyncio.create_task(self._every(j.name, j.every, getattr(self, j.step), j.delay)) for j in JOBS]
         for task in self._loops:
             task.add_done_callback(self._loop_done)
         self.loops_ok = True
+
+    def sync_rules(self, now: int | None = None) -> None:
+        """Catat perubahan aturan (start, dan setelah Setting atau koneksi AI disimpan). Panggil di event loop."""
+        now = _now() if now is None else now
+        try:
+            with self.session_factory() as s:
+                changes = rules.sync_rules(s, self.env, now)
+        except Exception:
+            log.exception("rule sync failed")
+            return
+        for change in changes:
+            trace_call(self.trace, "event", "setting", rules.event_text(change), now)
 
     async def stop(self) -> None:
         self._stopping = True
