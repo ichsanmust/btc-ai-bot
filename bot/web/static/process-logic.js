@@ -77,6 +77,10 @@ export const TRIGGER_LABEL = { HOUR_CLOSE: "cek per jam", EMERGENCY_MOVE: "harga
   EMERGENCY_VOLUME: "volume melonjak", EMERGENCY_NEAR_SL: "dekat stop loss", STOP_HUNT: "re-entry setelah stop loss" };
 const CODES = /\b(NO_TRADE|HOLD|TIGHTEN_SL|PARTIAL_CLOSE|RELEASE_TP|CLOSE_NOW|HOUR_CLOSE|EMERGENCY_[A-Z_]+|STOP_HUNT)\b/g;
 
+/** Berhenti yang wajar: AI memilih tidak masuk, atau tren tidak searah. Bukan error dan bukan penolakan. */
+export const isCalmStop = (stage) => stage.state === "stop"
+  && ((stage.id === "entry" && stage.text === "NO_TRADE") || (stage.id === "trend" && /tidak searah/.test(stage.text)));
+
 /** Teks dari server tanpa kode mentah; kata-kata aksinya sama dengan Dashboard dan Audit (labels.js). */
 export function plain(text) {
   if (actionLabel(text) !== text) return actionLabel(text);

@@ -1,8 +1,8 @@
 // Ruang kontrol 3D (Three.js): inti AI dari titik, empat jadwal mengorbit, dan harga masuk sebagai titik kecil.
 import * as THREE from "/static/vendor/three.module.min.js";
 import {
-  centerAt, CORE_RADIUS, createRunner, ELEVATION, fitView, FOV, orbitAngle, orbitsFor, PRICE_DOTS, priceRadius,
-  randomDirection, spherePoints,
+  centerAt, CORE_RADIUS, createLabels, createRunner, ELEVATION, fitView, FOV, orbitAngle, orbitsFor, PRICE_DOTS, priceRadius,
+  randomDirection, RING_OPACITY, spherePoints,
 } from "/static/scene-common.js";
 import { PALETTE } from "/static/shell.js";
 
@@ -20,7 +20,7 @@ function dotTexture() {
   return new THREE.CanvasTexture(c);
 }
 
-export function createScene(canvas, { jobs, now, onStats, onLost }) {
+export function createScene(canvas, { labels, jobs, now, onStats, onLost }) {
   // diperiksa di canvas lain dulu: Three.js menulis error ke console bila WebGL tidak ada
   if (!document.createElement("canvas").getContext("webgl2")) throw new Error("WebGL 2 tidak tersedia");
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "low-power" });
@@ -48,14 +48,14 @@ export function createScene(canvas, { jobs, now, onStats, onLost }) {
   }
   buildCore(CORE_POINTS);
 
-  const lineMaterial = new THREE.LineBasicMaterial({ color: PALETTE.lineStrong });
   const orbits = orbitsFor(jobs).map((o) => {
     const ring = new THREE.Group();
     ring.rotation.set(o.tiltX, 0, o.tiltZ);
     const at = (a) => new THREE.Vector3(o.radius * Math.sin(a), 0, -o.radius * Math.cos(a));
     const path = Array.from({ length: 129 }, (_, i) => at((i / 128) * Math.PI * 2));
-    ring.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(path), lineMaterial));
-    const color = o.main ? PALETTE.accent : PALETTE.text;
+    ring.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(path),
+      new THREE.LineBasicMaterial({ color: PALETTE[o.color], transparent: true, opacity: RING_OPACITY })));
+    const color = PALETTE[o.color];
     const material = new THREE.MeshBasicMaterial({ color });
     const ball = new THREE.Mesh(new THREE.SphereGeometry(o.main ? 0.13 : 0.09, 16, 12), material);
     const pulse = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), material);
@@ -64,6 +64,9 @@ export function createScene(canvas, { jobs, now, onStats, onLost }) {
     group.add(ring);
     return { ...o, ball, pulse, at, flash: 0, travel: 1 };
   });
+
+  const names = createLabels(labels, orbits);
+  const spot = new THREE.Vector3();
 
   const prices = Array.from({ length: PRICE_DOTS }, () => ({ p: 1, dir: [0, 1, 0] }));
   const priceGeometry = new THREE.BufferGeometry()
@@ -115,6 +118,13 @@ export function createScene(canvas, { jobs, now, onStats, onLost }) {
     const { clientWidth: w, clientHeight: h } = canvas;
     camera.setViewOffset(w, h, 0, (-centerAt(turn, distance) * h) / 2, w, h);  // memperbarui matriks proyeksi
     renderer.render(scene, camera);
+    names.move(orbits.map((o) => {
+      o.ball.getWorldPosition(spot);
+      const r = (o.main ? 0.13 : 0.09) * o.ball.scale.x;
+      const px = (r * h) / 2 / Math.tan((FOV * Math.PI) / 360) / spot.distanceTo(camera.position);
+      spot.project(camera);
+      return { x: ((spot.x + 1) / 2) * w, y: ((1 - spot.y) / 2) * h, r: px };
+    }), w, h);
     return { calls: renderer.info.render.calls, points: pos.count, ratio };
   }
 
@@ -149,7 +159,7 @@ export function createScene(canvas, { jobs, now, onStats, onLost }) {
     distance = d;
     camera.position.set(0, d * Math.sin(ELEVATION), d * Math.cos(ELEVATION));
     camera.lookAt(0, 0, 0);
-    runner.refresh();
+    runner.redraw();
   }
 
   const lost = (ev) => { ev.preventDefault(); onLost?.(); };
@@ -182,6 +192,7 @@ export function createScene(canvas, { jobs, now, onStats, onLost }) {
     resize,
     destroy() {
       runner.destroy();
+      names.destroy();
       sized.disconnect();
       canvas.removeEventListener("webglcontextlost", lost);
       scene.traverse((node) => {

@@ -1,6 +1,6 @@
 // Halaman Proses: apa yang sedang dikerjakan bot. Hanya membaca; judul keadaan selalu dari server (/api/process).
 import { infoIcon } from "/static/info.js";
-import { MAX_ROWS, mayRefetchPast, messageTracker, pickRun, plain, rememberRun, timelineList,
+import { isCalmStop, MAX_ROWS, mayRefetchPast, messageTracker, pickRun, plain, rememberRun, timelineList,
   TRIGGER_LABEL } from "/static/process-logic.js";
 import { ORBITS } from "/static/scene-common.js";
 import { FIELDS } from "/static/setting-fields.js";
@@ -141,7 +141,7 @@ function stageRow(run, s) {
   let text = s.text || (s.state === "skip" ? skipReason(run, s) : "");
   if (text === STAGE_LABEL[s.state]) text = "";  // "Lolos" tidak perlu ditulis dua kali
   text = plain(text);
-  return el("li", { class: `pr-stage is-${s.state}` },
+  return el("li", { class: `pr-stage is-${s.state}${isCalmStop(s) ? " is-calm" : ""}` },
     el("span", { class: "pr-mark", "aria-hidden": "true" }),
     el("span", { class: "pr-stage-name", text: s.name }),
     el("span", { class: "pr-stage-state", text: STAGE_LABEL[s.state] || s.state }),
@@ -233,6 +233,15 @@ function renderLiveRow() {
   if (list.firstChild !== liveRow) list.prepend(liveRow);
 }
 
+/** Kejadian dari hari lain (WIB) diberi tanggal di baris atasnya. */
+function rowTime(ts) {
+  const [day, month, time] = fmtWib(ts, true).split(" ");
+  const today = fmtWib(serverNow(), true).startsWith(`${day} ${month} `);
+  return today ? time : `${day} ${month}\n${time}`;
+}
+
+const lowerFirst = (text) => (/^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text);
+
 /** Satu run yang selesai jadi satu baris: hasil singkat dan tahap yang lolos. */
 function runRow(key, run) {
   const stop = run.stages.find((s) => s.state === "stop");
@@ -240,10 +249,12 @@ function runRow(key, run) {
   const agent = by("manage") || by("entry");
   const guard = by("guard");
   let title = "Pengecekan selesai";
-  if (stop) title = `Berhenti di ${stop.name}${stop.text ? `: ${plain(stop.text)}` : ""}`;
+  const calm = !!stop && isCalmStop(stop);
+  if (calm) title = `${stop.name}: ${lowerFirst(plain(stop.text))}`;
+  else if (stop) title = `Berhenti di ${stop.name}${stop.text ? `: ${plain(stop.text)}` : ""}`;
   else if (agent) title = `${agent.name}: ${plain(agent.text)}${guard ? `, ${guard.text.toLowerCase()}` : ""}`;
   const passed = run.stages.filter((s) => s.state === "pass").map((s) => s.name);
-  return { key: `run|${key}`, ts: run.started_ts, tone: stop ? "stop" : "pass", title,
+  return { key: `run|${key}`, ts: run.started_ts, tone: calm ? "calm" : stop ? "stop" : "pass", title,
     sub: [`Pengecekan ${triggerLabel(run.trigger)}`, passed.length ? `lolos ${passed.join(", ")}` : ""].filter(Boolean).join(", ") };
 }
 
@@ -275,14 +286,14 @@ function renderEvents(animate) {
     let node = rowNodes.get(row.key);
     if (!node) {
       node = el("li", { class: `tl-item is-${row.tone}${animate ? " is-new" : ""}` },
-        el("span", { class: "tl-time num", text: fmtWib(row.ts) }),
+        el("span", { class: "tl-time num" }),
         el("div", { class: "tl-body" },
           el("div", { class: "tl-title" }),
           el("div", { class: "tl-sub" })));
       node.addEventListener("animationend", () => node.classList.remove("is-new"));
       rowNodes.set(row.key, node);
     }
-    setText(node.firstChild, fmtWib(row.ts));  // baris harga gabungan memakai waktu terbarunya
+    setText(node.firstChild, rowTime(row.ts));  // baris harga gabungan memakai waktu terbarunya
     setText(node.lastChild.firstChild, row.title);
     setText(node.lastChild.lastChild, row.sub);
     keep.add(row.key);
@@ -425,29 +436,15 @@ function renderUpdates() {
 // ---- ruang kontrol ----------------------------------------------------------------------
 const legendNodes = new Map();  // nama pekerjaan -> {next}
 
-/** Ikon cincin: menunjukkan orbit ke berapa (dari dalam) milik jadwal ini. */
-function ringIcon(index) {
-  const NS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "0 0 20 20");
-  svg.setAttribute("aria-hidden", "true");
-  ORBITS.forEach((_, i) => {
-    const c = document.createElementNS(NS, "circle");
-    for (const [k, v] of [["cx", 10], ["cy", 10], ["r", 2.5 + i * 2.3]]) c.setAttribute(k, v);
-    if (i === index) c.setAttribute("class", "on");
-    svg.append(c);
-  });
-  return svg;
-}
-
 function renderLegend() {
   legendNodes.clear();
-  $("scene-legend").replaceChildren(...ORBITS.flatMap((o, i) => {
+  $("scene-legend").replaceChildren(...ORBITS.flatMap((o) => {
     const job = view.data.jobs.find((j) => j.name === o.job);
     if (!job) return [];
     const next = el("span", { class: "num muted" });
     legendNodes.set(o.job, { next });
-    return el("li", { class: o.main ? "is-main" : null }, ringIcon(i), el("span", { text: job.label }), next);
+    return el("li", { "data-job": o.job }, el("span", { class: "pr-dot", "aria-hidden": "true" }),
+      el("span", { text: job.label }), next);
   }));
   renderJobNext();
 }
@@ -467,6 +464,7 @@ async function loadScene(from = 0) {
       $("scene").replaceWith(canvas);
       $("scene-box").hidden = false;
       view.scene = createScene(canvas, {
+        labels: $("scene-labels"),
         jobs: view.data.jobs,
         now: () => Date.now() / 1000 + view.offset,
         onStats: (stats) => { window.sceneStats = stats; },  // hanya untuk pengecekan, tidak ditampilkan
@@ -612,7 +610,7 @@ function onMessage({ type, data }) {
 $("events-pause").addEventListener("click", (ev) => {
   view.paused = !view.paused;
   ev.currentTarget.setAttribute("aria-pressed", String(view.paused));
-  ev.currentTarget.textContent = view.paused ? "Lanjutkan" : "Jeda";
+  ev.currentTarget.textContent = view.paused ? "Lanjutkan daftar" : "Tahan daftar";
   renderEvents(false);
 });
 $("rules-filter").addEventListener("click", (ev) => {
