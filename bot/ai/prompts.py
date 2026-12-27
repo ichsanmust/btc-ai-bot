@@ -33,7 +33,9 @@ ENTRY_SYSTEM = (
     "Tugas: putuskan masuk posisi baru atau tidak.\n"
     "Seleksi entry: NO_TRADE adalah jawaban bawaan; pilih LONG atau SHORT hanya bila SEMUA syarat ini terpenuhi. "
     "(1) Tren 4h searah: untuk LONG harga di atas ema20_4h dan ema20_4h di atas ema50_4h; untuk SHORT kebalikannya. "
-    "(2) Tren 1d searah: pada `candles_1d`, high dan low beberapa hari terakhir naik untuk LONG, turun untuk SHORT. "
+    "(2) Tren 1d searah: pada `candles_1d`, bandingkan high dan low candle terakhir dengan candle 2 hari sebelumnya "
+    "(baris ketiga dari akhir), bukan dengan candle sehari sebelumnya. Keduanya lebih tinggi berarti naik (untuk LONG), "
+    "keduanya lebih rendah berarti turun (untuk SHORT), selain itu datar. "
     "Bila tren 4h dan 1d berbeda arah atau datar, jawab NO_TRADE. "
     "(3) Ada level jelas sebagai dasar entry dan SL (`levels`, swing high/low, atau EMA). "
     "Sasaran 1–2 trade per hari; lebih baik melewatkan setup yang meragukan daripada masuk. "
@@ -91,6 +93,8 @@ def _label(iso: str, daily: bool) -> str:
 
 
 # Dipakai kode (filter tren melewati jam), tidak ditunjukkan ke AI: AI menilai tren sendiri.
+# Memberi tahu AI arah yang lolos pernah gagal replay (17 Des 2026, -0,25R): AI menganggapnya ajakan masuk.
+# Karena itu definisi tren 1d di ENTRY_SYSTEM harus sama dengan bot/market/trend.py (dijaga tests/test_prompts.py).
 _HIDDEN_KEYS = {"trend_filter"}
 
 

@@ -1,6 +1,6 @@
 # Ringkasan btc-ai-bot
 
-Terakhir diperbarui: 2026-12-27 (model live diganti Claude Haiku 5.5, risiko per trade 1%, menu Proses ditambahkan; sebelumnya: syarat Risk Guard sebelum uang asli dicatat di §8; ide REENTRY dengan konfirmasi 15 menit dicatat di §9.4; pesan Telegram diawali judul BTC AI Bot; tampilan HP dan tablet dirapikan, koneksi AI di Setting jadi satu kartu; Dashboard disusun ulang: harga dan posisi AI paling atas, status satu baris, ketiga akun dalam satu tabel; margin dan hasil USDT di kartu posisi dan Audit; format pesan Telegram dirapikan; ikon info di setiap isian Setting; persiapan VPS: backup, update database, prompt agent; koneksi AI dikelola di halaman Setting; biaya, Telegram, dan alamat MEXC diatur di halaman Setting; notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
+Terakhir diperbarui: 2026-12-28 (definisi tren harian di prompt Entry Agent disamakan dengan kode, tanpa replay; sebelumnya: model live diganti Claude Haiku 5.5, risiko per trade 1%, menu Proses ditambahkan; sebelumnya: syarat Risk Guard sebelum uang asli dicatat di §8; ide REENTRY dengan konfirmasi 15 menit dicatat di §9.4; pesan Telegram diawali judul BTC AI Bot; tampilan HP dan tablet dirapikan, koneksi AI di Setting jadi satu kartu; Dashboard disusun ulang: harga dan posisi AI paling atas, status satu baris, ketiga akun dalam satu tabel; margin dan hasil USDT di kartu posisi dan Audit; format pesan Telegram dirapikan; ikon info di setiap isian Setting; persiapan VPS: backup, update database, prompt agent; koneksi AI dikelola di halaman Setting; biaya, Telegram, dan alamat MEXC diatur di halaman Setting; notifikasi Telegram saat harga melonjak; setting live: risiko per trade 3%, batas rugi harian 20%; cek level SL tidak lolos replay; scalp SWEEP dan PULLBACK tidak lolos backtest; Position Manager di T1 dilewati; daftar semua strategi yang diuji di [§9](#9-daftar-strategi-dipakai-gagal-dan-ditunda))
 
 Dokumen hidup: strategi, aturan, dan fitur yang **berlaku sekarang**. Setiap perubahan yang mengubah salah satunya ikut memperbarui file ini (aturan di [`CLAUDE.md`](../CLAUDE.md)). Riwayat perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -22,7 +22,7 @@ Setiap candle 1h tutup, sebelum Entry Agent dipanggil, kode menilai tren ([`bot/
 - **Tren 4h:** naik bila harga > EMA20 > EMA50 (4h), turun bila kebalikannya, selain itu datar.
 - **Tren 1d:** naik bila high dan low candle harian tertutup terakhir sama-sama di atas candle 2 hari sebelumnya, turun bila sama-sama di bawah.
 - Bila keduanya tidak searah atau datar: Entry Agent **tidak dipanggil** (0 token), tercatat "Filter tren: … Entry Agent tidak dipanggil".
-- Bila searah: Entry Agent dipanggil. AI tidak melihat hasil filter ini dan tetap menilai tren sendiri. Jawaban yang berlawanan arah dengan filter ditolak (`trend_mismatch`).
+- Bila searah: Entry Agent dipanggil. AI tidak melihat hasil filter ini dan tetap menilai tren sendiri, dengan definisi tren 1d yang sama (candle terakhir dibanding 2 hari sebelumnya). Jawaban yang berlawanan arah dengan filter ditolak (`trend_mismatch`).
 
 ### 2.2 Entry Agent
 
@@ -196,6 +196,7 @@ Satu tempat untuk mengecek apakah sebuah ide sudah pernah diuji. Setiap ide baru
 | 24 Des | Scalp SWEEP: level sesi/kemarin ditembus lalu harga balik (15m) | Backtest, fee API MEXC | PF 0,75 IS / 0,54 OOS, −0,225R OOS | Win rate sampai 54% pun tetap rugi; biaya ±0,17R per trade. [Detail](superpowers/specs/2026-12-24-backtest-scalp-design.md) |
 | 24 Des | Scalp PULLBACK: mundur ke EMA20 15m searah tren | Backtest, fee API MEXC | PF 0,59 IS / 0,60 OOS, −0,182R OOS | Hampir tidak ada edge bahkan sebelum biaya |
 | 24 Des | Cek level SL: AI wajib menyebut level SL yang benar | Replay 2 seed | −0,320 / −0,365R | Alasan yang benar tidak membuat entry lebih baik |
+| 28 Des | Definisi tren 1d di prompt disamakan dengan kode | Langsung di paper, tanpa replay (keputusan pemilik) | Belum ada | Haiku menolak 18 dari 18 kali karena membandingkan dengan hari sebelumnya |
 
 Uji cepat (skrip sementara, bukan uji resmi `bot.backtest`), semuanya tidak lolos:
 
