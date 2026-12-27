@@ -1,6 +1,6 @@
 # Funding saat bot mati, harga exit pemulihan, dan panggilan AI yang tidak perlu
 
-Status: Diperbaiki (2026-12-28; sudah di `main`, belum aktif di VPS)
+Status: Diperbaiki (2026-12-28; aktif di VPS sejak 28 Des 06:47 WIB)
 
 - **Gejala:** ditemukan saat pemeriksaan kode 28 Des, bukan dari kejadian live. Seberapa sering terjadi di VPS belum diketahui.
   - Funding yang jatuh saat bot mati tidak pernah dicatat, dan rate yang dipakai bisa berumur 8 jam (L13).
