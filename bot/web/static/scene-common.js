@@ -3,7 +3,7 @@
 export const ORBITS = [
   { job: "5m", radius: 1.55, tiltX: 0.35, tiltZ: 0, every: 300, color: "orbitVolume", label: "Volume" },
   { job: "spike", radius: 1.95, tiltX: -0.3, tiltZ: 0.35, every: 900, color: "orbitSpike", label: "Lonjakan" },
-  { job: "1h", radius: 2.4, tiltX: 0.15, tiltZ: -0.3, every: 3600, main: true, color: "accent", label: "AI per jam" },
+  { job: "1h", radius: 2.4, tiltX: 0.15, tiltZ: -0.3, every: 3600, main: true, color: "accent", label: "AI" },
   { job: "4h", radius: 2.85, tiltX: -0.12, tiltZ: 0.15, every: 14400, color: "text", label: "T1" },
 ];
 export const CORE_RADIUS = 0.92;

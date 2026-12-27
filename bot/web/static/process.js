@@ -250,7 +250,7 @@ function runRow(key, run) {
     sub: [`Pengecekan ${triggerLabel(run.trigger)}`, passed.length ? `lolos ${passed.join(", ")}` : ""].filter(Boolean).join(", ") };
 }
 
-/** Kejadian yang sudah diwakili baris sebuah run: AI, aturan, dan "pengecekan per jam selesai" (bukan yang gagal). */
+/** Kejadian yang sudah diwakili baris sebuah run: AI, aturan, dan "AI selesai" (bukan yang gagal). */
 function inRun(e) {
   const runs = [...view.runs.values()];
   if (e.kind === "ai" || e.kind === "rule") return runs.some((r) => e.ts >= r.started_ts && e.ts <= r.ended_ts);
