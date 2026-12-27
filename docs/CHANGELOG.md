@@ -30,6 +30,7 @@ git log --oneline -- bot/risk_guard.py
 ### Perbaikan bug
 
 - `bb8fc21` Entry Agent tidak lagi menolak karena menilai tren harian berbeda dari kode: prompt kini membandingkan candle harian terakhir dengan 2 hari sebelumnya, sama seperti filter tren. Sebelumnya Haiku menjawab "tidak masuk" 18 dari 18 kali. AI kemungkinan lebih sering masuk; tidak diuji replay (keputusan pemilik). Detail: [tren-harian-prompt](superpowers/fixes/2026-12-28-tren-harian-prompt.md). Deploy: belum
+- `26aacbd` Login dikunci per alamat IP, bukan per akun, sehingga orang lain tidak bisa mengunci pemilik dan jawabannya tidak membocorkan username. Data live berhenti paling lama 5 detik setelah logout, ganti password, atau sesi habis. Tidak memengaruhi trading. Detail: [login-dan-websocket](superpowers/fixes/2026-12-28-login-dan-websocket.md). Deploy: belum
 
 ## 2026-12-27
 
