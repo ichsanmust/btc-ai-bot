@@ -1,6 +1,6 @@
 # Menu Proses: apa yang sedang dikerjakan bot, dan aturan yang berlaku
 
-Status: Selesai (2026-12-27; `3922b0d`..`5f17932`; ruang kontrol 3D; belum dipasang di VPS)
+Status: Selesai (2026-12-27; `3922b0d`..`5f17932`; ruang kontrol 3D; VPS sejak 27 Des 12:20 WIB)
 
 ## 1. Maksud
 
