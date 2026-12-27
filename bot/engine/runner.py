@@ -12,10 +12,11 @@ from sqlalchemy import text
 
 from bot import env_settings, rules
 from bot.broker import BrokerEvent, FeeConfig, PaperBroker
-from bot.engine.ai_runner import CLOSE_KINDS, AIRunner
+from bot.engine.ai_runner import AIRunner
 from bot.engine.spike import COOLDOWN_S, N_15M, spike_signal
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub, activity
+from bot.exits import CLOSE_KINDS
 from bot.market.context import build_market_context
 from bot.market.feed import STEP, TF, FeedStream, MarketFeed, check_fresh, closed_only, has_holes
 from bot.market.indicators import atr_simple

@@ -211,7 +211,7 @@ Bila Mac sempat tidur atau bot mati, saat bot hidup lagi ia memulihkan diri: can
 
 ```bash
 git pull
-.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python scripts/db.py apply   # file baru di database/update/
 ```
 

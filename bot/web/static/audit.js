@@ -1,11 +1,10 @@
 // Audit (spec 6.10): trade list + filters, trade chart with decision markers and stepped SL, decision trail,
 // actual vs held, and the separate "Keputusan tanpa trade" list.
 import { bindDotsToggle, createCandleChart } from "/static/chart.js";
-import { accountLabel, actionLabel, categoryLabel, exitLabel, roleLabel, tradeStatusLabel, triggerLabel } from "/static/labels.js";
+import { CLOSE_KINDS, accountLabel, actionLabel, categoryLabel, exitLabel, roleLabel, tradeStatusLabel, triggerLabel } from "/static/labels.js";
 import { api, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, marginUsdt, PALETTE } from "/static/shell.js";
 
 const WIB_OFFSET = 7 * 3600;
-const CLOSE_KINDS = ["SL", "TP", "TRAIL", "LIQUIDATION", "TIME", "AI_CLOSE"];
 const STATUS_LABEL = { PENDING: "menunggu Risk Guard", ACCEPTED: "diterima", REJECTED: "ditolak Risk Guard", FAILED: "gagal", NO_ACTION: "tanpa aksi" };
 const ND_STATUS = { NO_ACTION: "Tanpa trade", REJECTED: "Ditolak", FAILED: "Gagal" };
 const SHORT_TF_MAX = 12 * 3600;  // trades up to 12 hours default to 5m candles, longer ones 15m
@@ -253,11 +252,6 @@ function cmpItem(label, value) {
     el("span", { class: "cmp-v" }, value));
 }
 
-const EXIT_LABEL = {
-  SL: "Kena SL di", TP: "Kena TP di", TRAIL: "Kena trailing stop di", LIQUIDATION: "Likuidasi di",
-  TIME: "Batas waktu, keluar di", AI_CLOSE: "Ditutup AI di",
-};
-
 function renderCmp(t, cf) {
   const items = [];
   if (t.status === "CLOSED") {
@@ -265,7 +259,7 @@ function renderCmp(t, cf) {
     const pnl = t.realized_pnl_usdt;
     items.push(cmpItem("PnL bersih", el("span", { class: `num ${pnl > 0 ? "up" : pnl < 0 ? "down" : ""}`, text: `${fmtNum(pnl, 2)} USDT` })));
     items.push(cmpItem("Fee + funding", el("span", { class: "num", text: `${fmtNum(t.fees_usdt + t.funding_usdt, 2)} USDT` })));
-    items.push(cmpItem(EXIT_LABEL[t.exit_reason] || "Keluar di", el("span", { class: "num", text: fmtPrice(t.exit_price) })));
+    items.push(cmpItem(`${exitLabel(t.exit_reason)} di`, el("span", { class: "num", text: fmtPrice(t.exit_price) })));
   } else {
     items.push(cmpItem("Status posisi", statusBadge(t.status, tradeStatusLabel(t.status))));
   }

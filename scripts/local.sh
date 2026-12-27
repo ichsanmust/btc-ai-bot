@@ -30,7 +30,7 @@ cmd_venv() {
     pybin="$(find_python)" || { echo "Butuh Python 3.11+ (python3 bawaan macOS 3.9 terlalu lama). Pasang dari python.org atau 'brew install python@3.12', lalu ulangi (atau PYTHON=/path/python3.12 scripts/local.sh venv)."; exit 1; }
     "$pybin" -m venv "$ROOT/.venv"
   fi
-  "$PY" -m pip install -q -r "$ROOT/requirements.txt"
+  "$PY" -m pip install -q -r "$ROOT/requirements-dev.txt"
   echo "venv siap: $PY"
 }
 

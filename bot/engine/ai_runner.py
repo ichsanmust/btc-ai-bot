@@ -16,6 +16,7 @@ from bot.engine.trigger_watcher import (
     adverse_move, emergency_allowed, near_sl, stop_hunt, volume_spike,
 )
 from bot.events import EventHub, activity
+from bot.exits import CLOSE_KINDS
 from bot.guard_text import guard_lines
 from bot.market.types import Candle
 from bot.models import Account, Counterfactual, Trade
@@ -36,7 +37,6 @@ log = logging.getLogger(__name__)
 
 ACCOUNT = "AI"
 HOUR, FIVE_MIN = 3600, 300
-CLOSE_KINDS = ("SL", "TP", "TRAIL", "LIQUIDATION", "TIME", "AI_CLOSE")
 _TRADE_FIELDS = ("id", "category", "side", "order_type", "status", "entry_price", "fill_price", "sl_initial",
                  "sl_current", "tp_initial", "tp", "trail_active", "qty", "qty_open", "leverage", "liq_price",
                  "risk_usdt", "created_ts", "expires_ts", "filled_ts", "deadline_ts", "partial_done",

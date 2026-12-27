@@ -19,7 +19,7 @@ Butuh Python 3.11+ dan MySQL.
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -r requirements-dev.txt
 cp .env.example .env     # lalu isi
 ```
 

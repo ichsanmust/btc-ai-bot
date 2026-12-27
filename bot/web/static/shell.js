@@ -286,6 +286,7 @@ export function connectWs(onMessage) {
       } catch {
         return;
       }
+      if (msg.type === "resync") msg = { type: "open", data: null };  // ada pesan yang hilang: muat ulang
       if (msg.type === "tick") setNavPrice(msg.data.price);
       if (msg.type === "status") {
         nav.health = msg.data;

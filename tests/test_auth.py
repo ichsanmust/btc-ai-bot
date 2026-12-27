@@ -293,3 +293,8 @@ def test_cli_set_password(monkeypatch, tmp_path, capsys):
     with make_session_factory(e)() as s:
         assert login(s, "owner", PW, NOW_REAL())
     e.dispose()
+
+
+def test_cookie_is_secure_unless_switched_off():
+    from bot.config import Env
+    assert Env(_env_file=None).cookie_secure is True

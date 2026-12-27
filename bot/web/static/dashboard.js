@@ -1,6 +1,6 @@
 // Dashboard (spec 6.10): price and AI position first, then status line, chart, account comparison, Daily Brake, activity.
 import { bindDotsToggle, createCandleChart } from "/static/chart.js";
-import { accountLabel, activityText, categoryLabel } from "/static/labels.js";
+import { CLOSE_KINDS, accountLabel, activityText, categoryLabel } from "/static/labels.js";
 import { onStatusMessage, startStatusCard } from "/static/status-card.js";
 import { api, confirmDialog, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, marginUsdt, PALETTE } from "/static/shell.js";
 
@@ -13,7 +13,6 @@ const ACTION_LABEL = {
   CLOSE_NOW: "TUTUP", SL_MOVED: "SL", TP_RELEASED: "LEPAS TP", PARTIAL: "TUTUP 50%", AI_CLOSE: "TUTUP",
 };
 const STATUS_LABEL = { PENDING: "menunggu Risk Guard", ACCEPTED: "diterima", REJECTED: "ditolak Risk Guard", FAILED: "gagal", NO_ACTION: "tanpa aksi" };
-const CLOSE_KINDS = ["SL", "TP", "TRAIL", "LIQUIDATION", "TIME", "AI_CLOSE"];
 
 const $ = (id) => document.getElementById(id);
 const now = () => Math.floor(Date.now() / 1000);

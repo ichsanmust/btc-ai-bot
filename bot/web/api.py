@@ -20,7 +20,7 @@ from bot.auth import LoginFailed, LoginLocked, check_origin, require_user
 from bot.broker import ACTIVE
 from bot.daily_brake import load_day_state, reset_brakes
 from bot.guard_text import explain_guard_reason
-from bot.engine.ai_runner import CLOSE_KINDS
+from bot.exits import CLOSE_KINDS
 from bot.events import activity
 from bot.ai.agents import TREND_FILTER_MODEL
 from bot.market.feed import STEP, TF

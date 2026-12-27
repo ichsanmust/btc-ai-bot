@@ -26,6 +26,8 @@ export const accountLabel = (code) => ACCOUNT[code] || code;
 // Versi pendek untuk badge "Keluar" di tabel Audit.
 const EXIT = { SL: "Kena SL", TP: "Kena TP", TRAIL: "Trailing stop", LIQUIDATION: "Likuidasi", TIME: "Batas waktu", AI_CLOSE: "Ditutup AI" };
 
+export const CLOSE_KINDS = Object.keys(EXIT);
+
 export function exitLabel(code) {
   return EXIT[code] || code;
 }

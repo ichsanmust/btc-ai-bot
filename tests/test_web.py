@@ -1,4 +1,5 @@
 import json
+import re
 import time
 
 import pytest
@@ -17,7 +18,7 @@ from bot.models import Account, AIDecision, Counterfactual, EquitySnapshot, Pape
 from bot.settings_store import set_state
 from bot.web import api
 from bot.web import ws as ws_mod
-from bot.web.app import create_app
+from bot.web.app import STATIC, create_app
 from tests.conftest import NOW
 from tests.test_ai_runner import RecNotifier
 from tests.test_runner import FakeFeed, RecAI, flat, order
@@ -42,7 +43,7 @@ def sf():
 
 class Rig:
     def __init__(self, sf):
-        self.env = Env(_env_file=None, **SECRETS)
+        self.env = Env(_env_file=None, cookie_secure=False, **SECRETS)
         self.hub = EventHub()
         self.feed = FakeFeed()
         market = LiveMarketView(self.feed, sf)
@@ -77,7 +78,7 @@ def test_health_public(rig, sf):
     def broken():
         raise RuntimeError("db down")
 
-    app = create_app(broken, None, EventHub(), None, Env(_env_file=None))
+    app = create_app(broken, None, EventHub(), None, Env(_env_file=None, cookie_secure=False))
     r = TestClient(app).get("/api/health")
     assert r.status_code == 503 and r.json()["db"] is False and r.json()["status"] == "degraded"
 
@@ -85,7 +86,7 @@ def test_health_public(rig, sf):
         def health(self):
             raise RuntimeError("boom")
 
-    app = create_app(sf, BadRunner(), EventHub(), None, Env(_env_file=None))
+    app = create_app(sf, BadRunner(), EventHub(), None, Env(_env_file=None, cookie_secure=False))
     r = TestClient(app).get("/api/health")
     assert r.status_code == 200 and r.json()["db"] is True and r.json()["status"] == "degraded"
 
@@ -418,7 +419,7 @@ def test_ws_requires_session(rig):
 def test_ws_closes_when_session_ends(sf, monkeypatch, end):
     monkeypatch.setattr(ws_mod, "SESSION_CHECK_S", 0.05)
     hub = EventHub()
-    app = create_app(sf, LifeRunner(), hub, None, Env(_env_file=None))
+    app = create_app(sf, LifeRunner(), hub, None, Env(_env_file=None, cookie_secure=False))
     with TestClient(app, base_url="http://testserver") as client:
         login(client)
         with client.websocket_connect("/ws", headers=ORIGIN) as ws:
@@ -441,7 +442,7 @@ def test_ws_closes_when_session_ends(sf, monkeypatch, end):
 def test_ws_survives_a_failed_session_check(sf, monkeypatch):
     monkeypatch.setattr(ws_mod, "SESSION_CHECK_S", 0.02)
     hub = EventHub()
-    app = create_app(sf, LifeRunner(), hub, None, Env(_env_file=None))
+    app = create_app(sf, LifeRunner(), hub, None, Env(_env_file=None, cookie_secure=False))
     with TestClient(app, base_url="http://testserver") as client:
         login(client)
         with client.websocket_connect("/ws", headers=ORIGIN) as ws:
@@ -478,7 +479,7 @@ class LifeRunner:
 
 def test_ws_forwards_hub_messages(sf):
     hub, runner = EventHub(), LifeRunner()
-    app = create_app(sf, runner, hub, None, Env(_env_file=None))
+    app = create_app(sf, runner, hub, None, Env(_env_file=None, cookie_secure=False))
     with TestClient(app, base_url="http://testserver") as client:
         assert runner.calls == ["start"]
         login(client)
@@ -688,3 +689,19 @@ def test_static_files_are_revalidated(rig):
     assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
     again = c.get("/static/shell.js", headers={"if-none-match": r.headers["etag"]})
     assert again.status_code == 304 and again.headers["cache-control"] == "no-cache" and again.content == b""
+
+
+def test_security_headers_on_every_answer(rig):
+    for path in ("/login", "/api/health", "/static/app.css", "/api/state"):
+        h = rig.client.get(path).headers
+        assert "frame-ancestors 'none'" in h["content-security-policy"] and "script-src 'self';" in h["content-security-policy"]
+        assert h["x-content-type-options"] == "nosniff" and h["x-frame-options"] == "DENY"
+        assert h["referrer-policy"] == "same-origin" and "strict-transport-security" not in h
+    rig.env.cookie_secure = True
+    assert rig.client.get("/login").headers["strict-transport-security"].startswith("max-age=")
+
+
+def test_pages_have_no_inline_script():
+    for page in STATIC.glob("*.html"):
+        for tag in re.findall(r"<script[^>]*>", page.read_text()):
+            assert "src=" in tag, page.name

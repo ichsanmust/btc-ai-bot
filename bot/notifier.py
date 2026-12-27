@@ -6,6 +6,7 @@ from collections import deque
 
 import httpx
 
+from bot.exits import EXIT_TEXT
 from bot.guard_text import format_number, guard_lines
 
 log = logging.getLogger(__name__)
@@ -102,14 +103,6 @@ class QueuedNotifier(Notifier):
             log.warning("telegram: %d messages unsent at shutdown", len(self._queue))
 
 
-_EXIT_LABEL = {
-    "SL": "kena SL",
-    "TP": "kena TP",
-    "TRAIL": "kena trailing stop",
-    "LIQUIDATION": "likuidasi",
-    "TIME": "batas waktu habis",
-    "AI_CLOSE": "ditutup AI",
-}
 _CATEGORY_NOTE = {"REENTRY": " (entry ulang)", "FLIP": " (balik arah)"}
 
 
@@ -206,7 +199,7 @@ def fmt_closed(trade, balance: float | None = None) -> str:
     fees = (getattr(trade, "fees_usdt", None) or 0.0) + (getattr(trade, "funding_usdt", None) or 0.0)
     result = f"{r:+.2f}R" + (f" ({_usdt(pnl, signed=True)})" if pnl is not None else "")
     lines = [
-        _head(trade, f"{_EXIT_LABEL.get(trade.exit_reason, f'ditutup ({trade.exit_reason})')}, {result}"),
+        _head(trade, f"{EXIT_TEXT.get(trade.exit_reason, f'ditutup ({trade.exit_reason})')}, {result}"),
         f"Entry: {_px(entry)}",
         f"Keluar: {_px(trade.exit_price)}{dur}",
     ]

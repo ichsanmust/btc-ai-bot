@@ -2,6 +2,7 @@
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from bot.broker import FeeConfig
@@ -159,16 +160,16 @@ def period_bounds(session: Session, period_id: int | None) -> tuple[int | None, 
 
 
 def _llm(session: Session, period_id: int | None, ai_closed: int) -> dict:
-    q = session.query(AIDecision).filter(AIDecision.model.notin_(NOT_LLM))
+    q = session.query(func.count(), func.sum(AIDecision.prompt_tokens), func.sum(AIDecision.completion_tokens)
+                      ).filter(AIDecision.model.notin_(NOT_LLM))  # tanpa memuat prompt
     start, end = period_bounds(session, period_id)
     if start is not None:
         q = q.filter(AIDecision.ts >= start)
     if end is not None:
         q = q.filter(AIDecision.ts < end)
-    rows = q.all()
-    prompt = sum(r.prompt_tokens or 0 for r in rows)
-    completion = sum(r.completion_tokens or 0 for r in rows)
-    return {"calls": len(rows), "prompt_tokens": prompt, "completion_tokens": completion,
+    calls, prompt, completion = q.one()
+    prompt, completion = int(prompt or 0), int(completion or 0)
+    return {"calls": calls, "prompt_tokens": prompt, "completion_tokens": completion,
             "tokens_per_closed_trade": (prompt + completion) / ai_closed if ai_closed else None}
 
 

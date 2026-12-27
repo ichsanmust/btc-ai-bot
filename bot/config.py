@@ -22,7 +22,7 @@ class Env(BaseSettings):
     mmr_fallback: float = 0.004
     app_host: str = "127.0.0.1"
     app_port: int = 8001
-    cookie_secure: bool = False
+    cookie_secure: bool = True  # False hanya di lokal: lewat HTTP cookie Secure tidak dikirim browser
 
 
 def require_mysql(url: str) -> str:
