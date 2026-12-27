@@ -1,6 +1,6 @@
 # Temuan bug dan rencana peningkatan
 
-Status: semua temuan sudah ditangani. L1 sampai L6, B1, dan B2 aktif di VPS sejak 28 Des 05:46. Sisanya di branch, belum di-merge. L15 dan masa simpan prompt (B7) sengaja tidak diubah.
+Status: semua temuan sudah ditangani. L1 sampai L6, B1, dan B2 aktif di VPS sejak 28 Des 05:46. Sisanya di branch `feat/tutup-manual` (memuat semua branch lain) dan `fix/perilaku-ai`, sudah di-push, belum di-merge. L15 dan masa simpan prompt (B7) sengaja tidak diubah.
 Tanggal: 2026-12-28, diperiksa di commit `1715225`
 
 Pemeriksaan ini tidak mengubah kode bot. Tanda bukti di setiap temuan:
