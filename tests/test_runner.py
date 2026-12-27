@@ -459,17 +459,44 @@ async def test_quiet_jobs_only_log_failures(session_factory):
     assert r.trace.snapshot()["events"][0]["text"] == "Pantau data harga gagal"
 
 
-async def test_failed_hour_decision_marks_job(session_factory):
-    class BoomAI(RecAI):
-        async def on_hour_close(self, now, price):
-            raise RuntimeError("x")
+@pytest.mark.parametrize("fails", [True, False])
+async def test_hour_job_recorded_when_decision_ends(session_factory, monkeypatch, fails):
+    gate = asyncio.Event()
 
-    r, *_ = make_runner(session_factory, ai=BoomAI())
+    class SlowAI(RecAI):
+        async def on_hour_close(self, now, price):
+            self.calls.append("mulai")
+            await gate.wait()
+            if fails:
+                raise RuntimeError("x")
+
+    ai = SlowAI()
+    r, *_ = make_runner(session_factory, ai=ai)
     r.price = PRICE
-    await r._hour_step(T0)
-    await until(lambda: not r._tasks)
-    await asyncio.sleep(0)
-    assert r.trace.snapshot()["jobs"]["1h"]["ok"] is False
+    clock = {"t": T0}
+    sleeps = []
+
+    async def one_round(s):
+        sleeps.append(s)
+        if len(sleeps) > 1:
+            await asyncio.Event().wait()
+        clock["t"] += s
+
+    monkeypatch.setattr(runner_mod, "_now", lambda: clock["t"])
+    monkeypatch.setattr(runner_mod, "_sleep", one_round)
+    loop = asyncio.create_task(r._every("1h", 3600, r._hour_step))
+    await until(lambda: ai.calls and len(sleeps) == 2)
+    assert "1h" not in r.trace.snapshot()["jobs"]  # AI masih menjawab: belum selesai
+    gate.set()
+    await until(lambda: "1h" in r.trace.snapshot()["jobs"])
+    loop.cancel()
+    assert r.trace.snapshot()["jobs"]["1h"]["ok"] is not fails
+    assert len(r.trace.snapshot()["events"]) == 1
+
+
+async def test_hour_job_without_price_is_not_a_success(session_factory):
+    r, *_ = make_runner(session_factory)
+    assert await r._hour_step(T0) is False and await r._five_min_step(T0) is False
 
 
 async def test_job_list_matches_steps_and_schedule(session_factory):

@@ -10,6 +10,7 @@ from typing import Protocol
 from bot.broker import BrokerEvent, PaperBroker
 from bot.daily_brake import brakes_block, load_day_state
 from bot.engine.trigger_watcher import (
+    ADVERSE_WINDOW_S,
     EMERGENCY_MOVE, EMERGENCY_NEAR_SL, EMERGENCY_VOLUME, HOUR_CLOSE, STOP_HUNT,
     adverse_move, emergency_allowed, near_sl, stop_hunt, volume_spike,
 )
@@ -33,7 +34,6 @@ from bot.trailing import apply_trailing
 log = logging.getLogger(__name__)
 
 ACCOUNT = "AI"
-TICK_WINDOW = 900  # adverse_move looks at the last 15 minutes
 CLOSE_KINDS = ("SL", "TP", "TRAIL", "LIQUIDATION", "TIME", "AI_CLOSE")
 _TRADE_FIELDS = ("id", "category", "side", "order_type", "status", "entry_price", "fill_price", "sl_initial",
                  "sl_current", "tp_initial", "tp", "trail_active", "qty", "qty_open", "leverage", "liq_price",
@@ -107,7 +107,7 @@ class AIRunner:
         if events:
             await self._handle_events(events)
         self._ticks.append((now, price))
-        self._ticks = [(ts, p) for ts, p in self._ticks if ts >= now - TICK_WINDOW]
+        self._ticks = [(ts, p) for ts, p in self._ticks if ts >= now - ADVERSE_WINDOW_S]
         if self._busy.locked():
             return
         t = self.broker.active_trade()
@@ -337,8 +337,8 @@ class AIRunner:
         self._trace("stage", "guard", "run", "", now)
         reason, detail, ev = self._apply(t.id, d, did, trigger, price, now)
         if reason is not None:
-            self._trace("stage", "guard", "stop", guard_lines(reason, detail)[0], now)
             self.position_manager.mark(did, "REJECTED", reason, detail)
+            self._trace("stage", "guard", "stop", guard_lines(reason, detail)[0], now)
             await self._rejected(d, reason, now, t.id, detail=detail, side=t.side)
             return
         self._trace("stage", "guard", "pass", "Aksi dijalankan", now)

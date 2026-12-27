@@ -101,9 +101,11 @@ RULES: tuple[Rule, ...] = (
             "Instruksi yang dibaca AI saat menilai posisi terbuka: tahan, tutup, tutup sebagian, perketat SL, "
             "atau lepas TP. Dinilai AI."),
     _code("adverse_move", MANAGE, "Darurat: harga berbalik cepat",
-          lambda: f"lebih dari {_num(trigger_watcher.ADVERSE_MOVE_ATR)}\u00d7 ATR 1 jam dalam 15 menit",
-          "Bila harga bergerak melawan posisi sejauh ini dari titik terbaik 15 menit terakhir, AI dipanggil "
-          "tanpa menunggu jam berikutnya.", covers=("trigger_watcher.ADVERSE_MOVE_ATR",)),
+          lambda: f"lebih dari {_num(trigger_watcher.ADVERSE_MOVE_ATR)}\u00d7 ATR 1 jam dalam "
+                  f"{_num(trigger_watcher.ADVERSE_WINDOW_S / 60)} menit",
+          "Bila harga bergerak melawan posisi sejauh ini dari titik terbaiknya di jendela waktu itu, AI dipanggil "
+          "tanpa menunggu jam berikutnya.",
+          covers=("trigger_watcher.ADVERSE_MOVE_ATR", "trigger_watcher.ADVERSE_WINDOW_S")),
     _code("near_sl", MANAGE, "Darurat: dekat stop loss",
           lambda: f"tersisa {_num(trigger_watcher.NEAR_SL_FRACTION * 100)}% jarak ke SL",
           "Bila harga tinggal sedekat ini ke SL, AI dipanggil untuk menilai posisi. Tidak berlaku bila SL sudah "
@@ -132,12 +134,14 @@ RULES: tuple[Rule, ...] = (
           covers=("risk_guard.ROUTINE_TIGHTEN_MIN_R", "risk_guard.BEP_MIN_R"),
           reasons=("r_too_low", "bep_zone")),
     _code("release_tp", MANAGE, "Lepas take profit",
-          lambda: f"untung minimal {_num(risk_guard.RELEASE_MIN_R)}R, sekali per posisi",
-          "AI boleh melepas take profit supaya untung bisa berlanjut. SL langsung dikunci minimal di untung 1R, "
-          "lalu Trailing Stop mengikuti harga.", covers=("risk_guard.RELEASE_MIN_R",),
+          lambda: (f"untung minimal {_num(risk_guard.RELEASE_MIN_R)}R, SL mengunci "
+                   f"{_num(risk_guard.RELEASE_LOCK_R)}R, sekali per posisi"),
+          "AI boleh melepas take profit supaya untung bisa berlanjut. SL langsung dipindah ke sisi untung, "
+          "lalu Trailing Stop mengikuti harga.", covers=("risk_guard.RELEASE_MIN_R", "risk_guard.RELEASE_LOCK_R"),
           reasons=("not_enough_profit", "already_released")),
-    _code("partial_close", MANAGE, "Tutup sebagian", lambda: "50%, sekali per posisi",
-          "AI boleh menutup setengah posisi untuk mengamankan hasil, hanya satu kali.", reasons=("partial_done",)),
+    _code("partial_close", MANAGE, "Tutup sebagian", lambda: f"{_num(broker.PARTIAL_FRACTION * 100)}%, sekali per posisi",
+          "AI boleh menutup sebagian posisi untuk mengamankan hasil, hanya satu kali.",
+          covers=("broker.PARTIAL_FRACTION",), reasons=("partial_done",)),
     _code("reverse_disabled", MANAGE, "Balik arah langsung", lambda: "Mati",
           "Setelah menutup posisi, AI tidak bisa langsung membuka arah sebaliknya. Jawaban balik arah dari AI "
           "diabaikan."),

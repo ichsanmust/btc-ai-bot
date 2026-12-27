@@ -71,7 +71,8 @@ JOBS = (
     Job("counterfactual", H, "_counterfactual_step", 60, "Banding tanpa Position Manager",
         "Menghitung hasil trade seandainya Position Manager tidak mengubahnya."),
 )
-QUIET_JOB_S = 300  # pekerjaan yang lebih sering dari ini tidak masuk daftar kejadian
+QUIET_JOB_S = 900  # pekerjaan yang lebih sering dari ini masuk daftar kejadian hanya bila gagal
+PENDING = object()  # hasil langkah yang meneruskan kerjanya ke tugas latar: dicatat saat tugas itu selesai
 
 
 def _now() -> int:
@@ -245,22 +246,25 @@ class BotRunner:
 
     def _task_done(self, task: asyncio.Task) -> None:
         self._tasks.discard(task)
-        if not task.cancelled() and task.exception() is not None:
+        if task.cancelled():
+            return
+        if task.exception() is not None:
             log.error("%s failed", task.get_name(), exc_info=task.exception())
-            self._job_done(_TASK_JOB.get(task.get_name(), task.get_name()), False)
+        self._job_done(_TASK_JOB.get(task.get_name(), task.get_name()), task.exception() is None)
 
     async def _every(self, name: str, step: int, fn, delay: int = 5) -> None:
         """Run fn at each step boundary (+delay). Exceptions are logged; the loop never dies.
-        fn returns False when it handled a failure itself."""
+        fn returns False when it could not do its work, PENDING when a background task reports the result."""
         while True:
             now = _now()
             await _sleep(next_boundary(now, step, delay) - now)
             try:
-                ok = await fn(_now()) is not False
+                result = await fn(_now())
             except Exception:
                 log.exception("%s loop failed", name)
-                ok = False
-            self._job_done(name, ok)
+                result = False
+            if result is not PENDING:
+                self._job_done(name, result is not False)
 
     def _job_done(self, name: str, ok: bool) -> None:
         now = _now()
@@ -338,9 +342,11 @@ class BotRunner:
         return out
 
     # ---- timed steps -----------------------------------------------------
-    async def _hour_step(self, now: int) -> None:
-        if self.price is not None:
-            self._spawn(self._hour_close(now, self.price), "AI hour close")
+    async def _hour_step(self, now: int):
+        if self.price is None:
+            return False
+        self._spawn(self._hour_close(now, self.price), "AI hour close")
+        return PENDING
 
     async def _hour_close(self, now: int, price: float) -> None:
         try:
@@ -360,11 +366,12 @@ class BotRunner:
                 ok = False
         return ok
 
-    async def _five_min_step(self, now: int) -> None:
+    async def _five_min_step(self, now: int):
         if self.price is None:
-            return
+            return False
         c5 = closed_only(await self.feed.klines("Min5", now - N_5M * 300, now), 300, now)
         self._spawn(self.ai.on_5m_close(c5, now, self.price), "AI 5m close")
+        return PENDING
 
     async def _spike_step(self, now: int) -> None:
         """Notifikasi lonjakan harga di candle 15m tutup, maksimal satu per arah tiap COOLDOWN_S. Tidak ada order."""

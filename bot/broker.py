@@ -12,6 +12,7 @@ from bot.position_sizer import SizedOrder
 from bot.settings_store import current_period
 
 LIMIT_TTL = 4 * 3600
+PARTIAL_FRACTION = 0.5  # bagian posisi yang ditutup PARTIAL_CLOSE
 ACTIVE = ("PENDING", "OPEN")
 
 
@@ -180,7 +181,7 @@ class PaperBroker:
             s.commit()
             return ev
 
-    def partial_close(self, trade_id: int, price: float, now: int, fraction: float = 0.5,
+    def partial_close(self, trade_id: int, price: float, now: int, fraction: float = PARTIAL_FRACTION,
                       decision_id: int | None = None) -> BrokerEvent:
         with self.session_factory() as s:
             t = self._get_open(s, trade_id)
