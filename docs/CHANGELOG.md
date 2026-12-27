@@ -46,6 +46,10 @@ git log --oneline -- bot/risk_guard.py
 
 - Aturan kerja: sebelum deploy, pemilik ditanya dulu mau memakai Prompt 2 sendiri atau Claude yang deploy, dan membaca data di VPS juga selalu ditanya dulu. Detail: [`CLAUDE.md`](../CLAUDE.md).
 
+### Dokumen
+
+- `af749df` Temuan pemeriksaan bot dicatat di [`bug.md`](../bug.md): masalah logika, keamanan, dan tampilan beserta urutan perbaikan dan saran peningkatan. Belum ada kode yang diubah.
+
 ## 2026-12-27
 
 ### Fitur
