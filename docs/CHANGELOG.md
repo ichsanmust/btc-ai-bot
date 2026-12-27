@@ -31,6 +31,10 @@ git log --oneline -- bot/risk_guard.py
 
 - `bb8fc21` Entry Agent tidak lagi menolak karena menilai tren harian berbeda dari kode: prompt kini membandingkan candle harian terakhir dengan 2 hari sebelumnya, sama seperti filter tren. Sebelumnya Haiku menjawab "tidak masuk" 18 dari 18 kali. AI kemungkinan lebih sering masuk; tidak diuji replay (keputusan pemilik). Detail: [tren-harian-prompt](superpowers/fixes/2026-12-28-tren-harian-prompt.md). Deploy: belum
 
+### Dokumen
+
+- `af749df` Temuan pemeriksaan bot dicatat di [`bug.md`](../bug.md): masalah logika, keamanan, dan tampilan beserta urutan perbaikan dan saran peningkatan. Belum ada kode yang diubah.
+
 ## 2026-12-27
 
 ### Fitur
