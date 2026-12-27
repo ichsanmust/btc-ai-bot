@@ -33,7 +33,7 @@
           <option value="">Semua akun</option><option value="AI">AI</option><option value="T1">T1</option><option value="T1L">T1-LONG</option>
         </select>
         <select name="category" aria-label="Kategori">
-          <option value="">Semua kategori</option><option>FIRST</option><option>REENTRY</option><option>T1</option><option value="T1L">T1-LONG</option>
+          <option value="">Semua kategori</option><option value="FIRST">Entry pertama</option><option value="REENTRY">Entry ulang</option><option value="T1">T1</option><option value="T1L">T1-LONG</option>
         </select>
         <select name="outcome" aria-label="Hasil">
           <option value="">Semua hasil</option><option value="win">Menang</option><option value="loss">Kalah</option>
@@ -46,7 +46,7 @@
         </table>
       </div>
     </section>
-    <section class="card">
+    <section class="card" id="detail-card">
       <div class="section-head"><h3 id="detail-title">Pilih trade</h3><span class="aside" id="detail-sub"></span></div>
       <div class="pills" id="audit-tf">
         <button type="button" class="pill" data-tf="1m">1m</button>
@@ -82,13 +82,14 @@
   <section class="card" id="pane-nodecision" hidden>
     <form class="filters" id="nd-filters">
       <select name="role" aria-label="Peran">
-        <option value="">Semua peran</option><option>ENTRY</option><option>REENTRY</option>
+        <option value="">Semua peran</option><option value="ENTRY">Entry</option><option value="REENTRY">Entry ulang</option>
       </select>
       <select name="status" aria-label="Status">
         <option value="">Semua status</option>
         <option value="NO_ACTION">Tanpa trade</option><option value="REJECTED">Ditolak Risk Guard</option><option value="FAILED">Gagal</option>
       </select>
-      <span class="note">Pilih baris untuk melihat jawaban mentah AI.</span>
+      <label class="check"><input type="checkbox" name="skipped"> Tampilkan jam yang dilewati filter tren</label>
+      <span class="note">Pilih baris untuk melihat prompt dan jawaban AI.</span>
     </form>
     <table class="table-blocks table-nd">
       <thead><tr><th>Waktu</th><th>Peran</th><th>Pemicu</th><th>Aksi</th><th>Status</th><th>Alasan</th><th class="r">Token</th></tr></thead>

@@ -1,5 +1,5 @@
 // Setting (spec 6.10): BotSettings form with ranges, new paper period, password change.
-import { api, connectWs, el, fmtWib, initShell, setBotEnabled } from "/static/shell.js";
+import { api, confirmDialog, connectWs, el, fmtWib, initShell, setBotEnabled } from "/static/shell.js";
 import { infoIcon } from "/static/info.js";
 import { FIELDS, GROUPS, hostOf } from "/static/setting-fields.js";
 
@@ -183,31 +183,6 @@ function renderPeriod(state) {
   $("period-head").textContent = `#${state.period.id}, sejak ${fmtWib(state.period.started_ts, true)} WIB`;
   const busy = ["AI", "T1", "T1L"].filter((a) => state.positions[a]);
   setPeriodBlocked(busy.length ? `Tidak bisa: ${busy.map((a) => (a === "T1L" ? "T1-LONG" : a)).join(", ")} masih punya posisi terbuka atau order pending.` : "");
-}
-
-function confirmDialog(title, message, confirmLabel = "Lanjutkan", danger = false) {
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (ok) => {
-      if (settled) return;
-      settled = true;
-      dlg.close();
-      dlg.remove();
-      resolve(ok);
-    };
-    const cancelBtn = el("button", { class: "btn", type: "button", text: "Batal", onclick: () => finish(false) });
-    const okBtn = el("button", { class: `btn ${danger ? "danger" : "primary"}`, type: "button", text: confirmLabel, onclick: () => finish(true) });
-    const dlg = el("dialog", { class: "modal" },
-      el("div", { class: "modal-body" },
-        el("h3", { class: "modal-title", text: title }),
-        el("p", { class: "modal-text", text: message })),
-      el("div", { class: "modal-actions" }, cancelBtn, okBtn));
-    dlg.addEventListener("cancel", (ev) => { ev.preventDefault(); finish(false); });
-    dlg.addEventListener("click", (ev) => { if (ev.target === dlg) finish(false); });
-    document.body.append(dlg);
-    dlg.showModal();
-    okBtn.focus();
-  });
 }
 
 async function newPeriod() {

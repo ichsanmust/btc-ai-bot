@@ -13,7 +13,7 @@ from bot.db import init_db, make_engine, make_session_factory
 from bot.engine.runner import BotRunner, LiveMarketView
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub
-from bot.models import Account, AIDecision, Counterfactual, UserSession
+from bot.models import Account, AIDecision, Counterfactual, EquitySnapshot, PaperPeriod, UserSession
 from bot.settings_store import set_state
 from bot.web import api
 from bot.web import ws as ws_mod
@@ -211,6 +211,59 @@ def test_decisions_no_trade_filter(rig, sf):
     assert len(rig.client.get("/api/decisions", params={"limit": 2}).json()) == 2
 
 
+def test_decisions_role_skipped_and_paging(rig, sf):
+    login(rig.client)
+    with sf() as s:
+        a = _decision(s, ts=NOW + 1).id
+        b = _decision(s, ts=NOW + 2, role="REENTRY").id
+        skipped = _decision(s, ts=NOW + 3)
+        skipped.model = "trend-filter"
+        s.commit()
+        skip = skipped.id
+        c = _decision(s, ts=NOW + 4).id
+    ids = lambda **p: [d["id"] for d in rig.client.get("/api/decisions", params=p).json()]  # noqa: E731
+    assert ids() == [c, skip, b, a]
+    assert ids(skipped="false") == [c, b, a]
+    assert ids(role="REENTRY") == [b]
+    assert ids(limit=2) == [c, skip] and ids(limit=2, before=skip) == [b, a] and ids(before=a) == []
+    assert rig.client.get("/api/decisions", params={"before": 9999}).status_code == 404
+
+
+def test_trades_paging(rig):
+    login(rig.client)
+    out = []
+    for i in range(3):
+        t = rig.ai_broker.open(order(), "FIRST", 24, NOW + 100 * i, price=100_000.0)
+        rig.ai_broker.close(t.id, 100_500.0, NOW + 100 * i + 50)
+        out.append(t.id)
+    ids = lambda **p: [t["id"] for t in rig.client.get("/api/trades", params=p).json()]  # noqa: E731
+    assert ids(limit=2) == [out[2], out[1]] and ids(limit=2, before=out[1]) == [out[0]]
+
+
+def test_decision_detail_shows_everything(rig, sf):
+    with sf() as s:
+        d = _decision(s, raw_response="x" * 2000).id
+    assert rig.client.get(f"/api/decisions/{d}").status_code == 401
+    login(rig.client)
+    body = rig.client.get(f"/api/decisions/{d}").json()
+    assert body["raw_response"] == "x" * 2000 and body["prompt"] == "SYSTEM PROMPT TEXT"
+    assert rig.client.get("/api/decisions/9999").status_code == 404
+
+
+def test_equity_per_account(rig, sf):
+    login(rig.client)
+    with sf() as s:
+        start = s.get(PaperPeriod, 1).started_ts
+        for i in range(2500):
+            s.add(EquitySnapshot(ts=start + 3600 * i, account="AI", balance=1000.0 + i, unrealized=5.0))
+        s.add(EquitySnapshot(ts=start - 10, account="T1", balance=1.0))
+        s.commit()
+    eq = rig.client.get("/api/equity").json()
+    assert set(eq) == {"AI", "T1", "T1L"} and eq["T1"] == []
+    assert len(eq["AI"]) <= 1000 and eq["AI"][-1] == [start + 3600 * 2499, 3504.0]
+    assert rig.client.get("/api/equity", params={"period": "all"}).json()["T1"] == [[start - 10, 1.0]]
+
+
 def test_trades_and_activity(rig, sf):
     login(rig.client)
     a = rig.ai_broker.open(order(), "FIRST", 24, NOW + 100, price=100_000.0)
@@ -232,7 +285,8 @@ def test_trades_and_activity(rig, sf):
         _decision(s, action="NO_TRADE", parsed=json.dumps({"action": "NO_TRADE", "reason": "sepi"}), ts=NOW + 450)
     act = rig.client.get("/api/activity", params={"limit": 3}).json()
     assert [x["ts"] for x in act] == [NOW + 500, NOW + 450, NOW + 400]
-    assert set(act[0]) == {"actor", "text", "ts", "level", "trade_id"}
+    assert set(act[0]) == {"actor", "text", "ts", "level", "trade_id", "account"}
+    assert [x["account"] for x in act] == ["T1", "AI", "AI"]
     assert act[1]["actor"] == "Entry Agent" and "sepi" in act[1]["text"]
     assert act[0]["trade_id"] == c.id
 

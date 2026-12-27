@@ -1,7 +1,7 @@
 // Dashboard status line: one quiet line while all is well, a red or bright box when something needs attention.
 // "Rincian" opens what the bot is doing now and what it checks next.
 // Data from GET /api/status; live updates from WS events (tick, process, position, activity, status).
-import { actionLabel } from "/static/labels.js";
+import { actionLabel, triggerLabel } from "/static/labels.js";
 import { api, el, fmtWib } from "/static/shell.js";
 
 const POLL_MS = 15_000;
@@ -60,9 +60,9 @@ function problems(d, age) {
   const warn = [];
   if (view.error) bad.push(`Status gagal dimuat (${view.error})`);
   if (view.health && view.health.loops_ok === false) bad.push("Proses bot bermasalah, cek log");
-  if (!d.feed.connected) bad.push("Feed WebSocket putus, harga diambil lewat REST");
   if (age == null) bad.push("Belum ada harga masuk");
-  else if (age > TICK_STALE_S) bad.push(`Harga tidak diperbarui sejak ${fmtCountdown(age)} lalu`);
+  else if (age > TICK_STALE_S) bad.push(`Data harga berhenti sejak ${fmtWib(nowS() - age)} WIB (${fmtCountdown(age)} lalu)`);
+  else if (!d.feed.connected) bad.push("Feed WebSocket putus, harga diambil lewat REST");
   for (const [agent, last] of Object.entries(d.last)) {
     if (last && last.status === "FAILED") {
       bad.push(last.no_data ? `Cek ${agent} pukul ${fmtWib(last.ts)} WIB dilewati, data pasar gagal diambil`
@@ -117,7 +117,7 @@ function tickClock() {
 
   const busy = d.ai_busy;
   const busyText = busy
-    ? `${busy.agent} memanggil AI… ${Math.max(0, Math.round(now - busy.started_ts))} dtk (${busy.trigger})` : "";
+    ? `${busy.agent} memanggil AI… ${Math.max(0, Math.round(now - busy.started_ts))} dtk (${triggerLabel(busy.trigger).toLowerCase()})` : "";
   setText($("st-busy"), busyText || (d.bot_enabled ? "menunggu jadwal" : "bot nonaktif"));
 
   const n = d.next_ai;

@@ -1,15 +1,11 @@
 // Audit (spec 6.10): trade list + filters, trade chart with decision markers and stepped SL, decision trail,
 // actual vs held, and the separate "Keputusan tanpa trade" list.
 import { bindDotsToggle, createCandleChart } from "/static/chart.js";
-import { actionLabel, exitLabel } from "/static/labels.js";
+import { accountLabel, actionLabel, categoryLabel, exitLabel, roleLabel, tradeStatusLabel, triggerLabel } from "/static/labels.js";
 import { api, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, marginUsdt, PALETTE } from "/static/shell.js";
 
 const WIB_OFFSET = 7 * 3600;
 const CLOSE_KINDS = ["SL", "TP", "TRAIL", "LIQUIDATION", "TIME", "AI_CLOSE"];
-const ACTION_LABEL = {
-  HOLD: "TAHAN", TIGHTEN_SL: "PERKETAT SL", PARTIAL_CLOSE: "TUTUP 50%", RELEASE_TP: "LEPAS TP",
-  CLOSE_NOW: "TUTUP", NO_TRADE: "NO_TRADE", LONG: "LONG", SHORT: "SHORT",
-};
 const STATUS_LABEL = { PENDING: "menunggu Risk Guard", ACCEPTED: "diterima", REJECTED: "ditolak Risk Guard", FAILED: "gagal", NO_ACTION: "tanpa aksi" };
 const ND_STATUS = { NO_ACTION: "Tanpa trade", REJECTED: "Ditolak", FAILED: "Gagal" };
 const SHORT_TF_MAX = 12 * 3600;  // trades up to 12 hours default to 5m candles, longer ones 15m
@@ -18,6 +14,7 @@ const STEP = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 8
 const $ = (id) => document.getElementById(id);
 const now = () => Math.floor(Date.now() / 1000);
 const chart = createCandleChart($("chart"), { step: 300 });
+const PAGE = 100;
 const view = { selected: null, token: 0, tf: null, detail: null };
 
 function sideSpan(side) {
@@ -54,7 +51,7 @@ function outcomeCell(t) {
     const text = !has ? "—" : `${n > 0 ? "+" : ""}${fmtNum(n, 2)}R`;
     return el("td", { class: "r c-r" }, el("span", { class: `st-badge num ${cls}`, text }));
   }
-  return el("td", { class: "r c-r" }, statusBadge(t.status, t.status));
+  return el("td", { class: "r c-r" }, statusBadge(t.status, tradeStatusLabel(t.status)));
 }
 
 /** Enter / Space on a focused row does the same as a click (Space must not scroll the page). */
@@ -71,29 +68,58 @@ function tradeRow(t) {
                     ...(view.selected === t.id ? { "aria-current": "true" } : {}), onclick: open, onkeydown: (ev) => onRowKey(ev, open) },
     el("td", { class: "c-id num muted", text: `#${t.id}` }),
     el("td", { class: "c-time num", text: fmtWib(t.filled_ts || t.created_ts, true, true) }),
-    el("td", { class: "c-acct", text: t.account }),
+    el("td", { class: "c-acct", text: accountLabel(t.account) }),
     el("td", { class: "c-side" }, sideSpan(t.side)),
-    el("td", { class: `c-cat${t.category === t.account ? " same" : ""}`, text: t.category }),
+    el("td", { class: `c-cat${t.category === t.account ? " same" : ""}`, text: categoryLabel(t.category) }),
     el("td", { class: "c-exit", "data-label": "Keluar" }, exitBadge(t)),
     outcomeCell(t));
 }
 
+/** Baris terakhir tabel: tombol untuk memuat halaman berikutnya. */
+function moreRow(load) {
+  const row = el("tr", { class: "more-row" }, el("td", { colspan: 7 },
+    el("button", { class: "btn", type: "button", text: "Muat lebih lama", onclick: async (ev) => {
+      ev.currentTarget.disabled = true;
+      await load(row);
+    } })));
+  return row;
+}
+
+/** Isi tabel per halaman. `after` = baris tombol yang diganti, atau kosong untuk memuat dari awal. */
+async function fillTable(body, path, q, rowsOf, emptyText, after = null) {
+  const token = after ? body.dataset.token : String(Math.random());
+  body.dataset.token = token;
+  let items;
+  try {
+    items = await api(`${path}?${q}`);
+  } catch (e) {
+    if (body.dataset.token !== token) return null;
+    const row = el("tr", {}, el("td", { colspan: 7, class: "muted", text: `Gagal memuat: ${e.message}` }));
+    if (after) after.replaceWith(row, moreRow((r) => { row.remove(); return fillTable(body, path, q, rowsOf, emptyText, r); }));
+    else body.replaceChildren(row);
+    return null;
+  }
+  if (body.dataset.token !== token) return null;  // filter sudah berubah
+  const rows = items.flatMap(rowsOf);
+  if (items.length === PAGE) {
+    const next = new URLSearchParams(q);
+    next.set("before", items[items.length - 1].id);
+    rows.push(moreRow((r) => fillTable(body, path, next, rowsOf, emptyText, r)));
+  }
+  if (after) after.replaceWith(...rows);
+  else body.replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 7, class: "muted", text: emptyText }))]));
+  return items;
+}
+
 async function loadTrades() {
   const f = $("trade-filters").elements;
-  const q = new URLSearchParams({ limit: "500" });
+  const q = new URLSearchParams({ limit: String(PAGE) });
   for (const k of ["account", "category", "outcome"]) if (f[k].value) q.set(k, f[k].value);
   const from = wibDate(f.from.value);
   const to = wibDate(f.to.value);
   if (from != null) q.set("start", from);
   if (to != null) q.set("end", to + 86400 - 1);
-  const body = $("trades");
-  try {
-    const trades = await api(`/api/trades?${q}`);
-    body.replaceChildren(...(trades.length ? trades.map(tradeRow)
-      : [el("tr", {}, el("td", { colspan: 7, class: "muted", text: "Tidak ada trade untuk filter ini." }))]));
-  } catch (e) {
-    body.replaceChildren(el("tr", {}, el("td", { colspan: 7, class: "muted", text: e.message })));
-  }
+  return fillTable($("trades"), "/api/trades", q, (t) => [tradeRow(t)], "Tidak ada trade untuk filter ini.");
 }
 
 // ---- trade detail: chart ---------------------------------------------------------------
@@ -106,14 +132,13 @@ function span(t) {
 
 function decisionDot(d) {
   if (d.agent !== "Position Manager") return null;
-  const label = ACTION_LABEL[d.action] || d.action;
   const st = STATUS_LABEL[d.status] || d.status;
   const p = d.parsed || {};
   const price = p.new_stop_loss ?? p.price ?? null;
   return {
     time: d.ts, price, kind: "manage",
     who: d.agent, timeText: `${fmtWib(d.ts, true, true)} WIB`,
-    title: `${decisionText(d)}, ${st} (${d.trigger})`,
+    title: `${decisionText(d)}, ${st} (${triggerLabel(d.trigger).toLowerCase()})`,
     tone: d.status === "REJECTED" || d.status === "FAILED" ? "down" : "",
     body: reasonOf(d) || (d.guard_reason ? `Risk Guard: ${fmtGuardReason(d.guard_reason, d.guard_text)}` : ""),
   };
@@ -136,7 +161,7 @@ function eventDot(e, t) {
     return {
       time: e.ts, price: e.price, kind,
       who: e.actor, timeText: `${fmtWib(e.ts, true, true)} WIB`,
-      title: `Keluar ${e.kind} @ ${fmtPrice(e.price)}${rText}`,
+      title: `${actionLabel(e.kind)} @ ${fmtPrice(e.price)}${rText}`,
       tone: r == null ? "" : r > 0 ? "up" : r < 0 ? "down" : "",
       body: "",
     };
@@ -242,7 +267,7 @@ function renderCmp(t, cf) {
     items.push(cmpItem("Fee + funding", el("span", { class: "num", text: `${fmtNum(t.fees_usdt + t.funding_usdt, 2)} USDT` })));
     items.push(cmpItem(EXIT_LABEL[t.exit_reason] || "Keluar di", el("span", { class: "num", text: fmtPrice(t.exit_price) })));
   } else {
-    items.push(cmpItem("Status posisi", statusBadge(t.status, t.status)));
+    items.push(cmpItem("Status posisi", statusBadge(t.status, tradeStatusLabel(t.status))));
   }
   items.push(cmpItem("Leverage", el("span", { class: "num", text: `${t.leverage}x` })));
   items.push(cmpItem("Size", el("span", { class: "num", text: `${fmtNum(t.qty, 4)} BTC` })));
@@ -263,7 +288,7 @@ function renderCmp(t, cf) {
 
 function decisionText(d) {
   const p = d.parsed || {};
-  const label = ACTION_LABEL[d.action] || d.action;
+  const label = actionLabel(d.action);
   if (d.agent === "Entry Agent" && (d.action === "LONG" || d.action === "SHORT")) {
     return `${label} ${fmtPrice(p.entry)} dengan SL ${fmtPrice(p.stop_loss)} dan TP ${fmtPrice(p.take_profit)}`;
   }
@@ -274,13 +299,12 @@ function decisionText(d) {
 function eventText(e) {
   const d = e.detail;
   switch (e.kind) {
-    case "FILLED": return `fill ${fmtPrice(e.price)}`;
+    case "FILLED": return `Terisi di ${fmtPrice(e.price)}`;
     case "SL_MOVED": return `SL ${fmtPrice(d.old)} → ${fmtPrice(d.new)}`;
     case "TP_RELEASED": return `lepas TP ${fmtPrice(d.old_tp)}, lalu SL ${fmtPrice(d.old_sl)} → ${fmtPrice(d.new_sl)}, trailing aktif`;
     case "PARTIAL": return `tutup ${fmtNum(d.qty, 4)} BTC @ ${fmtPrice(e.price)}`;
     default:
-      if (CLOSE_KINDS.includes(e.kind)) return `keluar ${e.kind} @ ${fmtPrice(e.price)}`;
-      return e.price != null ? `${e.kind} @ ${fmtPrice(e.price)}` : e.kind;
+      return e.price != null ? `${actionLabel(e.kind)} @ ${fmtPrice(e.price)}` : actionLabel(e.kind);
   }
 }
 
@@ -290,13 +314,34 @@ function traceRow(ts, who, main, extra = [], warn = false) {
     el("div", { class: "txt" }, el("span", { class: "who", text: `${who} ` }), main, ...extra));
 }
 
+/** Prompt dan jawaban lengkap, diambil saat dibuka saja karena teksnya panjang. */
+function fullAnswer(d) {
+  const body = el("div", {});
+  const box = el("details", { class: "full-answer" }, el("summary", { text: "Prompt dan jawaban lengkap" }), body);
+  box.addEventListener("toggle", async () => {
+    if (!box.open || body.dataset.done) return;
+    body.replaceChildren(el("p", { class: "muted", text: "Memuat…" }));
+    try {
+      const full = await api(`/api/decisions/${d.id}`);
+      body.dataset.done = "1";
+      body.replaceChildren(
+        el("p", { class: "muted", text: "Jawaban AI" }), el("pre", { class: "raw", text: full.raw_response || "(kosong)" }),
+        el("p", { class: "muted", text: "Prompt" }), el("pre", { class: "raw", text: full.prompt || "(AI tidak dipanggil)" }));
+    } catch (e) {
+      body.replaceChildren(el("p", { class: "error", text: `Gagal memuat: ${e.message}` }));
+    }
+  });
+  return box;
+}
+
 function decisionRow(d) {
-  const meta = el("span", { class: "muted", text: ` ${d.role}, ${d.trigger} ` });
+  const meta = el("span", { class: "muted", text: ` ${triggerLabel(d.trigger).toLowerCase()} ` });
   const status = statusBadge(d.status, STATUS_LABEL[d.status] || d.status);
   const extra = [];
   if (reasonOf(d)) extra.push(el("div", { class: "reason", text: reasonOf(d) }));
   if (d.guard_reason) extra.push(el("div", { class: "feed-guard" },
     el("span", { class: "guard-tag", text: "Risk Guard: " }), fmtGuardReason(d.guard_reason, d.guard_text)));
+  extra.push(fullAnswer(d));
   return traceRow(d.ts, d.agent, el("span", {}, decisionText(d), meta, status), extra,
                   d.status === "REJECTED" || d.status === "FAILED");
 }
@@ -319,7 +364,7 @@ function renderTrace(detail) {
   ];
   if (!detail.decisions.length) {
     const text = `order ${t.order_type} ${t.side} ${fmtPrice(t.entry_price)} dengan SL ${fmtPrice(t.sl_initial)} dan TP ${fmtPrice(t.tp_initial)}`;
-    rows.push({ ts: t.created_ts, order: -1, node: traceRow(t.created_ts, t.account === "T1" ? "T1 Baseline" : t.account === "T1L" ? "T1-LONG" : t.account, text) });
+    rows.push({ ts: t.created_ts, order: -1, node: traceRow(t.created_ts, accountLabel(t.account), text) });
   }
   rows.sort((a, b) => a.ts - b.ts || a.order - b.order);
   $("trace").replaceChildren(...rows.map((r) => r.node));
@@ -330,10 +375,10 @@ function renderHead(t) {
   const closed = t.status === "CLOSED";
   $("detail-title").replaceChildren(
     el("span", { class: "pos-badge num", text: `#${t.id}` }), " ",
-    sideSpan(t.side), ` ${t.account} `, closed ? fmtR(t.r_multiple) : "",
+    sideSpan(t.side), ` ${accountLabel(t.account)} `, closed ? fmtR(t.r_multiple) : "",
     el("span", { class: "head-meta" }, closed
-      ? `${t.category}, ${fmtWib(start, true)} sampai ${fmtWib(end, true)} (${fmtDuration(end - start)})`
-      : `${t.category}, ${fmtWib(start, true)}, ${t.status}`));
+      ? `${categoryLabel(t.category)}, ${fmtWib(start, true)} sampai ${fmtWib(end, true)} (${fmtDuration(end - start)})`
+      : `${categoryLabel(t.category)}, ${fmtWib(start, true)}, ${tradeStatusLabel(t.status).toLowerCase()}`));
   $("detail-sub").replaceChildren(
     ...[["Entry", t.fill_price ?? t.entry_price], ["SL awal", t.sl_initial], ["TP awal", t.tp_initial]]
       .map(([k, v]) => el("span", { class: "num", text: `${k} ${fmtPrice(v)}` })));
@@ -347,6 +392,7 @@ async function selectTrade(id, scroll = true) {
     tr.classList.toggle("sel", on);
     if (on) tr.setAttribute("aria-current", "true"); else tr.removeAttribute("aria-current");
   }
+  $("detail-card").classList.remove("no-trade");
   history.replaceState(null, "", `#trade=${id}`);
   let detail;
   try {
@@ -370,12 +416,12 @@ async function selectTrade(id, scroll = true) {
 // ---- decisions without a trade -------------------------------------------------------------
 function ndRows(d) {
   const raw = el("tr", { class: "raw-row", hidden: true },
-    el("td", { colspan: 7 }, el("pre", { class: "raw", text: d.raw_response || "(jawaban kosong)" })));
-  const toggle = () => { raw.hidden = !raw.hidden; };
+    el("td", { colspan: 7 }, fullAnswer(d)));
+  const toggle = () => { raw.hidden = !raw.hidden; raw.querySelector("details").open = !raw.hidden; };
   const row = el("tr", { class: "pick", tabindex: "0", onclick: toggle, onkeydown: (ev) => onRowKey(ev, toggle) },
     el("td", { class: "c-time num", text: fmtWib(d.ts, true, true) }),
-    el("td", { class: "c-role", text: d.role }),
-    el("td", { class: "c-trig muted", text: d.trigger }),
+    el("td", { class: "c-role", text: roleLabel(d.role) }),
+    el("td", { class: "c-trig muted", text: triggerLabel(d.trigger) }),
     el("td", { class: "c-act", text: actionLabel(d.action) }),
     el("td", { class: "c-status" }, statusBadge(d.status, ND_STATUS[d.status] || d.status)),
     el("td", { class: "c-reason txt" }, reasonOf(d) || "", d.guard_reason
@@ -387,16 +433,11 @@ function ndRows(d) {
 
 async function loadNoTrade() {
   const f = $("nd-filters").elements;
-  const q = new URLSearchParams({ no_trade: "true", limit: "500" });
+  const q = new URLSearchParams({ no_trade: "true", limit: String(PAGE) });
+  if (!f.skipped.checked) q.set("skipped", "false");
+  if (f.role.value) q.set("role", f.role.value);
   if (f.status.value) q.set("status", f.status.value);
-  const body = $("nodecisions");
-  try {
-    const rows = (await api(`/api/decisions?${q}`)).filter((d) => !f.role.value || d.role === f.role.value);
-    body.replaceChildren(...(rows.length ? rows.flatMap(ndRows)
-      : [el("tr", {}, el("td", { colspan: 7, class: "muted", text: "Tidak ada keputusan untuk filter ini." }))]));
-  } catch (e) {
-    body.replaceChildren(el("tr", {}, el("td", { colspan: 7, class: "muted", text: e.message })));
-  }
+  await fillTable($("nodecisions"), "/api/decisions", q, ndRows, "Tidak ada keputusan untuk filter ini.");
 }
 
 // ---- date range picker (WIB) -----------------------------------------------------------------
@@ -734,9 +775,15 @@ $("nd-filters").addEventListener("submit", (ev) => ev.preventDefault());
 async function main() {
   await initShell();
   connectWs(() => {});  // nav price and status only
-  await loadTrades();
+  const trades = await loadTrades();
   const m = /^#trade=(\d+)$/.exec(location.hash);
   if (m) selectTrade(Number(m[1]), false);
+  else if (trades && trades.length) selectTrade(trades[0].id, false);
+  else if (trades) {  // belum ada trade sama sekali: tanpa chart kosong
+    $("detail-card").classList.add("no-trade");
+    $("detail-title").textContent = "Belum ada trade";
+    $("trace").replaceChildren(el("div", { class: "empty", text: "Chart dan jejak keputusan muncul setelah trade pertama." }));
+  }
 }
 
 main();

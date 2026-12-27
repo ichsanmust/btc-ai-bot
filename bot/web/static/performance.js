@@ -7,7 +7,7 @@ const ACTION_LABEL = { CLOSE_NOW: "Tutup sekarang", PARTIAL_CLOSE: "Tutup 50%", 
 
 const $ = (id) => document.getElementById(id);
 const curve = createLineChart($("curve"));
-const view = { periods: [], token: 0 };
+const view = { periods: [], token: 0, mode: "r", perf: null, equity: null, key: "current" };
 
 function kv(rows) {
   return el("div", { class: "kv" }, rows.flatMap(([k, v]) => [
@@ -37,14 +37,40 @@ function periodStart(key) {
   return p ? p.started_ts : null;
 }
 
-function renderCurve(perf, key) {
-  const start = periodStart(key);
+/** Kurva R per trade selesai, atau saldo per jam (termasuk posisi terbuka). Tanpa data: satu kalimat, bukan chart kosong. */
+function renderCurve() {
+  const balance = view.mode === "balance";
+  const data = balance ? view.equity : view.perf && view.perf.equity_curve;
+  const failed = balance && view.equity === false;
+  const start = periodStart(view.key);
+  const line = (points) => (balance ? points || [] : withOrigin(points || [], start));
+  const empty = !data || ["AI", "T1", "T1L"].every((k) => !(data[k] || []).length);
+  $("curve-wrap").hidden = empty;
+  $("curve-legend").hidden = empty;
+  $("curve-empty").hidden = !empty;
+  $("curve-empty").textContent = failed ? "Gagal memuat saldo. Pilih periode lagi untuk mencoba ulang."
+    : balance ? "Belum ada catatan saldo di periode ini. Saldo dicatat setiap jam."
+      : "Belum ada trade selesai di periode ini. Kurva muncul setelah trade pertama ditutup.";
+  $("curve-title").textContent = balance ? "Saldo per akun" : "Kurva R kumulatif";
+  $("curve-unit").textContent = balance ? "USDT, termasuk posisi terbuka, waktu WIB" : "R bersih (fee + funding), waktu WIB";
+  if (empty) return;
   curve.setSeries([
-    { points: withOrigin(perf.equity_curve.T1, start), color: PALETTE.muted, dashed: true },
-    ...(perf.equity_curve.T1L ? [{ points: withOrigin(perf.equity_curve.T1L, start), color: PALETTE.manage, dashed: true }] : []),
-    { points: withOrigin(perf.equity_curve.AI, start), color: PALETTE.text },
-  ]);
+    { points: line(data.T1), color: PALETTE.muted, dashed: true },
+    { points: line(data.T1L), color: PALETTE.manage, dashed: true },
+    { points: line(data.AI), color: PALETTE.text },
+  ], balance ? " USDT" : "R");
 }
+
+$("curve-mode").addEventListener("click", (ev) => {
+  const mode = ev.target.dataset && ev.target.dataset.mode;
+  if (!mode || mode === view.mode) return;
+  view.mode = mode;
+  for (const b of $("curve-mode").children) {
+    b.classList.toggle("on", b.dataset.mode === mode);
+    b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+  }
+  renderCurve();
+});
 
 // ---- tables ----------------------------------------------------------------------------
 function groupRow(label, cols) {
@@ -58,9 +84,9 @@ function statRow(label, s, muted = false) {
     el("td", { class: "r num", text: String(s.trades), "data-label": "Trade" }),
     el("td", { class: "r num", text: has ? pct(s.win_rate) : "—", "data-label": "Win" }),
     el("td", { class: muted ? "r" : "r big-r", "data-label": "Total R" }, has ? fmtR(s.total_r, "") : "—"),
-    el("td", { class: "r", "data-label": "Avg R" }, has ? fmtR(s.avg_r, "") : "—"),
+    el("td", { class: "r", "data-label": "Rata-rata R" }, has ? fmtR(s.avg_r, "") : "—"),
     el("td", { class: "r num", text: pf(s.pf), "data-label": "PF" }),
-    el("td", { class: "r", "data-label": "Max DD R" }, has ? fmtR(s.max_dd_r, "") : "—"));
+    el("td", { class: "r", "data-label": "Turun terbesar (R)" }, has ? fmtR(s.max_dd_r, "") : "—"));
 }
 
 function expectedRow(e, label) {
@@ -69,21 +95,21 @@ function expectedRow(e, label) {
     el("td", { class: "r num muted", text: `${fmtNum(e.trades_per_month, 1)}/bln`, "data-label": "Trade" }),
     el("td", { class: "r num muted", text: pct(e.win_rate), "data-label": "Win" }),
     el("td", { class: "r muted", text: "—", "data-label": "Total R" }),
-    el("td", { class: "r", "data-label": "Avg R" }, fmtR(e.avg_r, "")),
+    el("td", { class: "r", "data-label": "Rata-rata R" }, fmtR(e.avg_r, "")),
     el("td", { class: "r num muted", text: pf(e.pf), "data-label": "PF" }),
-    el("td", { class: "r muted", text: "—", "data-label": "Max DD R" }));
+    el("td", { class: "r muted", text: "—", "data-label": "Turun terbesar (R)" }));
 }
 
 function renderStats(perf) {
   const st = perf.stats;
   $("stats").replaceChildren(el("table", { class: "table-cols" },
-    el("thead", {}, el("tr", {}, ["", "Trade", "Win", "Total R", "Avg R", "PF", "Max DD R"].map((h, i) =>
+    el("thead", {}, el("tr", {}, ["", "Trade", "Win", "Total R", "Rata-rata R", "PF", "Turun terbesar (R)"].map((h, i) =>
       el("th", { class: i ? "r" : "", text: h })))),
     el("tbody", {},
       groupRow("Akun AI (Entry Agent + Position Manager)", 7),
       statRow("AI", st.AI),
-      statRow("FIRST, entry biasa", st.AI_FIRST, true),
-      statRow("REENTRY, masuk lagi setelah stop hunt", st.AI_REENTRY, true),
+      statRow("Entry pertama", st.AI_FIRST, true),
+      statRow("Entry ulang, setelah kena SL lalu harga pulih", st.AI_REENTRY, true),
       groupRow("Tanpa AI, aturan tetap (pembanding)", 7),
       statRow("T1 Baseline", st.T1),
       expectedRow(perf.t1_expected, "T1 ekspektasi backtest"),
@@ -116,7 +142,9 @@ function progressBar(value, target) {
 }
 
 function renderProgress(p) {
-  const beats = p.beats_t1 == null ? "belum bisa dinilai" : p.beats_t1 ? "ya" : "belum";
+  const few = Math.min(p.ai_trades, p.t1_trades) < p.compare_min;
+  const beats = few ? `data belum cukup (AI ${p.ai_trades}, T1 ${p.t1_trades}, perlu ${p.compare_min})`
+    : p.beats_t1 == null ? "belum bisa dinilai" : p.beats_t1 ? "ya" : "belum";
   const box = $("progress");
   box.className = "sec-body";
   box.replaceChildren(
@@ -135,7 +163,7 @@ function renderLlm(l) {
     ["Panggilan", fmtNum(l.calls, 0)],
     ["Token prompt", fmtNum(l.prompt_tokens, 0)],
     ["Token jawaban", fmtNum(l.completion_tokens, 0)],
-    ["Token per trade AI closed", l.tokens_per_closed_trade == null ? "—" : fmtNum(l.tokens_per_closed_trade, 0)],
+    ["Token per trade AI selesai", l.tokens_per_closed_trade == null ? "—" : fmtNum(l.tokens_per_closed_trade, 0)],
   ]));
 }
 
@@ -159,14 +187,18 @@ async function loadPerformance() {
   if (loader) loader.hidden = false;
   let perf;
   try {
-    perf = await api(`/api/performance?period=${encodeURIComponent(key)}`);
+    let equity;
+    [perf, equity] = await Promise.all([api(`/api/performance?period=${encodeURIComponent(key)}`),
+      api(`/api/equity?period=${encodeURIComponent(key)}`).catch(() => false)]);
+    if (token !== view.token) return;
+    Object.assign(view, { perf, equity, key });
   } catch (e) {
     if (token === view.token && loader) loader.hidden = true;
     $("stats").replaceChildren(el("div", { class: "empty", text: e.message }));
     return;
   }
   if (token !== view.token) return;
-  renderCurve(perf, key);
+  renderCurve();
   renderStats(perf);
   renderMvh(perf.manage_vs_hold);
   renderProgress(perf.progress);

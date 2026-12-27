@@ -3,7 +3,7 @@ import pytest
 from bot.broker import FeeConfig
 from bot.market.types import Candle
 from bot.models import AIDecision, Counterfactual, PaperPeriod, Trade
-from bot.performance import compute_stats, performance_summary, resolve_counterfactuals, simulate_hold
+from bot.performance import COMPARE_MIN_TRADES, compute_stats, performance_summary, resolve_counterfactuals, simulate_hold
 
 NOW = 1_797_000_000
 FEES = FeeConfig(taker_pct=0.02, maker_pct=0.0, slippage_pct=0.02)
@@ -84,7 +84,12 @@ def test_beats_t1_and_llm(session):
     session.commit()
     out = performance_summary(session, None)
     assert out["progress"]["ai_pf"] == pytest.approx(2.0)
-    assert out["progress"]["beats_t1"] is True
+    assert out["progress"]["beats_t1"] is None  # 2 trade belum cukup untuk dibandingkan
+    assert (out["progress"]["t1_trades"], out["progress"]["compare_min"]) == (2, COMPARE_MIN_TRADES)
+    for i in range(COMPARE_MIN_TRADES):
+        add_trade(session, 2.0 if i % 2 else -1.0)
+        add_trade(session, 1.0 if i % 2 else -1.0, account="T1", category="T1")
+    assert performance_summary(session, None)["progress"]["beats_t1"] is True
     assert out["llm"] == {"calls": 2, "prompt_tokens": 100, "completion_tokens": 50, "tokens_per_closed_trade": 75.0}
 
 

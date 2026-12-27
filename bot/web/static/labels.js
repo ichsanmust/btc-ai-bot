@@ -8,6 +8,21 @@ const LABEL = {
   TIME: "Keluar, batas waktu habis", AI_CLOSE: "Ditutup AI",
 };
 
+const TRIGGER = {
+  HOUR_CLOSE: "Cek per jam", EMERGENCY_MOVE: "Darurat: harga melawan", EMERGENCY_VOLUME: "Darurat: volume melonjak",
+  EMERGENCY_NEAR_SL: "Darurat: dekat SL", STOP_HUNT: "Harga pulih setelah kena SL",
+};
+const ROLE = { ENTRY: "Entry", REENTRY: "Entry ulang", MANAGE: "Jaga posisi" };
+const CATEGORY = { FIRST: "Entry pertama", REENTRY: "Entry ulang", FLIP: "Balik arah", T1: "T1", T1L: "T1-LONG" };
+const TRADE_STATUS = { PENDING: "Menunggu terisi", OPEN: "Terbuka", CLOSED: "Selesai", EXPIRED: "Kedaluwarsa", CANCELLED: "Dibatalkan" };
+const ACCOUNT = { AI: "AI", T1: "T1", T1L: "T1-LONG" };
+
+export const triggerLabel = (code) => TRIGGER[code] || code;
+export const roleLabel = (code) => ROLE[code] || code;
+export const categoryLabel = (code) => CATEGORY[code] || code;
+export const tradeStatusLabel = (code) => TRADE_STATUS[code] || code;
+export const accountLabel = (code) => ACCOUNT[code] || code;
+
 // Versi pendek untuk badge "Keluar" di tabel Audit.
 const EXIT = { SL: "Kena SL", TP: "Kena TP", TRAIL: "Trailing stop", LIQUIDATION: "Likuidasi", TIME: "Batas waktu", AI_CLOSE: "Ditutup AI" };
 

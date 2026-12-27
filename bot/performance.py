@@ -14,6 +14,7 @@ T1_EXPECTED = {"pf": 1.24, "win_rate": 32.2, "trades_per_month": 4.6, "avg_r": 0
 T1L_EXPECTED = {"pf": 1.49, "win_rate": 35.1, "trades_per_month": 2.45, "avg_r": 0.335}
 TARGET_TRADES = 50
 TARGET_PF = 1.2
+COMPARE_MIN_TRADES = 20  # AI dan T1 baru dibandingkan setelah masing-masing punya sebanyak ini
 ACTIONS = ("CLOSE_NOW", "PARTIAL_CLOSE", "TIGHTEN_SL", "RELEASE_TP")
 
 
@@ -137,15 +138,22 @@ def _manage_vs_hold(session: Session, period_id: int | None) -> dict:
             "by_action": {a: _delta([r for r in rows if r.first_action == a]) for a in ACTIONS}}
 
 
+def period_bounds(session: Session, period_id: int | None) -> tuple[int | None, int | None]:
+    """(start, end) of a paper period; None = open."""
+    if period_id is None:
+        return None, None
+    nxt = (session.query(PaperPeriod.started_ts).filter(PaperPeriod.id > period_id)
+           .order_by(PaperPeriod.id).first())
+    return session.get(PaperPeriod, period_id).started_ts, nxt[0] if nxt is not None else None
+
+
 def _llm(session: Session, period_id: int | None, ai_closed: int) -> dict:
     q = session.query(AIDecision).filter(AIDecision.model.notin_(NOT_LLM))
-    if period_id is not None:
-        start = session.get(PaperPeriod, period_id).started_ts
-        nxt = (session.query(PaperPeriod.started_ts).filter(PaperPeriod.id > period_id)
-               .order_by(PaperPeriod.id).first())
+    start, end = period_bounds(session, period_id)
+    if start is not None:
         q = q.filter(AIDecision.ts >= start)
-        if nxt is not None:
-            q = q.filter(AIDecision.ts < nxt[0])
+    if end is not None:
+        q = q.filter(AIDecision.ts < end)
     rows = q.all()
     prompt = sum(r.prompt_tokens or 0 for r in rows)
     completion = sum(r.completion_tokens or 0 for r in rows)
@@ -173,7 +181,9 @@ def performance_summary(session: Session, period_id: int | None) -> dict:
         "llm": _llm(session, period_id, len(ai)),
         "progress": {"ai_trades": len(ai), "target_trades": TARGET_TRADES, "ai_pf": ai_pf,
                      "target_pf": TARGET_PF,
-                     "beats_t1": None if ai_pf is None or t1_pf is None else ai_pf > t1_pf},
+                     "t1_trades": len(t1), "compare_min": COMPARE_MIN_TRADES,
+                     "beats_t1": None if ai_pf is None or t1_pf is None or min(len(ai), len(t1)) < COMPARE_MIN_TRADES
+                     else ai_pf > t1_pf},
         "t1_expected": T1_EXPECTED,
         "t1l_expected": T1L_EXPECTED,
     }

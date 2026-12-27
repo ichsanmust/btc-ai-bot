@@ -120,6 +120,33 @@ export async function api(path, opts = {}) {
   return data;
 }
 
+// ---- dialog ---------------------------------------------------------------------------
+/** Dialog konfirmasi aplikasi; hasilnya true bila disetujui. */
+export function confirmDialog(title, message, confirmLabel = "Lanjutkan", danger = false) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      dlg.close();
+      dlg.remove();
+      resolve(ok);
+    };
+    const cancelBtn = el("button", { class: "btn", type: "button", text: "Batal", onclick: () => finish(false) });
+    const okBtn = el("button", { class: `btn ${danger ? "danger" : "primary"}`, type: "button", text: confirmLabel, onclick: () => finish(true) });
+    const dlg = el("dialog", { class: "modal" },
+      el("div", { class: "modal-body" },
+        el("h3", { class: "modal-title", text: title }),
+        el("p", { class: "modal-text", text: message })),
+      el("div", { class: "modal-actions" }, cancelBtn, okBtn));
+    dlg.addEventListener("cancel", (ev) => { ev.preventDefault(); finish(false); });
+    dlg.addEventListener("click", (ev) => { if (ev.target === dlg) finish(false); });
+    document.body.append(dlg);
+    dlg.showModal();
+    okBtn.focus();
+  });
+}
+
 // ---- nav ----------------------------------------------------------------------------
 const nav = { bot: null, feed: null, dot: null, price: null, priceWrap: null, base24: null, botEnabled: null, health: null, wsOpen: false };
 
