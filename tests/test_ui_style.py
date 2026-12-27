@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
 
+from bot.rules import RULES
+
 STATIC = Path("bot/web/static")
 TOKENS = {"--bg": "#000000", "--card": "#131312", "--surface": "#1e1e1c", "--line": "#33322e", "--text": "#eeece6",
           "--muted": "#969187", "--up": "#1fd17f", "--down": "#ff5a4f", "--accent": "#f7931a"}
@@ -75,12 +77,32 @@ def test_every_page_opens_live_feed():
 
 def test_every_setting_has_info():
     """Setiap isian di halaman Setting punya penjelasan untuk ikon info."""
-    js = (STATIC / "settings.js").read_text()
-    groups = js[js.index("const GROUPS"):js.index("const FIELDS")]
-    fields = re.split(r'\{ key: "', groups)[1:]
+    fields = _setting_fields()
     assert len(fields) >= 19
-    for f in fields:
-        assert re.search(r'info: "[^"]{20,}"', f), f.split('"')[0]
+    for key, body in fields.items():
+        assert re.search(r'info: "[^"]{20,}"', body), key
+
+
+def _setting_fields() -> dict[str, str]:
+    js = (STATIC / "setting-fields.js").read_text()
+    groups = js[js.index("const GROUPS"):js.index("const FIELDS")]
+    return {f.split('"')[0]: f for f in re.split(r'\{ key: "', groups)[1:]}
+
+
+def test_every_setting_rule_has_info():
+    """Halaman Proses: aturan dari Setting tanpa teks sendiri memakai teks isian di halaman Setting."""
+    fields = _setting_fields()
+    for rule in RULES:
+        if rule.setting and not rule.info:
+            assert rule.setting in fields, rule.id
+
+
+def test_menu_has_five_tabs_with_proses_second():
+    shell = (STATIC / "shell.js").read_text()
+    block = shell[shell.index("const TABS"):shell.index("// ---- DOM helper")]
+    tabs = re.findall(r'\["(/[a-z]*)", "([^"]+)"', block)
+    assert [t[1] for t in tabs] == ["Dashboard", "Proses", "Audit", "Performa", "Setting"]
+    assert tabs[1][0] == "/process"
 
 
 def _luminance(rgb):

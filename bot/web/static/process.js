@@ -1,0 +1,562 @@
+// Halaman Proses: apa yang sedang dikerjakan bot. Hanya membaca; judul keadaan selalu dari server (/api/process).
+import { infoIcon } from "/static/info.js";
+import { FIELDS } from "/static/setting-fields.js";
+import { api, connectWs, el, fmtPrice, fmtR, fmtWib, initShell } from "/static/shell.js";
+
+const REFETCH_MS = 500;
+const POLL_MS = 60000;
+const POSITION_MS = 10000;  // R dan jarak pemicu disegarkan paling cepat tiap sekian selama ada posisi
+const MAX_ROWS = 50;
+const MAX_RUNS = 10;
+const NEW_RULE_S = 7 * 86400;
+// Berkas ruang kontrol, dicoba berurutan (3D lalu 2D). Selama kosong, kotaknya tetap tersembunyi.
+const SCENE_MODULES = [];
+
+const HEADLINE_LABEL = { problem: "Masalah", ai: "AI menjawab", off: "Nonaktif", blocked: "Ditahan",
+  position: "Posisi terbuka", order: "Order menunggu", wait: "Menunggu" };
+// Sama dengan TRIGGER_LABEL di bot/web/process.py.
+const TRIGGER_LABEL = { HOUR_CLOSE: "cek per jam", EMERGENCY_MOVE: "harga berbalik cepat",
+  EMERGENCY_VOLUME: "volume melonjak", EMERGENCY_NEAR_SL: "dekat stop loss", STOP_HUNT: "re-entry setelah stop loss" };
+const STAGE_LABEL = { wait: "Menunggu", run: "Berjalan", pass: "Lolos", stop: "Berhenti", skip: "Dilewati" };
+const EVENT_LABEL = { job: "Jadwal", ai: "AI", rule: "Aturan", order: "Order", setting: "Setting" };
+const SOURCE_LABEL = { setting: "Setting", code: "Kode", ai: "Kode, dinilai AI" };
+const AI_STAGES = ["entry", "manage"];
+
+const $ = (id) => document.getElementById(id);
+const fieldInfo = new Map(FIELDS.map((f) => [f.key, f.info]));
+
+const view = {
+  data: null,
+  offset: 0,        // jam server dikurangi jam perangkat (detik)
+  connected: true,
+  lastData: null,   // jam server saat data terakhir diterima
+  run: null,        // {kind, trigger, started_ts, ended_ts, stages: [{id, name, state, text, ts}]}
+  runs: new Map(),  // run yang sudah selesai, untuk linimasa
+  events: [],       // dari server, terbaru dulu
+  prices: new Map(),  // menit -> {ts, count}: harga diringkas di browser
+  price: null,
+  ai: null,
+  paused: false,
+  filter: "all",
+  openGroups: new Set(),
+  drawn: {},        // bagian -> JSON terakhir yang digambar
+  scene: null,
+};
+
+const serverNow = () => Math.floor(Date.now() / 1000 + view.offset);
+
+/** Gambar ulang hanya bila isinya berubah, supaya fokus, kotak info, dan gulir tidak hilang. */
+function changed(part, value) {
+  const json = JSON.stringify(value);
+  if (view.drawn[part] === json) return false;
+  view.drawn[part] = json;
+  return true;
+}
+
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+function clock(sec) {
+  const s = Math.max(0, Math.round(sec));
+  const two = (n) => String(n).padStart(2, "0");
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+}
+
+function every(sec) {
+  if (sec % 3600 === 0) return sec === 3600 ? "tiap jam" : `tiap ${sec / 3600} jam`;
+  if (sec % 60 === 0) return sec === 60 ? "tiap menit" : `tiap ${sec / 60} menit`;
+  return `tiap ${sec} detik`;
+}
+
+/** Tanggal dan jam; jam saja bila hari ini. */
+function stamp(ts) {
+  const today = fmtWib(serverNow(), true).split(" ").slice(0, 2).join(" ");
+  const full = fmtWib(ts, true);
+  return full.startsWith(`${today} `) ? fmtWib(ts) : full;
+}
+
+const triggerLabel = (code) => TRIGGER_LABEL[code] || code;
+const running = () => (view.run && view.run.ended_ts == null ? view.run : null);
+const aiStartedTs = () => view.ai?.started_ts ?? running()?.started_ts ?? null;
+
+// ---- sekarang ----------------------------------------------------------------------
+/** Label dan nilai hitungan waktu untuk keadaan sekarang; kosong bila tidak ada jadwalnya. */
+function countdown() {
+  const h = view.data.headline;
+  if (h.state === "ai") {
+    const started = aiStartedTs();
+    return started == null ? ["", ""] : ["Sudah berjalan", clock(serverNow() - started)];
+  }
+  if (h.next_ts == null) return ["", ""];
+  const left = h.next_ts - serverNow();
+  if (left <= 0 && view.connected) refetchSoon();
+  const expiry = h.state === "order" || (h.state === "off" && !view.data.position);
+  return [expiry ? "Batal otomatis dalam" : "Pengecekan berikutnya dalam", clock(left)];
+}
+
+function renderNow() {
+  const h = view.data.headline;
+  const badge = $("now-badge");
+  setText(badge, HEADLINE_LABEL[h.state] || h.state);
+  badge.className = `st-badge pr-badge-${h.state}`;
+  setText($("now-title"), h.title);
+  setText($("now-detail"), h.detail);
+  renderCountdown();
+}
+
+function renderCountdown() {
+  if (!view.data) return;
+  let [label, value] = countdown();
+  $("now-count").hidden = !label;
+  if (label && !view.connected) [label, value] = ["Hitung mundur berhenti", ""];
+  setText($("now-count-label"), label);
+  setText($("now-count-value"), value);
+  renderLiveRow();
+}
+
+function renderConnection() {
+  const text = view.connected ? ""
+    : `Terputus, data terakhir ${view.lastData == null ? "belum ada" : fmtWib(view.lastData)}`;
+  setText($("conn"), text);
+  document.querySelector(".proses").classList.toggle("is-stale", !view.connected);
+  renderCountdown();
+}
+
+// ---- tahap keputusan ----------------------------------------------------------------
+/** Sebab sebuah tahap dilewati, bila server tidak menuliskannya. */
+function skipReason(run, stage) {
+  if (run.kind === "manage" && ["brake", "trend", "entry"].includes(stage.id)) return "Sedang ada posisi";
+  if (run.kind === "entry" && stage.id === "manage") return "Tidak ada posisi";
+  const stopped = run.stages.find((s) => s.state === "stop" && s.id !== stage.id);
+  return stopped ? `Berhenti di ${stopped.name}` : "";
+}
+
+function stageRow(run, s) {
+  let text = s.text || (s.state === "skip" ? skipReason(run, s) : "");
+  if (text === STAGE_LABEL[s.state]) text = "";  // "Lolos" tidak perlu ditulis dua kali
+  return el("li", { class: `pr-stage is-${s.state}` },
+    el("span", { class: "pr-mark", "aria-hidden": "true" }),
+    el("span", { class: "pr-stage-name", text: s.name }),
+    el("span", { class: "pr-stage-state", text: STAGE_LABEL[s.state] || s.state }),
+    el("span", { class: "pr-stage-time num", text: s.ts == null ? "" : fmtWib(s.ts) }),
+    el("span", { class: "pr-stage-text", text }));
+}
+
+function renderStages() {
+  const run = view.run;
+  if (!run) {
+    setText($("run-note"), "");
+    $("stages").replaceChildren(el("li", { class: "empty", text: "Belum ada pengecekan yang tercatat." }));
+    view.drawn.stages = null;
+    return;
+  }
+  const trigger = triggerLabel(run.trigger);
+  setText($("run-note"), run.ended_ts == null ? `Sedang berjalan, ${trigger}` : `${stamp(run.started_ts)}, ${trigger}`);
+  if (changed("stages", [run.kind, run.stages])) $("stages").replaceChildren(...run.stages.map((s) => stageRow(run, s)));
+}
+
+function kv(k, v) {
+  return [el("span", { class: "k", text: k }), el("span", { class: "v" }, v)];
+}
+
+const priceSpan = (v) => el("span", { class: "num", text: fmtPrice(v) });
+
+function renderPosition() {
+  const p = view.data.position;
+  const box = $("position");
+  box.hidden = !p;
+  if (!p) return;
+  const price = view.price ?? p.price;
+  if (!changed("position", [p, price])) return;
+  const trigger = (t) => el("li", {},
+    el("span", { text: t.name }),
+    el("span", { class: "num pr-trig-price", text: t.price == null ? "" : fmtPrice(t.price) }),
+    el("span", { class: "pr-trig-text", text: t.price == null || price == null ? t.text
+      : `${fmtPrice(Math.abs(price - t.price))} dari harga sekarang. ${t.text}` }));
+  box.replaceChildren(
+    el("h4", { text: `Position Manager menjaga ${p.side} #${p.id}` }),
+    el("div", { class: "pr-kv" },
+      kv("Hasil berjalan", fmtR(p.r)),
+      kv("Harga", priceSpan(price)),
+      kv("Harga masuk", priceSpan(p.entry)),
+      kv("Stop loss", priceSpan(p.sl)),
+      kv("Take profit", p.tp == null ? "Dilepas, Trailing Stop" : priceSpan(p.tp))),
+    el("p", { class: "label", text: "Panggilan darurat bila" }),
+    el("ul", { class: "pr-triggers" }, p.triggers.map(trigger)));
+}
+
+// ---- aktivitas live (linimasa) --------------------------------------------------------
+const rowNodes = new Map();
+const liveRow = el("li", { class: "tl-item tl-live" },
+  el("span", { class: "tl-time num" }),
+  el("div", { class: "tl-body" },
+    el("div", { class: "tl-title" }),
+    el("div", { class: "tl-sub" })));
+
+/** Baris paling atas: yang sedang terjadi sekarang. */
+function renderLiveRow() {
+  if (!view.data) return;
+  const h = view.data.headline;
+  const run = running();
+  const stage = run?.stages.find((s) => s.state === "run");
+  const active = view.connected && (!!run || h.state === "ai");
+  let title;
+  let sub;
+  if (!view.connected) {
+    title = "Terputus";
+    sub = "Menunggu sambungan pulih.";
+  } else if (active) {
+    const agent = view.ai?.agent ?? (run?.kind === "manage" ? "Position Manager" : "Entry Agent");
+    if (stage) title = AI_STAGES.includes(stage.id) ? `${stage.name} menjawab` : `${stage.name} diperiksa`;
+    else title = h.state === "ai" || view.ai ? `${agent} menjawab` : "Pengecekan berjalan";
+    const started = run?.started_ts ?? aiStartedTs();
+    const passed = (run?.stages || []).filter((s) => s.state === "pass").map((s) => s.name);
+    sub = [started == null ? "" : `Berjalan ${clock(serverNow() - started)}`,
+      passed.length ? `lolos ${passed.join(", ")}` : ""].filter(Boolean).join(", ");
+  } else {
+    const [label, value] = countdown();
+    title = h.state === "problem" ? h.title : "Menunggu";
+    sub = label ? `${label} ${value}` : h.title;
+  }
+  liveRow.classList.toggle("is-active", active);
+  setText(liveRow.firstChild, fmtWib(view.connected ? serverNow() : view.lastData));
+  setText(liveRow.lastChild.firstChild, title);
+  setText(liveRow.lastChild.lastChild, sub);
+  const list = $("events");
+  if (list.firstChild !== liveRow) list.prepend(liveRow);
+}
+
+function rememberRun(run) {
+  if (!run || run.ended_ts == null) return;
+  view.runs.set(`${run.kind}|${run.started_ts}`, run);
+  while (view.runs.size > MAX_RUNS) view.runs.delete(view.runs.keys().next().value);
+}
+
+/** Satu run yang selesai jadi satu baris: hasil singkat dan tahap yang lolos. */
+function runRow(key, run) {
+  const stop = run.stages.find((s) => s.state === "stop");
+  const by = (id) => run.stages.find((s) => s.id === id && s.state === "pass");
+  const agent = by("manage") || by("entry");
+  const guard = by("guard");
+  let title = "Pengecekan selesai";
+  if (stop) title = `Berhenti di ${stop.name}${stop.text ? `: ${stop.text}` : ""}`;
+  else if (agent) title = `${agent.name}: ${agent.text}${guard ? `, ${guard.text.toLowerCase()}` : ""}`;
+  const passed = run.stages.filter((s) => s.state === "pass").map((s) => s.name);
+  return { key: `run|${key}`, ts: run.started_ts, tone: stop ? "stop" : "pass", title,
+    sub: [`Pengecekan ${triggerLabel(run.trigger)}`, passed.length ? `lolos ${passed.join(", ")}` : ""].filter(Boolean).join(", ") };
+}
+
+/** Kejadian AI dan aturan milik sebuah run sudah diwakili baris run itu. */
+function inRun(e) {
+  if (e.kind !== "ai" && e.kind !== "rule") return false;
+  return [...view.runs.values()].some((r) => e.ts >= r.started_ts && e.ts <= r.ended_ts);
+}
+
+function timelineRows() {
+  const runs = [...view.runs].map(([key, run]) => runRow(key, run));
+  const events = view.events.filter((e) => !inRun(e)).map((e) => ({ key: `${e.ts}|${e.kind}|${e.text}`, ts: e.ts,
+    tone: e.kind, title: e.text, sub: EVENT_LABEL[e.kind] || e.kind }));
+  const prices = [...view.prices].map(([minute, p]) => ({ key: `p${minute}`, ts: p.ts, tone: "price",
+    title: `${p.count} harga diterima`, sub: "" }));
+  return [...runs, ...events, ...prices].sort((a, b) => b.ts - a.ts).slice(0, MAX_ROWS);
+}
+
+function renderEvents(animate) {
+  renderLiveRow();
+  if (view.paused || !view.data) return;
+  const rows = timelineRows();
+  const list = $("events");
+  const keep = new Set();
+  rows.forEach((row, i) => {
+    let node = rowNodes.get(row.key);
+    if (!node) {
+      node = el("li", { class: `tl-item is-${row.tone}${animate ? " is-new" : ""}` },
+        el("span", { class: "tl-time num", text: fmtWib(row.ts) }),
+        el("div", { class: "tl-body" },
+          el("div", { class: "tl-title" }),
+          el("div", { class: "tl-sub" })));
+      node.addEventListener("animationend", () => node.classList.remove("is-new"));
+      rowNodes.set(row.key, node);
+    }
+    setText(node.lastChild.firstChild, row.title);
+    setText(node.lastChild.lastChild, row.sub);
+    keep.add(row.key);
+    const at = i + 1;  // baris 0 = yang sedang terjadi
+    if (list.children[at] !== node) list.insertBefore(node, list.children[at] || null);
+  });
+  while (list.children.length > rows.length + 1) list.lastChild.remove();
+  for (const key of rowNodes.keys()) if (!keep.has(key)) rowNodes.delete(key);
+}
+
+function addPrice(price, ts) {
+  view.price = price;
+  const minute = Math.floor(ts / 60);
+  const row = view.prices.get(minute);
+  if (row) row.count += 1;
+  else view.prices.set(minute, { ts, count: 1 });
+  while (view.prices.size > MAX_ROWS) view.prices.delete(view.prices.keys().next().value);
+  renderEvents(true);
+}
+
+// ---- aturan --------------------------------------------------------------------------
+const isNew = (rule) => rule.changed?.kind === "new" && serverNow() - rule.changed.ts < NEW_RULE_S;
+
+function changeText(c) {
+  if (c.kind === "new") return "aturan baru";
+  if (c.kind === "removed") return "dihapus";
+  if (c.source === "ai" || c.old == null) return "instruksi berubah";
+  return `${c.old} menjadi ${c.new}`;
+}
+
+function ruleLink(rule) {
+  if (rule.source !== "setting") return el("span", { class: "st-badge", text: SOURCE_LABEL[rule.source] || rule.source });
+  const href = rule.setting === "llm_model" ? "/settings" : `/settings#s-${rule.setting}`;
+  return el("a", { class: "pr-setlink", href, "aria-label": `Setting, ubah ${rule.name}`, text: "Setting" });
+}
+
+function ruleRow(rule) {
+  const info = rule.info || fieldInfo.get(rule.setting);
+  return el("li", { class: "pr-rule" },
+    el("div", { class: "pr-rule-name" }, el("span", { text: rule.name }), info ? infoIcon(rule.name, info) : null,
+      isNew(rule) ? el("span", { class: "st-badge pr-new", text: "Baru" }) : null),
+    el("div", { class: "pr-rule-value" },
+      rule.value == null ? null : el("span", { text: rule.value }),
+      rule.live ? el("span", { class: "pr-rule-live", text: `Sekarang ${rule.live}` }) : null),
+    el("div", { class: "pr-rule-how" }, ruleLink(rule),
+      rule.changed ? el("span", { class: "muted", text: `${fmtWib(rule.changed.ts, true)}, ${changeText(rule.changed)}` }) : null));
+}
+
+function renderRules() {
+  const rules = view.data.rules.filter((r) => view.filter === "all" || (view.filter === "setting") === (r.source === "setting"));
+  setText($("rules-count"), `${rules.length} aturan`);
+  if (!changed("rules", [view.filter, rules])) return;
+  const groups = new Map();
+  for (const r of rules) {
+    if (!groups.has(r.group)) groups.set(r.group, []);
+    groups.get(r.group).push(r);
+  }
+  $("rules").replaceChildren(...[...groups].map(([name, list]) => {
+    const fresh = list.filter(isNew).length;
+    const box = el("details", { class: "set-group", open: view.openGroups.has(name) },
+      el("summary", {}, el("span", { class: "set-title", text: name }),
+        el("span", { class: "pr-sum", text: fresh ? `${fresh} baru, ${list.length} aturan` : `${list.length} aturan` })),
+      el("ul", { class: "pr-list" }, list.map(ruleRow)));
+    box.addEventListener("toggle", () => view.openGroups[box.open ? "add" : "delete"](name));
+    return box;
+  }));
+}
+
+// ---- jadwal dan pembaruan -------------------------------------------------------------
+const jobNodes = new Map();  // nama -> {last, next}
+
+function renderJobs() {
+  const jobs = view.data.jobs;
+  if (changed("jobnames", jobs.map((j) => j.name))) {
+    jobNodes.clear();
+    $("jobs").replaceChildren(...jobs.map((j) => {
+      const nodes = { last: el("span", { class: "pr-job-last" }), next: el("span", { class: "num pr-job-next" }) };
+      jobNodes.set(j.name, nodes);
+      return el("li", { class: "pr-job" },
+        el("div", { class: "pr-rule-name" }, el("span", { text: j.label }), infoIcon(j.label, j.info)),
+        nodes.next,
+        el("span", { class: "muted", text: every(j.every) }),
+        nodes.last);
+    }));
+  }
+  for (const j of jobs) renderJobLast(j);
+  renderJobNext();
+}
+
+function renderJobLast(j) {
+  const node = jobNodes.get(j.name)?.last;
+  if (!node) return;
+  if (j.last_ts == null) {
+    node.replaceChildren(el("span", { class: "muted", text: "Belum jalan sejak bot start" }));
+    return;
+  }
+  node.replaceChildren(el("span", { class: "muted", text: `Terakhir ${fmtWib(j.last_ts)} ` }),
+    el("span", { class: j.ok ? "up" : "down", text: j.ok ? "Berhasil" : "Gagal" }));
+}
+
+function renderJobNext() {
+  const now = serverNow();
+  for (const j of view.data?.jobs || []) {
+    while (j.every > 0 && j.next_ts <= now) j.next_ts += j.every;
+    const node = jobNodes.get(j.name)?.next;
+    if (node) setText(node, view.connected ? `dalam ${clock(j.next_ts - now)}` : "berhenti");
+  }
+}
+
+function renderUpdates() {
+  const updates = view.data.updates;
+  if (!changed("updates", updates)) return;
+  $("updates").replaceChildren(...(updates.length ? updates.map((u) => el("li", { class: "pr-update" },
+    el("span", { class: "num muted", text: fmtWib(u.ts, true) }),
+    el("span", {}, el("span", { class: "who", text: u.name }), `, ${changeText(u)}`),
+    el("span", { class: "muted", text: SOURCE_LABEL[u.source] || u.source })))
+    : [el("li", { class: "empty", text: "Belum ada aturan yang berubah sejak menu ini dipasang." })]));
+}
+
+// ---- ruang kontrol (diisi Task 5) ------------------------------------------------------
+async function startScene() {
+  for (const path of SCENE_MODULES) {
+    try {
+      const { createScene } = await import(path);
+      $("scene-box").hidden = false;
+      view.scene = createScene($("scene"), { jobs: view.data.jobs, now: serverNow, onStats: () => {} });
+      view.scene.setBusy(view.data.headline.state === "ai");
+      $("scene-pause").addEventListener("click", (ev) => {
+        const paused = ev.currentTarget.getAttribute("aria-pressed") !== "true";
+        ev.currentTarget.setAttribute("aria-pressed", String(paused));
+        view.scene.setPaused(paused);
+      });
+      return;
+    } catch (e) {
+      $("scene-box").hidden = true;
+      console.warn("scene:", e.message);
+    }
+  }
+}
+
+// ---- data --------------------------------------------------------------------------------
+let seq = 0;
+let soon = 0;
+let fetchedAt = 0;
+
+async function refetch() {
+  const mine = ++seq;
+  fetchedAt = Date.now();
+  let data;
+  try {
+    data = await api("/api/process");
+  } catch (e) {
+    console.warn("process:", e.message);
+    if (!view.data) setText($("now-title"), "Data belum bisa diambil");
+    return;
+  }
+  if (mine !== seq) return;  // jawaban lama
+  const first = !view.data;
+  view.data = data;
+  view.offset = data.now - Date.now() / 1000;
+  view.lastData = data.now;
+  view.run = data.run;
+  rememberRun(data.run);
+  view.events = data.events;
+  view.price = data.position?.price ?? view.price;
+  if (data.headline.state !== "ai") view.ai = null;
+  renderNow();
+  renderStages();
+  renderPosition();
+  renderEvents(false);
+  renderRules();
+  renderJobs();
+  renderUpdates();
+  if (first) startScene();
+  else view.scene?.setBusy(data.headline.state === "ai");
+}
+
+function refetchSoon() {
+  if (soon) return;
+  soon = setTimeout(() => { soon = 0; refetch(); }, REFETCH_MS);
+}
+
+/** Pesan `trace`: tahap, run, pekerjaan berkala, atau kejadian baru. Urutan tahap ikut API. */
+function onTrace(t) {
+  if (t.run) {
+    const names = view.data.run?.stages;
+    if (!names) return refetchSoon();
+    view.run = { ...t.run, stages: names.map(({ id, name }) => ({ id, name, ...t.run.stages[id] })) };
+    rememberRun(view.run);
+    renderStages();
+    renderEvents(true);
+    if (t.run.ended_ts != null) refetchSoon();
+  }
+  if (t.stage && view.run) {
+    view.run.stages = view.run.stages.map((s) => (s.id === t.stage.id ? { ...s, ...t.stage } : s));
+    renderStages();
+    renderLiveRow();
+  }
+  if (t.job) {
+    const job = view.data.jobs.find((j) => j.name === t.job.name);
+    if (job) {
+      Object.assign(job, t.job);
+      renderJobLast(job);
+      view.scene?.fire(job.name);
+    }
+  }
+  if (t.event) {
+    view.events = [t.event, ...view.events].slice(0, MAX_ROWS);
+    renderEvents(true);
+    if (t.event.kind === "setting") refetchSoon();
+  }
+}
+
+function onMessage({ type, data }) {
+  if (type === "open") {
+    view.connected = true;
+    renderConnection();
+    refetch();
+    return;
+  }
+  if (type === "close") {
+    view.connected = false;
+    renderConnection();
+    renderJobNext();
+    return;
+  }
+  if (!view.data) return;
+  view.lastData = serverNow();
+  if (type === "tick") {
+    addPrice(data.price, data.ts ?? serverNow());
+    view.scene?.tick();
+    if (view.data.position) {
+      renderPosition();
+      if (Date.now() - fetchedAt > POSITION_MS) refetchSoon();
+    }
+  } else if (type === "trace") {
+    onTrace(data);
+  } else if (type === "process") {
+    view.ai = data.ai;
+    view.scene?.setBusy(!!data.ai);
+    renderLiveRow();
+    refetchSoon();
+  } else if (type === "position" || type === "status") {
+    refetchSoon();
+  }
+}
+
+// ---- wiring ------------------------------------------------------------------------------
+$("events-pause").addEventListener("click", (ev) => {
+  view.paused = !view.paused;
+  ev.currentTarget.setAttribute("aria-pressed", String(view.paused));
+  ev.currentTarget.textContent = view.paused ? "Lanjutkan" : "Jeda";
+  renderEvents(false);
+});
+$("rules-filter").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button[data-filter]");
+  if (!btn || !view.data) return;
+  view.filter = btn.dataset.filter;
+  for (const b of $("rules-filter").children) {
+    b.classList.toggle("on", b === btn);
+    b.setAttribute("aria-pressed", String(b === btn));
+  }
+  renderRules();
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refetch(); });
+setInterval(() => {
+  if (document.hidden) return;
+  renderCountdown();
+  if (view.connected) renderJobNext();
+}, 1000);
+setInterval(() => { if (!document.hidden && view.connected) refetch(); }, POLL_MS);
+
+async function main() {
+  await initShell();
+  connectWs(onMessage);
+  await refetch();
+}
+
+main();
