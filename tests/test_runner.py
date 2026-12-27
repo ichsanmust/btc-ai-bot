@@ -9,7 +9,7 @@ from bot.engine import runner as runner_mod
 from bot.engine.ai_runner import AIRunner
 from bot.engine.runner import BotRunner, LiveMarketView
 from bot.engine.t1_baseline import T1Baseline
-from bot.market.feed import closed_only
+from bot.market.feed import StaleCandles, closed_only
 from bot.market.indicators import atr_simple
 from bot.market.types import Candle, Funding, Ticker
 from bot.models import OISnapshot, Trade
@@ -74,6 +74,9 @@ class RecAI:
 
     async def drain(self):
         pass
+
+    def publish_position(self):
+        self.calls.append(("position",))
 
 
 def make_runner(session_factory, ai=None, ai_broker=None, with_t1l=False):
@@ -516,3 +519,253 @@ async def test_equity_step_without_price_is_not_success(session_factory):
     r, *_ = make_runner(session_factory)
     r.price = None
     assert await r._equity_step(NOW) is False
+
+
+# ---- celah harga saat proses tetap hidup ---------------------------------------------------------
+def dip(start, end, low):
+    """Candle 1m tenang dari start sampai end, dengan satu candle di tengah yang menyentuh `low`."""
+    out = flat("Min1", start // 60 * 60, end)
+    mid = len(out) // 2
+    out[mid] = Candle(out[mid].time, PRICE, PRICE + 10, low, PRICE, 1.0)
+    return out
+
+
+async def wait_synced(r):
+    await until(lambda: r._gap_task is None)
+
+
+def clock_at(monkeypatch, t):
+    monkeypatch.setattr(runner_mod, "_now", lambda: t)
+
+
+async def test_price_gap_replays_missed_sl(session_factory, monkeypatch):
+    clock_at(monkeypatch, T0 + 900)
+    r, feed, notifier, hub = make_runner(session_factory)
+    t = r.ai_broker.open(order(), "FIRST", 24, T0)
+    await r.on_price(PRICE, T0)
+    feed.candles["Min1"] = dip(T0, T0 + 900, 99_000.0)
+    await r.on_price(PRICE, T0 + 900)  # 15 menit tanpa harga, sekarang sudah kembali di atas SL
+    await wait_synced(r)
+    t = reload(session_factory, t.id)
+    assert t.status == "CLOSED" and t.exit_reason == "SL"
+    assert any("kena SL" in m and m.endswith("\nTerjadi saat data harga putus") for m in notifier.sent)
+    assert [c for c in r.ai.calls if c[0] == "tick"] == [("tick", PRICE, T0), ("tick", PRICE, T0 + 900)]
+
+
+async def test_price_gap_covers_the_running_minute(session_factory, monkeypatch):
+    clock_at(monkeypatch, T0 // 60 * 60 + 640)
+    r, feed, *_ = make_runner(session_factory)
+    t = r.ai_broker.open(order(), "FIRST", 24, T0)
+    await r.on_price(PRICE, T0)
+    back = T0 // 60 * 60 + 640  # 40 detik di dalam menit yang belum tutup
+    feed.candles["Min1"] = flat("Min1", T0 // 60 * 60, back)
+    feed.candles["Min1"][-1] = Candle(back // 60 * 60, PRICE, PRICE, 99_000.0, PRICE, 1.0)
+    await r.on_price(PRICE, back)
+    await wait_synced(r)
+    t = reload(session_factory, t.id)
+    assert t.exit_reason == "SL" and t.closed_ts <= back
+
+
+async def test_short_silence_is_not_a_gap(session_factory, monkeypatch):
+    clock_at(monkeypatch, T0 + 60)
+    r, feed, *_ = make_runner(session_factory)
+    await r.on_price(PRICE, T0)
+    await r.on_price(PRICE, T0 + 60)
+    assert r.synced() and feed.requests == []
+
+
+async def test_gap_recovery_retries_and_holds_prices_meanwhile(session_factory, monkeypatch):
+    r, feed, notifier, _ = make_runner(session_factory)
+    fake_clock(monkeypatch)
+    t = r.ai_broker.open(order(), "FIRST", 24, T0)
+    await r.on_price(PRICE, T0)
+    good, tries, gate = feed.klines, [], asyncio.Event()
+
+    async def flaky(interval, start, end):
+        tries.append(1)
+        if len(tries) == 1:
+            raise RuntimeError("MEXC down")
+        await gate.wait()
+        return await good(interval, start, end)
+
+    feed.klines = flaky
+    feed.candles["Min1"] = dip(T0, T0 + 900, 99_000.0)
+    await r.on_price(PRICE, T0 + 900)
+    await until(lambda: len(tries) == 2)
+    await r.on_price(PRICE + 5, T0 + 901)  # belum boleh menyentuh broker: urutannya harus celah dulu
+    assert [c[2] for c in r.ai.calls] == [T0] and not r.synced() and r.price == PRICE + 5
+    with session_factory() as s:
+        assert get_state(s, "last_tick_ts") == T0  # restart di tengah pemulihan tetap mencakup celahnya
+    gate.set()
+    await wait_synced(r)
+    assert reload(session_factory, t.id).exit_reason == "SL"
+    assert [c[2] for c in r.ai.calls if c[0] == "tick"] == [T0, T0 + 900, T0 + 901]
+
+
+async def test_gap_candles_not_ready_are_retried(session_factory, monkeypatch):
+    r, feed, *_ = make_runner(session_factory)
+    fake_clock(monkeypatch)
+    t = r.ai_broker.open(order(), "FIRST", 24, T0)
+    await r.on_price(PRICE, T0)
+    full, good, tries = dip(T0, T0 + 900, 99_000.0), feed.klines, []
+
+    async def late(interval, start, end):
+        tries.append(1)
+        feed.candles["Min1"] = full[:5] if len(tries) == 1 else full
+        return await good(interval, start, end)
+
+    feed.klines = late
+    await r.on_price(PRICE, T0 + 900)
+    await wait_synced(r)
+    assert len(tries) == 2 and reload(session_factory, t.id).exit_reason == "SL"
+
+
+async def test_gap_recovery_gives_up_loudly_and_still_guards_position(session_factory, monkeypatch):
+    r, feed, notifier, _ = make_runner(session_factory)
+    fake_clock(monkeypatch)
+    t = r.ai_broker.open(order(), "FIRST", 24, T0)
+    await r.on_price(PRICE, T0)
+
+    async def down(*a):
+        raise RuntimeError("MEXC down")
+
+    feed.klines = down
+    await r.on_price(99_400.0, T0 + 900)  # SL tersentuh oleh harga live
+    await wait_synced(r)
+    assert sum("celah harga" in m for m in notifier.sent) == 1
+    assert ("tick", 99_400.0, T0 + 900) in r.ai.calls
+
+
+async def test_failed_startup_recovery_is_retried(session_factory, monkeypatch):
+    r, feed, notifier, _ = make_runner(session_factory)
+    now = T0 + 900
+    clock = {"t": now}
+
+    async def fake_sleep(s):
+        clock["t"] += s
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(runner_mod, "_now", lambda: clock["t"])
+    monkeypatch.setattr(runner_mod, "_sleep", fake_sleep)
+    monkeypatch.setattr(runner_mod, "JOBS", ())
+    t = r.ai_broker.open(order(), "FIRST", 24, T0)
+    set_last_tick(session_factory, T0)
+    feed.candles["Min1"] = dip(T0, now + 120, 99_000.0)
+    good, tries = feed.klines, []
+
+    async def flaky(interval, start, end):
+        if interval == "Min1":
+            tries.append(1)
+            if len(tries) == 1:
+                raise RuntimeError("MEXC down")
+        return await good(interval, start, end)
+
+    async def no_stream():
+        await asyncio.Event().wait()
+
+    feed.klines, r.stream.run = flaky, no_stream
+    await r.start()
+    try:
+        await wait_synced(r)
+        assert reload(session_factory, t.id).exit_reason == "SL"
+    finally:
+        await r.stop()
+
+
+async def test_timed_steps_wait_while_price_is_stale(session_factory, monkeypatch):
+    """Level T1 baru tidak boleh dipasang, dan AI tidak boleh ditanya, sebelum celah harga diperiksa."""
+    r, feed, *_ = make_runner(session_factory)
+    clock = {"t": T0}
+    monkeypatch.setattr(runner_mod, "_now", lambda: clock["t"])
+    waiting = asyncio.Event()
+
+    async def fake_sleep(s):
+        waiting.set()
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(runner_mod, "_sleep", fake_sleep)
+    await r.on_price(PRICE, T0)
+    clock["t"] = T0 + 900
+    feed.candles["Hour4"] = [Candle(NOW - (60 - i) * 14400, PRICE, PRICE + 100, PRICE - 100, PRICE, 1)
+                             for i in range(60)]
+    feed.candles["Min1"] = flat("Min1", T0 // 60 * 60, T0 + 900)
+    step = asyncio.create_task(r._four_hour_step(T0 + 900))
+    hour = asyncio.create_task(r._hour_step(T0 + 900))
+    await waiting.wait()
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert r.t1.armed() is None and not step.done() and not hour.done()
+    await r.on_price(PRICE, T0 + 900)
+    await asyncio.wait_for(asyncio.gather(step, hour), 2)
+    await r._drain_tasks()
+    assert r.t1.armed() is not None and any(c[0] == "hour" for c in r.ai.calls)
+
+
+async def test_clock_skew_does_not_stop_the_bot(session_factory, monkeypatch):
+    """Jam server 2 menit lebih cepat dari MEXC: harga tetap dianggap segar dan celah tetap bisa diperiksa."""
+    r, feed, *_ = make_runner(session_factory)
+    clock_at(monkeypatch, T0 + 120)
+    t = r.ai_broker.open(order(), "FIRST", 24, T0)
+    await r.on_price(PRICE, T0)
+    assert r.synced()
+    clock_at(monkeypatch, T0 + 900 + 120)
+    feed.candles["Min1"] = dip(T0, T0 + 900, 99_000.0)
+    await r.on_price(PRICE, T0 + 900)
+    await wait_synced(r)
+    assert r.synced() and reload(session_factory, t.id).exit_reason == "SL"
+
+
+# ---- umur candle ---------------------------------------------------------------------------------
+def context_feed(feed, now):
+    for iv, n in (("Min60", 260), ("Hour4", 260), ("Day1", 30)):
+        step = STEP[iv]
+        feed.candles[iv] = flat(iv, now // step * step - n * step, now)
+
+
+async def test_context_refetches_when_newest_candle_is_missing(session_factory, monkeypatch):
+    feed = FakeFeed()
+    fake_clock(monkeypatch)
+    now = T0 // 14400 * 14400 + 14400 + 5
+    context_feed(feed, now)
+    full, good, tries = feed.candles["Hour4"], feed.klines, []
+
+    async def late(interval, start, end):
+        if interval == "Hour4":
+            tries.append(1)
+            feed.candles["Hour4"] = full[:-2] if len(tries) == 1 else full  # -1 masih berjalan, -2 terbaru
+        return await good(interval, start, end)
+
+    feed.klines = late
+    seen = {}
+    monkeypatch.setattr(runner_mod, "build_market_context", lambda *a: seen.update(args=a) or {})
+    await LiveMarketView(feed, session_factory).context(now)
+    assert len(tries) == 2 and seen["args"][1][-1].time == now // 14400 * 14400 - 14400
+
+
+@pytest.mark.parametrize("interval", ["Min60", "Hour4", "Day1"])
+async def test_context_refuses_stale_candles(session_factory, monkeypatch, interval):
+    feed = FakeFeed()
+    fake_clock(monkeypatch)
+    now = T0 // 86400 * 86400 + 86400 + 5
+    context_feed(feed, now)
+    step = STEP[interval]
+    feed.candles[interval] = [c for c in feed.candles[interval] if c.time < now // step * step - step]
+    with pytest.raises(StaleCandles):
+        await LiveMarketView(feed, session_factory).context(now)
+
+
+async def test_t1_arm_is_not_built_from_stale_candles(session_factory, monkeypatch):
+    r, feed, notifier, _ = make_runner(session_factory)
+    fake_clock(monkeypatch)
+    now = T0 // 14400 * 14400 + 14400 + 5
+    feed.candles["Hour4"] = flat("Hour4", now // 14400 * 14400 - 100 * 14400, now // 14400 * 14400 - 14400)
+    with pytest.raises(StaleCandles):
+        await r._four_hour_step(now)
+    assert r.t1.armed() is None
+    assert sum("level T1" in m for m in notifier.sent) == 1
+
+
+async def test_stop_closes_notifier(session_factory):
+    r, _, notifier, _ = make_runner(session_factory)
+    await r.stop()
+    assert notifier.closed

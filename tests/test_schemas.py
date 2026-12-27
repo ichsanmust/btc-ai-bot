@@ -16,14 +16,14 @@ def test_entry_requires_levels_unless_no_trade():
         EntryDecision.model_validate({"action": "SHORT", "entry": 1, "stop_loss": 2, "reason": "x"})
 
 
-def test_reverse_only_with_close_now():
-    rev = {"action": "SHORT", "entry": 100, "stop_loss": 101, "take_profit": 98, "reason": "r"}
-    ok = ManageDecision.model_validate({"action": "CLOSE_NOW", "reverse": rev, "reason": "x"})
-    assert ok.reverse and ok.reverse.action == "SHORT"
-    with pytest.raises(ValidationError):
-        ManageDecision.model_validate({"action": "HOLD", "reverse": rev, "reason": "x"})
-    no = {"action": "NO_TRADE", "reason": "r"}
-    assert ManageDecision.model_validate({"action": "CLOSE_NOW", "reverse": no, "reason": "x"}).reverse is None
+@pytest.mark.parametrize("reverse", [{}, "SHORT", {"action": "SHORT", "entry": None},
+                                     {"action": "SHORT", "entry": 100, "stop_loss": float("nan"), "take_profit": 98},
+                                     {"action": "SHORT", "entry": 100, "stop_loss": 101, "take_profit": 98}])
+@pytest.mark.parametrize("action", ["CLOSE_NOW", "HOLD"])
+def test_reverse_never_blocks_a_decision(action, reverse):
+    """FLIP mati sejak 26 Des: isi `reverse`, rusak atau tidak, tidak boleh membatalkan perintah tutup."""
+    d = ManageDecision.model_validate({"action": action, "reverse": reverse, "reason": "x"})
+    assert d.action == action and "reverse" not in d.model_dump()
 
 
 def test_tighten_requires_new_sl():
@@ -50,9 +50,3 @@ def test_entry_rejects_non_finite(field, bad):
 def test_manage_rejects_non_finite_new_sl(bad):
     with pytest.raises(ValidationError):
         ManageDecision.model_validate({"action": "TIGHTEN_SL", "new_stop_loss": bad, "reason": "x"})
-
-
-def test_manage_rejects_non_finite_in_reverse():
-    rev = {"action": "SHORT", "entry": 100, "stop_loss": float("nan"), "take_profit": 98, "reason": "r"}
-    with pytest.raises(ValidationError):
-        ManageDecision.model_validate({"action": "CLOSE_NOW", "reverse": rev, "reason": "x"})

@@ -91,11 +91,11 @@ class EntryDecision(BaseModel):
 
 
 class ManageDecision(BaseModel):
+    """`reverse` (still in the prompt; FLIP is off since 2026-12-26) is ignored, so a broken one cannot void a close."""
     model_config = ConfigDict(allow_inf_nan=False)
 
     action: Literal["HOLD", "CLOSE_NOW", "PARTIAL_CLOSE", "TIGHTEN_SL", "RELEASE_TP"]
     new_stop_loss: float | None = None
-    reverse: EntryDecision | None = None
     reason: str = ""
 
     @field_validator("action", mode="before")
@@ -112,8 +112,4 @@ class ManageDecision(BaseModel):
     def _rules(self):
         if self.action == "TIGHTEN_SL" and (self.new_stop_loss is None or self.new_stop_loss <= 0):
             raise ValueError("new_stop_loss wajib untuk TIGHTEN_SL")
-        if self.reverse is not None and self.reverse.action == "NO_TRADE":
-            self.reverse = None
-        if self.reverse is not None and self.action != "CLOSE_NOW":
-            raise ValueError("reverse hanya boleh bersama CLOSE_NOW")
         return self

@@ -64,7 +64,10 @@ function problems(d, age) {
   if (age == null) bad.push("Belum ada harga masuk");
   else if (age > TICK_STALE_S) bad.push(`Harga tidak diperbarui sejak ${fmtCountdown(age)} lalu`);
   for (const [agent, last] of Object.entries(d.last)) {
-    if (last && last.status === "FAILED") bad.push(`${agent} gagal menjawab pukul ${fmtWib(last.ts)} WIB`);
+    if (last && last.status === "FAILED") {
+      bad.push(last.no_data ? `Cek ${agent} pukul ${fmtWib(last.ts)} WIB dilewati, data pasar gagal diambil`
+        : `${agent} gagal menjawab pukul ${fmtWib(last.ts)} WIB`);
+    }
   }
   if (!d.bot_enabled) warn.push("Bot nonaktif: tidak ada entry baru, posisi terbuka tetap dijaga");
   else if (d.next_ai.blocked) warn.push(`Entry ditahan. ${d.next_ai.blocked}`);

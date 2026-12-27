@@ -8,7 +8,7 @@ import math
 from sqlalchemy.orm import Session
 
 from bot import llm_connections, rules
-from bot.ai.agents import TREND_FILTER_MODEL
+from bot.ai.agents import NO_DATA_MODEL, TREND_FILTER_MODEL
 from bot.daily_brake import load_day_state
 from bot.engine import trigger_watcher as tw
 from bot.engine.runner import FEED_STALE_S, JOBS
@@ -58,6 +58,9 @@ def _trouble(s: Session, trade, settings: BotSettings, blocked: bool, done: dict
             q = q.filter(AIDecision.trade_id == trade.id)
         last = q.order_by(AIDecision.ts.desc(), AIDecision.id.desc()).first()
         if last is not None and last.status == "FAILED" and (managing or not blocked):
+            if last.model == NO_DATA_MODEL:
+                return "Data pasar gagal diambil", (f"Cek {name} pada {_hm(last.ts)} WIB dilewati. "
+                                                    "Dicoba lagi pada pengecekan berikutnya.")
             return "AI gagal menjawab", (f"{name} tidak mendapat jawaban yang bisa dipakai pada {_hm(last.ts)} WIB. "
                                          "Dicoba lagi pada pengecekan berikutnya.")
     failed = [j.label for j in JOBS if j.name not in MINOR_JOBS and done.get(j.name, {}).get("ok") is False]
@@ -158,6 +161,9 @@ def _stages_from_decision(d: AIDecision) -> dict:
         stages[sid] = {"state": state, "text": text, "ts": d.ts}
 
     manage = d.role == "MANAGE"
+    if d.model == NO_DATA_MODEL:
+        put("data", "stop", "Data pasar gagal diambil")
+        return stages
     put("data", "pass", "Lengkap")
     if not manage:
         put("brake", "pass", "Lolos")

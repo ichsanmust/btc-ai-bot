@@ -97,11 +97,11 @@ class T1Baseline:
             self.hub.publish("activity", activity(self.label, text, ts, trade_id=trade_id))
             trace_call(self.trace, "event", "order", text.split("\n")[0], ts)
 
-    def replay_candle(self, c: Candle) -> list[BrokerEvent]:
+    def replay_candle(self, c: Candle, end: int | None = None) -> list[BrokerEvent]:
         """Recovery from a 1m candle: exits for an open trade, else a fill at the gap-aware stop price.
         A candle touching both stops does not fill (order of prices unknown). Silent: no Telegram."""
         if self.broker.active_trade() is not None:
-            events = self.broker.replay_candle(c)
+            events = self.broker.replay_candle(c, end)
         else:
             events = []
             arm = self._arm

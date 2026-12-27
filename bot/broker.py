@@ -227,9 +227,10 @@ class PaperBroker:
             t.funding_usdt += _dir(t) * rate * t.qty_open * price
             s.commit()
 
-    def replay_candle(self, c: Candle) -> list[BrokerEvent]:
-        """Recovery from a 1m candle, pessimistic: liquidation/SL before TP; SL wins a same-candle tie."""
-        end = c.time + 60
+    def replay_candle(self, c: Candle, end: int | None = None) -> list[BrokerEvent]:
+        """Recovery from a 1m candle, pessimistic: liquidation/SL before TP; SL wins a same-candle tie.
+        `end`: when the candle was read, for one that is still running."""
+        end = c.time + 60 if end is None else end
         with self.session_factory() as s:
             t = self._active(s)
             if t is None:

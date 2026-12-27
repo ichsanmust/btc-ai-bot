@@ -56,6 +56,10 @@ class FakeAgent:
         self.details[decision_id] = guard_detail
 
 
+    def record_no_data(self, role, trigger, reason, ts, trade_id=None):
+        self.no_data = getattr(self, "no_data", []) + [(role, trigger, trade_id)]
+
+
 class FakePM(FakeAgent):
     async def decide(self, *args, **kw):
         self.calls.append(kw)
@@ -87,6 +91,10 @@ class FakeMarket:
 class RecNotifier:
     def __init__(self):
         self.sent: list[str] = []
+        self.closed = False
+
+    async def close(self):
+        self.closed = True
 
     def configure(self, token, chat_id):
         self.configured = (token, chat_id)
@@ -199,21 +207,36 @@ async def test_brakes_block_after_three_losses(rig):
     assert db["active"] is True and db["reason"] == "losing_streak" and db["max_losing_streak"] == 3
 
 
-async def test_close_now_with_reverse_only_closes(rig):
-    """FLIP dimatikan: usulan balik arah diabaikan, posisi tetap ditutup dan tidak ada order baru."""
-    runner, broker, ea, pm, notifier, *_ = rig
-    first = await open_long(runner, ea)
-    rev = EntryDecision(action="SHORT", entry=99_000, stop_loss=99_700, take_profit=97_600, reason="balik")
-    pm.answers.append(manage("CLOSE_NOW", reverse=rev))
-    await runner.on_hour_close(T0 + 3600, 99_000)
-    with runner.session_factory() as s:
-        assert s.query(Trade).count() == 1
-        assert s.get(Trade, first.id).exit_reason == "AI_CLOSE"
-    assert broker.active_trade() is None
-    assert pm.marks[1001] == ("ACCEPTED", None)
-    assert len(ea.calls) == 1
-    assert any(": ditutup Position Manager" in m for m in notifier.sent)
-    assert not any("balik ke" in m for m in notifier.sent)
+async def test_failed_market_data_is_recorded_and_announced(rig):
+    runner, broker, ea, pm, notifier, _, market = rig
+    good = market.context
+
+    async def down(now):
+        raise RuntimeError("MEXC down")
+
+    market.context = down
+    for h in (0, 1):
+        with pytest.raises(RuntimeError):
+            await runner.on_hour_close(T0 + h * 3600, PRICE)
+    assert ea.no_data == [("ENTRY", "HOUR_CLOSE", None)] * 2 and ea.calls == []
+    assert [m for m in notifier.sent if "data pasar" in m] == [
+        "Error: data pasar gagal diambil, cek AI dilewati"]  # sekali per gangguan
+    market.context = good
+    await runner.on_hour_close(T0 + 2 * 3600, PRICE)
+    assert notifier.sent[-1] == "Data pasar pulih, cek AI jalan lagi"
+
+
+async def test_failed_market_data_while_managing(rig):
+    runner, broker, ea, pm, notifier, _, market = rig
+    t = await open_long(runner, ea)
+
+    async def down(now):
+        raise RuntimeError("MEXC down")
+
+    market.context = down
+    with pytest.raises(RuntimeError):
+        await runner.on_hour_close(T0 + 3600, PRICE)
+    assert pm.no_data == [("MANAGE", "HOUR_CLOSE", t.id)] and pm.calls == []
 
 
 def spike_candles(now):

@@ -93,6 +93,7 @@ class AIRunner:
         self._busy = asyncio.Lock()  # one agent decision at a time
         self.current: dict | None = None  # LLM call in flight, for the dashboard's Status card
         self._tasks: set[asyncio.Task] = set()
+        self._no_data = False  # kegagalan data pasar sudah dikabarkan
         self._trend_skip_state: tuple[str, str] | None = None  # last (trend_4h, trend_1d) skipped, for activity
         with session_factory() as s:
             self._pending = get_state(s, "pending_reentry")
@@ -208,7 +209,7 @@ class AIRunner:
         self._trace("stage", "brake", "pass", "Lolos", now)
         mode = "REENTRY" if category == "REENTRY" else "ENTRY"
         self._trace("stage", "data", "run", "", now)
-        context = await self.market.context(now)
+        context = await self._context(self.entry_agent, mode, trigger, now)
         self._trace("stage", "data", "pass", "Lengkap", now)
         tf = context["trend_filter"]
         if tf["allowed"] is None:
@@ -291,7 +292,7 @@ class AIRunner:
         msgs = [("Entry Agent", fmt_order(t), now, t.id, True)]
         if t.status == "OPEN":
             msgs.append(("Paper Broker", fmt_filled(t), now, t.id, True))
-        self._publish_position()
+        self.publish_position()
         await self._emit(msgs)
         return t, None, None
 
@@ -330,7 +331,7 @@ class AIRunner:
             settings = load_settings(s)
         model = self._model(settings)
         self._trace("stage", "data", "run", "", now)
-        context = await self.market.context(now)
+        context = await self._context(self.position_manager, "MANAGE", trigger, now, t.id)
         self._trace("stage", "data", "pass", "Lengkap", now)
         self._trace("stage", "manage", "run", "", now)
         d, did = await self._ask("Position Manager", trigger, model, now, t.id, self.position_manager.decide(
@@ -359,8 +360,8 @@ class AIRunner:
         msgs += self._event_msgs([ev])
         self.position_manager.mark(did, "ACCEPTED")
         self._counterfactual(t.id, d.action, now)
-        self._publish_position()
-        await self._emit(msgs)  # `reverse` sengaja diabaikan: balik arah (FLIP) dimatikan sejak 2026-12-26
+        self.publish_position()
+        await self._emit(msgs)
 
     def _apply(self, trade_id: int, d, did: int, trigger: str, price: float,
                now: int) -> tuple[str | None, dict | None, BrokerEvent | None]:
@@ -406,7 +407,7 @@ class AIRunner:
     # ---- broker events ---------------------------------------------------
     async def _handle_events(self, events: list[BrokerEvent]) -> None:
         msgs = self._event_msgs(events)
-        self._publish_position()
+        self.publish_position()
         await self._emit(msgs)
 
     def _event_msgs(self, events: list[BrokerEvent]) -> list[tuple]:
@@ -456,6 +457,22 @@ class AIRunner:
             self.hub.publish("process", {"ai": None})
 
     # ---- context ---------------------------------------------------------
+    async def _context(self, agent, role: str, trigger: str, now: int, trade_id: int | None = None) -> dict:
+        """Market Context; a failed fetch is logged as a FAILED decision and announced once per outage."""
+        try:
+            context = await self.market.context(now)
+        except Exception as e:
+            self._trace("stage", "data", "stop", "Data pasar gagal diambil", now)
+            agent.record_no_data(role, trigger, f"Data pasar gagal diambil: {e}", now, trade_id)
+            if not self._no_data:
+                self._no_data = True
+                await self.notifier.send(fmt_error("data pasar gagal diambil, cek AI dilewati"))
+            raise
+        if self._no_data:
+            self._no_data = False
+            await self.notifier.send("Data pasar pulih, cek AI jalan lagi")
+        return context
+
     def _model(self, settings: BotSettings) -> str:
         return settings.llm_model  # ditulis bersama koneksi LLM aktif
 
@@ -552,7 +569,7 @@ class AIRunner:
     def _trace(self, method: str, *args) -> None:
         trace_call(self.trace, method, *args)
 
-    def _publish_position(self) -> None:
+    def publish_position(self) -> None:
         t = self.broker.active_trade()
         data = None if t is None else {k: getattr(t, k) for k in _TRADE_FIELDS}
         self.hub.publish("position", {"account": ACCOUNT, "trade": data})

@@ -1,12 +1,14 @@
+import asyncio
 import json
 import logging
 from types import SimpleNamespace
+from urllib.parse import parse_qs
 
 import httpx
 
 from bot.ai.schemas import EntryDecision, ManageDecision
 from bot.engine.ai_runner import CLOSE_KINDS
-from bot.notifier import (Notifier, payload, fmt_brakes, fmt_closed, fmt_error, fmt_expired, fmt_filled,
+from bot.notifier import (Notifier, QueuedNotifier, payload, fmt_brakes, fmt_closed, fmt_error, fmt_expired, fmt_filled,
                           fmt_hold, fmt_manage, fmt_order, fmt_rejected, fmt_tp_released)
 
 TOKEN = "123456:SECRET-TOKEN"
@@ -68,8 +70,6 @@ def test_fmt_manage():
     assert m("TIGHTEN_SL", new_stop_loss=100500) == \
         "AI LONG #7: SL diperketat ke 100,500\nPosition Manager: kunci profit"
     assert m("CLOSE_NOW").startswith("AI LONG #7: ditutup Position Manager\n")
-    rev = EntryDecision(action="SHORT", entry=100, stop_loss=110, take_profit=80)
-    assert m("CLOSE_NOW", reverse=rev).startswith("AI LONG #7: ditutup Position Manager\n")  # FLIP dimatikan
     assert m("PARTIAL_CLOSE").startswith("AI LONG #7: tutup 50%\n")
     assert m("RELEASE_TP").startswith("AI LONG #7: TP dilepas\n")
     assert fmt_tp_released(trade()) == "AI LONG #7: trailing aktif, SL 99,000\nTP awal: 102,000 (dilepas)"
@@ -164,3 +164,49 @@ def test_fmt_rejected_and_brakes_with_detail():
     assert fmt_brakes("daily_loss", dict(pnl_pct=-5.2, max_pct=-5)) == \
         "AI: entry ditahan Daily Brake\nPnL hari ini −5.20%, batas −5%"
     assert fmt_brakes("daily_loss") == fmt_brakes("daily_loss", None)
+
+
+# ---- antrean kirim -------------------------------------------------------------------------------
+async def test_queued_send_returns_before_telegram_answers():
+    gate, got = asyncio.Event(), []
+
+    async def slow(request):
+        await gate.wait()
+        got.append(parse_qs(request.content.decode())["text"][0])
+        return httpx.Response(200)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(slow)) as http:
+        n = QueuedNotifier("t", "1", http=http)
+        await asyncio.wait_for(n.send("satu"), 0.2)
+        await asyncio.wait_for(n.send("dua"), 0.2)
+        assert got == []
+        gate.set()
+        await n.close()
+    assert [t.split("\n")[1] for t in got] == ["satu", "dua"]
+
+
+async def test_queue_close_gives_up_when_telegram_hangs():
+    async def hang(request):
+        await asyncio.Event().wait()
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(hang)) as http:
+        n = QueuedNotifier("t", "1", http=http, close_timeout=0.05)
+        await n.send("x")
+        await asyncio.wait_for(n.close(), 1)
+
+
+async def test_queue_drops_oldest_when_full():
+    gate, got = asyncio.Event(), []
+
+    async def slow(request):
+        await gate.wait()
+        got.append(parse_qs(request.content.decode())["text"][0].split("\n")[1])
+        return httpx.Response(200)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(slow)) as http:
+        n = QueuedNotifier("t", "1", http=http, maxsize=2)
+        for t in ("a", "b", "c"):
+            await n.send(t)
+        gate.set()
+        await n.close()
+    assert got == ["b", "c"]

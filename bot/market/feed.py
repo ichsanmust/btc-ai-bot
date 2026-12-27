@@ -43,6 +43,20 @@ def closed_only(candles: list[Candle], step: int, now: int) -> list[Candle]:
     return [c for c in candles if c.time + step <= now]
 
 
+class StaleCandles(Exception):
+    """The newest closed candle is not in MEXC's answer yet."""
+
+
+def check_fresh(closed: list[Candle], step: int, now: int) -> None:
+    """Raise unless `closed` ends with the candle that closed most recently."""
+    if not closed or now - (closed[-1].time + step) >= step:
+        raise StaleCandles(f"candle {step}s terbaru belum tersedia")
+
+
+def has_holes(candles: list[Candle], step: int) -> bool:
+    return any(b.time - a.time != step for a, b in zip(candles, candles[1:]))
+
+
 class MarketFeed:
     def __init__(self, base_url: str, http: httpx.AsyncClient | None = None):
         self._base = base_url.rstrip("/")
