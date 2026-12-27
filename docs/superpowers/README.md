@@ -83,3 +83,4 @@ Bug fix:
 | 2026-12-28 | Login bisa dikunci orang lain, data live tetap mengalir setelah logout | [login-dan-websocket](fixes/2026-12-28-login-dan-websocket.md) | Aktif di VPS sejak 28 Des 05:46 | `26aacbd`..`0e1907e` |
 | 2026-12-28 | Entry Agent selalu NO_TRADE karena menilai tren harian berbeda dari kode | [tren-harian-prompt](fixes/2026-12-28-tren-harian-prompt.md) | Aktif di VPS sejak 28 Des 05:04 (tanpa replay) | `bb8fc21` |
 | 2026-12-28 | SL dan TP terlewat saat harga putus, Telegram menahan harga, `CLOSE_NOW` gugur karena `reverse`, cek AI hilang tanpa kabar | [celah-harga-dan-cek-ai](fixes/2026-12-28-celah-harga-dan-cek-ai.md) | Aktif di VPS sejak 28 Des 05:46 | `f50234c`..`01ff505` |
+| 2026-12-28 | Funding saat bot mati tidak dicatat, exit pemulihan terlalu bagus, Position Manager dipanggil tanpa perlu | [funding-dan-hitungan](fixes/2026-12-28-funding-dan-hitungan.md) | Diperbaiki di branch, belum aktif | `adf7230`, `f7ea114` |
