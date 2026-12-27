@@ -3,6 +3,7 @@
 export const PALETTE = {
   bg: "#000000", card: "#131312", surface: "#1e1e1c", line: "#33322e", text: "#eeece6", muted: "#969187",
   up: "#1fd17f", down: "#ff5a4f", accent: "#f7931a", manage: "#b794ff",
+  soft: "#bfbbb1", lineStrong: "#524f48",
   grid: "rgba(238, 236, 230, 0.05)",
   upVol: "rgba(31, 209, 127, 0.3)", downVol: "rgba(255, 90, 79, 0.3)",
 };

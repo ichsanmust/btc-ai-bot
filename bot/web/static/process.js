@@ -1,5 +1,6 @@
 // Halaman Proses: apa yang sedang dikerjakan bot. Hanya membaca; judul keadaan selalu dari server (/api/process).
 import { infoIcon } from "/static/info.js";
+import { ORBITS } from "/static/scene-common.js";
 import { FIELDS } from "/static/setting-fields.js";
 import { api, connectWs, el, fmtPrice, fmtR, fmtWib, initShell } from "/static/shell.js";
 
@@ -9,8 +10,9 @@ const POSITION_MS = 10000;  // R dan jarak pemicu disegarkan paling cepat tiap s
 const MAX_ROWS = 50;
 const MAX_RUNS = 10;
 const NEW_RULE_S = 7 * 86400;
-// Berkas ruang kontrol, dicoba berurutan (3D lalu 2D). Selama kosong, kotaknya tetap tersembunyi.
-const SCENE_MODULES = [];
+// Ruang kontrol, dicoba berurutan: 3D, lalu 2D bila WebGL tidak ada atau Three.js gagal dimuat.
+const SCENE_MODULES = ["/static/process-scene.js", "/static/process-scene-2d.js"];
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 const HEADLINE_LABEL = { problem: "Masalah", ai: "AI menjawab", off: "Nonaktif", blocked: "Ditahan",
   position: "Posisi terbuka", order: "Order menunggu", wait: "Menunggu" };
@@ -41,6 +43,7 @@ const view = {
   openGroups: new Set(),
   drawn: {},        // bagian -> JSON terakhir yang digambar
   scene: null,
+  scenePaused: false,  // tombol "Jeda gambar"
 };
 
 const serverNow = () => Math.floor(Date.now() / 1000 + view.offset);
@@ -123,6 +126,7 @@ function renderConnection() {
   setText($("conn"), text);
   document.querySelector(".proses").classList.toggle("is-stale", !view.connected);
   renderCountdown();
+  syncScene();
 }
 
 // ---- tahap keputusan ----------------------------------------------------------------
@@ -249,10 +253,14 @@ function runRow(key, run) {
     sub: [`Pengecekan ${triggerLabel(run.trigger)}`, passed.length ? `lolos ${passed.join(", ")}` : ""].filter(Boolean).join(", ") };
 }
 
-/** Kejadian AI dan aturan milik sebuah run sudah diwakili baris run itu. */
+/** Kejadian yang sudah diwakili baris sebuah run: AI, aturan, dan "pengecekan per jam selesai" (bukan yang gagal). */
 function inRun(e) {
-  if (e.kind !== "ai" && e.kind !== "rule") return false;
-  return [...view.runs.values()].some((r) => e.ts >= r.started_ts && e.ts <= r.ended_ts);
+  const runs = [...view.runs.values()];
+  if (e.kind === "ai" || e.kind === "rule") return runs.some((r) => e.ts >= r.started_ts && e.ts <= r.ended_ts);
+  const hourly = view.data.jobs.find((j) => j.name === "1h");
+  if (e.kind !== "job" || !hourly || e.text !== `${hourly.label} selesai`) return false;
+  // pekerjaan dicatat selesai setelah run-nya, termasuk kirim notifikasi
+  return runs.some((r) => r.trigger === "HOUR_CLOSE" && e.ts >= r.started_ts && e.ts <= r.ended_ts + 300);
 }
 
 function timelineRows() {
@@ -386,7 +394,10 @@ function renderJobNext() {
   for (const j of view.data?.jobs || []) {
     while (j.every > 0 && j.next_ts <= now) j.next_ts += j.every;
     const node = jobNodes.get(j.name)?.next;
-    if (node) setText(node, view.connected ? `dalam ${clock(j.next_ts - now)}` : "berhenti");
+    const text = view.connected ? `dalam ${clock(j.next_ts - now)}` : "berhenti";
+    if (node) setText(node, text);
+    const orbit = legendNodes.get(j.name);
+    if (orbit) setText(orbit.next, text);
   }
 }
 
@@ -400,25 +411,73 @@ function renderUpdates() {
     : [el("li", { class: "empty", text: "Belum ada aturan yang berubah sejak menu ini dipasang." })]));
 }
 
-// ---- ruang kontrol (diisi Task 5) ------------------------------------------------------
-async function startScene() {
-  for (const path of SCENE_MODULES) {
+// ---- ruang kontrol ----------------------------------------------------------------------
+const legendNodes = new Map();  // nama pekerjaan -> {next}
+
+/** Ikon cincin: menunjukkan orbit ke berapa (dari dalam) milik jadwal ini. */
+function ringIcon(index) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 20 20");
+  svg.setAttribute("aria-hidden", "true");
+  ORBITS.forEach((_, i) => {
+    const c = document.createElementNS(NS, "circle");
+    for (const [k, v] of [["cx", 10], ["cy", 10], ["r", 2.5 + i * 2.3]]) c.setAttribute(k, v);
+    if (i === index) c.setAttribute("class", "on");
+    svg.append(c);
+  });
+  return svg;
+}
+
+function renderLegend() {
+  legendNodes.clear();
+  $("scene-legend").replaceChildren(...ORBITS.flatMap((o, i) => {
+    const job = view.data.jobs.find((j) => j.name === o.job);
+    if (!job) return [];
+    const next = el("span", { class: "num muted" });
+    legendNodes.set(o.job, { next });
+    return el("li", { class: o.main ? "is-main" : null }, ringIcon(i), el("span", { text: job.label }), next);
+  }));
+  renderJobNext();
+}
+
+const aiBusy = () => view.data.headline.state === "ai" || !!view.ai;
+
+function syncScene() {
+  view.scene?.setPaused(view.scenePaused || !view.connected);
+  view.scene?.setBusy(view.connected && !!view.data && aiBusy());
+}
+
+async function loadScene(from = 0) {
+  for (let i = from; i < SCENE_MODULES.length; i++) {
     try {
-      const { createScene } = await import(path);
+      const { createScene } = await import(SCENE_MODULES[i]);
+      const canvas = $("scene").cloneNode();  // canvas yang sudah punya context tidak bisa dipakai jenis lain
+      $("scene").replaceWith(canvas);
       $("scene-box").hidden = false;
-      view.scene = createScene($("scene"), { jobs: view.data.jobs, now: serverNow, onStats: () => {} });
-      view.scene.setBusy(view.data.headline.state === "ai");
-      $("scene-pause").addEventListener("click", (ev) => {
-        const paused = ev.currentTarget.getAttribute("aria-pressed") !== "true";
-        ev.currentTarget.setAttribute("aria-pressed", String(paused));
-        view.scene.setPaused(paused);
+      view.scene = createScene(canvas, {
+        jobs: view.data.jobs,
+        now: () => Date.now() / 1000 + view.offset,
+        onStats: (stats) => { window.sceneStats = stats; },  // hanya untuk pengecekan, tidak ditampilkan
+        onLost: () => {
+          view.scene.destroy();
+          view.scene = null;
+          loadScene(i + 1);
+        },
       });
+      syncScene();
       return;
     } catch (e) {
-      $("scene-box").hidden = true;
       console.warn("scene:", e.message);
     }
   }
+  $("scene-box").hidden = true;
+}
+
+/** Dimuat setelah isi teks tergambar; requestAnimationFrame menunggu sampai tab terlihat. */
+function startScene() {
+  renderLegend();
+  requestAnimationFrame(() => setTimeout(loadScene, 0));
 }
 
 // ---- data --------------------------------------------------------------------------------
@@ -455,7 +514,7 @@ async function refetch() {
   renderJobs();
   renderUpdates();
   if (first) startScene();
-  else view.scene?.setBusy(data.headline.state === "ai");
+  else syncScene();
 }
 
 function refetchSoon() {
@@ -520,7 +579,7 @@ function onMessage({ type, data }) {
     onTrace(data);
   } else if (type === "process") {
     view.ai = data.ai;
-    view.scene?.setBusy(!!data.ai);
+    view.scene?.setBusy(!!data.ai);  // judul keadaan menyusul lewat ambil ulang
     renderLiveRow();
     refetchSoon();
   } else if (type === "position" || type === "status") {
@@ -545,6 +604,14 @@ $("rules-filter").addEventListener("click", (ev) => {
   }
   renderRules();
 });
+$("scene-pause").addEventListener("click", (ev) => {
+  view.scenePaused = !view.scenePaused;
+  ev.currentTarget.textContent = view.scenePaused ? "Putar gambar" : "Jeda gambar";
+  syncScene();
+});
+const showPause = () => { $("scene-pause").hidden = reduceMotion.matches; };  // gambar diam: tidak ada yang dijeda
+reduceMotion.addEventListener("change", showPause);
+showPause();
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refetch(); });
 setInterval(() => {
   if (document.hidden) return;

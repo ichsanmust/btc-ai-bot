@@ -140,3 +140,28 @@ def test_no_template_look():
         text = path.read_text()
         for bad in ("·", "&middot;", "&rarr;"):
             assert bad not in text, f"{bad} di {path.name}"
+
+
+def test_three_is_vendored():
+    vendor = STATIC / "vendor"
+    assert 'const t="170"' in (vendor / "three.module.min.js").read_text()
+    assert "MIT" in (vendor / "three.LICENSE").read_text()
+
+
+def test_three_only_loaded_by_the_scene():
+    """Three.js berat: hanya modul ruang kontrol yang memuatnya, dan modul itu dimuat lewat import()."""
+    for path in [*STATIC.glob("*.html"), *STATIC.glob("*.js")]:
+        if path.name != "process-scene.js":
+            assert "three.module" not in path.read_text(), path.name
+    js = (STATIC / "process.js").read_text()
+    assert "await import(" in js
+    assert not re.search(r'^import [^\n]*process-scene', js, re.M)
+    for name in ("process-scene.js", "process-scene-2d.js"):
+        assert f"/static/{name}" in js
+        assert "export function createScene(" in (STATIC / name).read_text(), name
+
+
+def test_js_has_no_cdn():
+    for path in STATIC.glob("*.js"):
+        urls = re.findall(r"""https?://[^\s"'`)]+""", path.read_text())
+        assert not [u for u in urls if re.search(r"cdn|unpkg|jsdelivr|cdnjs", u)], path.name

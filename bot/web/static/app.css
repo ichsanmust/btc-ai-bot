@@ -1226,7 +1226,14 @@ td.sub { padding-left: 28px; }
 .tl-live.is-active::after { background: var(--accent); border-color: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.35; } }
 .tl-item.is-new { animation: msgIn 200ms var(--ease); }
-.pr-scene canvas { display: block; width: 100%; height: 360px; touch-action: pan-y; }
+.pr-scene canvas { display: block; width: 100%; height: 320px; touch-action: pan-y; cursor: grab; }
+.pr-scene canvas:active { cursor: grabbing; }
+.pr-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; padding: 4px 18px 10px !important; }
+.pr-legend li { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 8px; align-content: start; font-size: var(--fs-xs); }
+.pr-legend svg { grid-row: span 2; width: 20px; height: 20px; margin-top: 2px; fill: none; stroke: var(--line-strong); stroke-width: 1; }
+.pr-legend circle.on { stroke: var(--text); stroke-width: 1.8; }
+.pr-legend .is-main circle.on { stroke: var(--accent); }
+.pr-scene-note { padding: 0 18px 14px; color: var(--muted); font-size: var(--fs-xs); }
 
 .pr-filter { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 18px 12px; }
 .pr-rules .set-group summary { padding: 0 18px; }
@@ -1259,6 +1266,7 @@ td.sub { padding-left: 28px; }
   .pr-right { grid-column: 2; grid-row: 1; }
   .pr-live { flex: 1 1 auto; }
   .pr-events { flex: 1 1 320px; height: 0; min-height: 320px; }
+  .pr-scene canvas { height: 360px; }
   /* tanpa gambar: keadaan selebar halaman, tahap dan aktivitas berjajar */
   .pr-top:has(#scene-box[hidden]) { align-items: stretch; }
   .pr-top:has(#scene-box[hidden]) .pr-col { display: contents; }
@@ -1291,6 +1299,10 @@ td.sub { padding-left: 28px; }
   .pr-kv { grid-template-columns: auto minmax(0, 1fr); }
   .pr-update { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; }
   .pr-update > :first-child { grid-column: 1 / -1; font-size: var(--fs-xs); }
+}
+/* iPhone (tegak dan mendatar): gambar lebih pendek supaya halaman tetap bisa digulir */
+@media (max-width: 767px), (max-height: 500px) {
+  .pr-scene canvas { height: 270px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .proses *, .proses *::before, .proses *::after { animation: none !important; transition: none !important; }
