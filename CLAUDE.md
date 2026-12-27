@@ -38,6 +38,8 @@
 - Setiap kali minta persetujuan merge atau push ke `main`, tanyakan ke pemilik repo: bot sudah di VPS atau masih di lokal?
 - **Masih di lokal:** tidak perlu file di `database/update/`. Kalau perubahannya menyentuh database, backup dulu (`.venv/bin/python scripts/db.py backup --full-only --out data/backups`). Pemasangan pertama di VPS memakai backup penuh. Perubahan struktur tetap lewat migrasi Alembic.
 - **Sudah di VPS:** setiap perubahan tabel, kolom, atau data wajib punya file bertanggal sampai menit di `database/update/`, dibuat dengan `.venv/bin/python scripts/db.py new <nama>` (struktur: buat migrasi Alembic dulu, lalu tambah `--revision <revisi>`). Aturan lengkap: [`database/README.md`](database/README.md). Update di VPS memakai Prompt 2 di [`docs/prompt-agent-vps.md`](docs/prompt-agent-vps.md).
+- **Deploy:** setiap kali ada yang siap di-deploy, tanya pemilik repo dulu: pemilik menjalankan Prompt 2 sendiri, atau Claude yang deploy dari laptop dengan langkah Prompt 2 yang sama. Izin satu deploy tidak berlaku untuk deploy berikutnya.
+- **Membaca data di VPS** (database, log, status): tanya pemilik repo dulu setiap kali, walau hanya membaca.
 - Repo ini publik: file `database/init/*_full.sql.gz`, `data/llm.key`, dan rahasia lain tidak boleh di-commit.
 
 ## Test
