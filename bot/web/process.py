@@ -19,6 +19,7 @@ from bot.settings_store import BotSettings, load_settings
 from bot.timeutil import fmt_wib, next_boundary
 from bot.web.status import BRAKE_LABEL, build_status
 
+MINOR_JOBS = {"oi", "equity", "counterfactual"}  # gagalnya cukup terlihat di Jadwal
 UNKNOWN = "Belum ada sejak bot start"
 TRIGGER_LABEL = {
     tw.HOUR_CLOSE: "cek per jam",
@@ -44,18 +45,22 @@ def ai_ready(s: Session) -> bool:
         return False
 
 
-def _trouble(s: Session, runner, trade, settings: BotSettings, done: dict) -> tuple[str, str] | None:
-    """AI atau pekerjaan yang terakhir kali gagal. Hanya agen yang sedang bertugas yang dinilai."""
+def _trouble(s: Session, trade, settings: BotSettings, blocked: bool, done: dict) -> tuple[str, str] | None:
+    """AI atau pekerjaan utama yang terakhir kali gagal. Hanya agen yang sedang bertugas yang dinilai, dari keputusan
+    terakhirnya: jam yang dilewati filter tren atau posisi baru menghapus kegagalan lama."""
     managing = trade is not None and trade.status == "OPEN"
     if managing or settings.bot_enabled:
         if not ai_ready(s):
             return "Koneksi AI belum siap", "AI tidak bisa dipanggil. Periksa koneksi AI di Setting."
-        agent = runner.ai.position_manager if managing else runner.ai.entry_agent
-        if agent.consecutive_failures > 0:
-            name = "Position Manager" if managing else "Entry Agent"
-            return "AI gagal menjawab", (f"{name} gagal {agent.consecutive_failures} kali berturut-turut. "
+        name = "Position Manager" if managing else "Entry Agent"
+        q = s.query(AIDecision).filter(AIDecision.agent == name)
+        if managing:
+            q = q.filter(AIDecision.trade_id == trade.id)
+        last = q.order_by(AIDecision.ts.desc(), AIDecision.id.desc()).first()
+        if last is not None and last.status == "FAILED" and (managing or not blocked):
+            return "AI gagal menjawab", (f"{name} tidak mendapat jawaban yang bisa dipakai pada {_hm(last.ts)} WIB. "
                                          "Dicoba lagi pada pengecekan berikutnya.")
-    failed = [j.label for j in JOBS if done.get(j.name, {}).get("ok") is False]
+    failed = [j.label for j in JOBS if j.name not in MINOR_JOBS and done.get(j.name, {}).get("ok") is False]
     if failed:
         return "Pekerjaan gagal", f"{', '.join(failed)}. Dicoba lagi pada jadwal berikutnya."
     return None
@@ -245,7 +250,7 @@ def build_process(s: Session, runner, now: int) -> dict:
         "now": now,
         "server_started_ts": runner.started_at,
         "headline": build_headline(status, runner.health(), trade, _reentry_until(runner, settings, now),
-                                   _trouble(s, runner, trade, settings, snap["jobs"])),
+                                   _trouble(s, trade, settings, bool(status["next_ai"]["blocked"]), snap["jobs"])),
         "run": _run(s, snap["run"]),
         "position": _position(runner, trade, now),
         "jobs": _jobs(snap["jobs"], now),

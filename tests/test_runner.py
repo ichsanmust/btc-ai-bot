@@ -1,5 +1,4 @@
 import asyncio
-from types import SimpleNamespace
 import math
 
 import pytest
@@ -63,7 +62,6 @@ class RecAI:
 
     def __init__(self):
         self.calls: list[tuple] = []
-        self.entry_agent = self.position_manager = SimpleNamespace(consecutive_failures=0)
 
     async def on_tick(self, price, now):
         self.calls.append(("tick", price, now))

@@ -6,6 +6,7 @@ import pytest
 
 from bot import rules
 from bot.config import Env
+from bot.engine.runner import JOBS
 from bot.models import AIDecision, Trade
 from bot.process_log import STAGES, ProcessLog
 from bot.settings_store import save_settings, set_state
@@ -40,8 +41,6 @@ def make(now=T0, *, health=None, atr=500.0, ticks=(), trace=None, **kw):
     r.started_at = now - 100
     r.market = SimpleNamespace(atr1h=lambda: atr)
     r.ai._ticks = list(ticks)
-    r.ai.entry_agent = SimpleNamespace(consecutive_failures=0)
-    r.ai.position_manager = SimpleNamespace(consecutive_failures=0)
     ok = {"status": "ok", "db": True, "feed_connected": True, "last_tick_age_s": 1, "loops_ok": True}
     r.health = lambda: ok | (health or {})
     return r
@@ -101,15 +100,28 @@ def test_headline_ai(session_factory):
 
 
 def test_headline_problem_when_ai_fails(session_factory):
-    r = make()
-    r.ai.entry_agent.consecutive_failures = 2
-    h = build(session_factory, r)["headline"]
-    assert h["state"] == "problem" and "Entry Agent gagal 2 kali" in h["detail"]
-    r = make(ai_trade=trade())  # yang bertugas sekarang Position Manager
-    r.ai.entry_agent.consecutive_failures = 2
-    assert build(session_factory, r)["headline"]["state"] == "position"
-    r.ai.position_manager.consecutive_failures = 1
-    assert "Position Manager gagal 1 kali" in build(session_factory, r)["headline"]["detail"]
+    with session_factory() as s:
+        add_decision(s, action="FAILED", status="FAILED")
+        s.commit()
+    h = build(session_factory, make())["headline"]
+    assert h["state"] == "problem" and "Entry Agent" in h["detail"]
+    # yang bertugas sekarang Position Manager
+    assert build(session_factory, make(ai_trade=trade()))["headline"]["state"] == "position"
+    with session_factory() as s:  # jam berikutnya dilewati filter tren: kegagalan lama tidak lagi berlaku
+        add_decision(s, ts=T0 - 30, model="trend-filter")
+        s.commit()
+    assert build(session_factory, make())["headline"]["state"] == "wait"
+
+
+def test_manager_failure_counts_only_for_its_own_position(session_factory):
+    with session_factory() as s:
+        add_decision(s, agent="Position Manager", action="FAILED", status="FAILED", trade_id=6)
+        s.commit()
+    assert build(session_factory, make(ai_trade=trade()))["headline"]["state"] == "position"
+    with session_factory() as s:
+        add_decision(s, ts=T0 - 30, agent="Position Manager", action="FAILED", status="FAILED", trade_id=7)
+        s.commit()
+    assert "Position Manager" in build(session_factory, make(ai_trade=trade()))["headline"]["detail"]
 
 
 def test_headline_problem_without_ai_connection(session_factory, monkeypatch):
@@ -122,10 +134,11 @@ def test_headline_problem_without_ai_connection(session_factory, monkeypatch):
 
 def test_headline_problem_when_job_fails_until_it_succeeds(session_factory):
     trace = ProcessLog()
-    trace.job("equity", T0 - 60, False)
+    trace.job(JOBS[0].name, T0 - 60, False)
     h = build(session_factory, make(trace=trace))["headline"]
-    assert h["title"] == "Pekerjaan gagal" and "Catat saldo" in h["detail"]
-    trace.job("equity", T0 - 30, True)
+    assert h["title"] == "Pekerjaan gagal" and JOBS[0].label in h["detail"]
+    trace.job(JOBS[0].name, T0 - 30, True)
+    trace.job("equity", T0 - 30, False)  # pekerjaan kecil cukup di Jadwal
     assert build(session_factory, make(trace=trace))["headline"]["state"] == "wait"
 
 

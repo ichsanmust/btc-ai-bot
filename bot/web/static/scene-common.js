@@ -105,7 +105,7 @@ export function qualityGovernor() {
       good = 0;
       if (++slow < 2) return null;
       slow = 0;
-      steps += 1;
+      steps = Math.min(steps + 1, 2);  // hanya ada dua tingkat penurunan
       return "down";
     }
     slow = 0;
