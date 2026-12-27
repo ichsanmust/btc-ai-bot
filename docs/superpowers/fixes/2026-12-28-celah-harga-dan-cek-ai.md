@@ -14,7 +14,7 @@ Ditemukan lewat pemeriksaan kode, bukan dari kerugian yang sudah terjadi. Semua 
 ## Perbaikan
 
 - **Celah harga** ([`bot/engine/runner.py`](../../../bot/engine/runner.py)): bila harga diam lebih dari 60 detik, candle 1 menit di jeda itu diputar ulang dulu, dan harga baru ditahan sampai selesai. Gagal: dicoba lagi tiap 5 detik. Setelah harga kembali 5 menit dan candle tetap tidak didapat, harga diproses lagi dan Telegram memberi tahu bahwa SL dan TP di jeda itu mungkin terlewat.
-- **Perubahan tidak diadu dengan harga lama:** jawaban AI, trailing, dan level T1 baru dijalankan pada harga live berikutnya. Entry yang ditanyakan sebelum harga putus dibatalkan (`price_gap`). Candle dari sebelum SL, order, atau level T1 berubah tidak dipakai; bila perubahan terjadi di tengah candle, hanya harga tutupnya yang dipakai.
+- **Perubahan tidak diadu dengan harga lama:** jawaban AI, trailing, dan level T1 baru dijalankan pada harga live berikutnya. Entry yang ditanyakan sebelum harga putus dibatalkan (`price_gap`), dan untuk posisi yang masih terbuka AI ditanya ulang dengan data baru. Cek per jam yang tertahan selama gangguan memakai jam, candle, dan ATR setelah harga kembali. Candle dari sebelum SL, order, atau level T1 berubah tidak dipakai; bila perubahan terjadi di tengah candle, hanya harga tutupnya yang dipakai.
 - **Funding** yang jatuh di dalam celah dibebankan pada waktunya, sebelum posisi keluar.
 - **Telegram** ([`bot/notifier.py`](../../../bot/notifier.py)): dikirim lewat antrean terpisah, urut, maksimal 200 pesan, dan dihabiskan paling lama 5 detik saat bot berhenti.
 - **`reverse`** ([`bot/ai/schemas.py`](../../../bot/ai/schemas.py)): diabaikan sepenuhnya. Prompt sengaja tidak diubah.
@@ -29,8 +29,12 @@ Ditemukan lewat pemeriksaan kode, bukan dari kerugian yang sudah terjadi. Semua 
 ## Verifikasi
 
 - Test: [`tests/test_price_gap.py`](../../../tests/test_price_gap.py) dan tambahan di `test_runner.py`, `test_ai_runner.py`, `test_notifier.py`, `test_schemas.py`, `test_agents.py`. Seluruh test lulus.
-- Diperiksa terpisah dua kali. Putaran pertama menemukan perubahan di tengah celah yang bisa menutup posisi secara salah; itu diperbaiki di commit kedua.
+- Diperiksa terpisah dua kali. Putaran pertama menemukan perubahan di tengah celah yang bisa menutup posisi secara salah, putaran kedua menemukan cek per jam yang memakai jam lama setelah gangguan panjang. Keduanya sudah diperbaiki dengan test; perbaikan terakhir tidak diperiksa ulang oleh pemeriksa terpisah.
 - Belum pernah dicoba dengan gangguan MEXC yang sebenarnya.
+
+## Yang belum ditangani
+
+- Funding yang jatuh saat bot mati tidak dibebankan, dan celah yang melewati dua waktu funding hanya membebankan yang pertama.
 
 ## Yang dipantau setelah aktif
 
