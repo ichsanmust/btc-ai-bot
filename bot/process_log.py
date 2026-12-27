@@ -11,6 +11,8 @@ log = logging.getLogger(__name__)
 # Urutan sama dengan urutan pemeriksaan di AIRunner.
 STAGES = (("brake", "Daily Brake"), ("data", "Data pasar"), ("trend", "Filter tren"), ("entry", "Entry Agent"),
           ("guard", "Risk Guard"), ("manage", "Position Manager"))
+# Tahap yang tidak pernah dilewati sebuah jenis pengecekan: langsung "skip", bukan "wait".
+UNUSED = {"entry": ("manage",), "manage": ("brake", "trend", "entry")}
 MAX_EVENTS = 50
 
 
@@ -35,7 +37,8 @@ class ProcessLog:
     def begin(self, kind: str, trigger: str, now: int) -> None:
         with self._lock:
             self._run = {"kind": kind, "trigger": trigger, "started_ts": now, "ended_ts": None,
-                         "stages": {sid: {"state": "wait", "text": "", "ts": None} for sid, _ in STAGES}}
+                         "stages": {sid: {"state": "skip" if sid in UNUSED.get(kind, ()) else "wait", "text": "",
+                                         "ts": None} for sid, _ in STAGES}}
             data = self._copy_run()
         self._publish({"run": data})
 

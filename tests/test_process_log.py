@@ -20,7 +20,8 @@ def test_stages_reset_and_unvisited_become_skipped():
     p.begin("manage", "HOUR_CLOSE", 200)
     run = p.snapshot()["run"]
     assert run["kind"] == "manage" and run["ended_ts"] is None
-    assert {st["state"] for st in run["stages"].values()} == {"wait"}
+    assert {k: st["state"] for k, st in run["stages"].items()} == {
+        "brake": "skip", "data": "wait", "trend": "skip", "entry": "skip", "guard": "wait", "manage": "wait"}
 
 
 def test_stage_cut_short_by_error_is_stopped():
