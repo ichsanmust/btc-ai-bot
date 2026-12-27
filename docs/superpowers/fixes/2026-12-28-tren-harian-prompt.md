@@ -1,6 +1,6 @@
 # Entry Agent selalu menolak karena menilai tren harian berbeda dari kode
 
-Status: Diperbaiki (2026-12-28; belum aktif di bot yang jalan; tanpa replay, keputusan pemilik)
+Status: Diperbaiki (2026-12-28; aktif di VPS sejak 28 Des 05:04 WIB; tanpa replay, keputusan pemilik)
 
 - **Gejala:** 27 Des 11:00 sampai 28 Des 04:00 WIB, Claude Haiku 5.5 menjawab NO_TRADE 18 dari 18 kali (#211 sampai #228), semuanya dengan alasan tren 1d tidak searah. Di 18 jam itu filter tren di kode menilai 4h dan 1d naik dan hanya mengizinkan LONG. Angka yang dikutip AI benar semua. Pada 24 sampai 25 Des, Qwen juga menolak 10 dari 12 kali saat kode menilai naik tetapi candle harian terakhir tidak lebih tinggi dari hari sebelumnya, walau alasannya beragam.
 - **Akar masalah:** definisi tren 1d berbeda. Kode ([`bot/market/trend.py`](../../../bot/market/trend.py)) membandingkan candle harian terakhir dengan 2 hari sebelumnya (26 Des dengan 24 Des: naik). Prompt hanya menulis "beberapa hari terakhir naik", sehingga AI membandingkan dengan hari sebelumnya (26 Des dengan 25 Des: turun).
