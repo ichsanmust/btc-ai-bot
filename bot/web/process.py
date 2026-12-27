@@ -7,7 +7,7 @@ import math
 
 from sqlalchemy.orm import Session
 
-from bot import rules
+from bot import llm_connections, rules
 from bot.ai.agents import TREND_FILTER_MODEL
 from bot.daily_brake import load_day_state
 from bot.engine import trigger_watcher as tw
@@ -15,7 +15,7 @@ from bot.engine.runner import FEED_STALE_S, JOBS
 from bot.guard_text import format_number, guard_lines
 from bot.models import AIDecision
 from bot.process_log import STAGES
-from bot.settings_store import BotSettings, get_state, load_settings
+from bot.settings_store import BotSettings, load_settings
 from bot.timeutil import fmt_wib, next_boundary
 from bot.web.status import BRAKE_LABEL, build_status
 
@@ -37,7 +37,32 @@ def _headline(state: str, title: str, detail: str, next_ts: int | None = None) -
     return {"state": state, "title": title, "detail": detail, "next_ts": next_ts}
 
 
-def build_headline(status: dict, health: dict, trade, reentry_until: int | None = None) -> dict:
+def ai_ready(s: Session) -> bool:
+    try:
+        return llm_connections.readable(llm_connections.find(s))
+    except llm_connections.NotReady:
+        return False
+
+
+def _trouble(s: Session, runner, trade, settings: BotSettings, done: dict) -> tuple[str, str] | None:
+    """AI atau pekerjaan yang terakhir kali gagal. Hanya agen yang sedang bertugas yang dinilai."""
+    managing = trade is not None and trade.status == "OPEN"
+    if managing or settings.bot_enabled:
+        if not ai_ready(s):
+            return "Koneksi AI belum siap", "AI tidak bisa dipanggil. Periksa koneksi AI di Setting."
+        agent = runner.ai.position_manager if managing else runner.ai.entry_agent
+        if agent.consecutive_failures > 0:
+            name = "Position Manager" if managing else "Entry Agent"
+            return "AI gagal menjawab", (f"{name} gagal {agent.consecutive_failures} kali berturut-turut. "
+                                         "Dicoba lagi pada pengecekan berikutnya.")
+    failed = [j.label for j in JOBS if done.get(j.name, {}).get("ok") is False]
+    if failed:
+        return "Pekerjaan gagal", f"{', '.join(failed)}. Dicoba lagi pada jadwal berikutnya."
+    return None
+
+
+def build_headline(status: dict, health: dict, trade, reentry_until: int | None = None,
+                   trouble: tuple[str, str] | None = None) -> dict:
     """Satu keadaan terpenting, urut prioritas: problem, ai, off, blocked, position, order, wait."""
     age = health["last_tick_age_s"]
     if not health["loops_ok"]:
@@ -50,6 +75,8 @@ def build_headline(status: dict, health: dict, trade, reentry_until: int | None 
         label = TRIGGER_LABEL.get(ai["trigger"], ai["trigger"])
         return _headline("ai", "AI sedang berpikir", f"{ai['agent']} sedang menjawab. Pemicu: {label}.")
     next_ai = status["next_ai"]
+    if trouble is not None:
+        return _headline("problem", *trouble, next_ai["ts"])
     if not status["bot_enabled"]:
         if trade is not None and trade.status == "OPEN":
             return _headline("off", "Bot nonaktif", f"AI tidak membuat order baru. Posisi {trade.side} #{trade.id} "
@@ -205,7 +232,7 @@ def _rules(ctx: rules.RuleCtx, live: dict, updates: list[dict]) -> list[dict]:
 
 def _updates(s: Session) -> list[dict]:
     return [e | {"old": None, "new": None} if e["source"] == "ai" else e
-            for e in get_state(s, rules.LOG_KEY) or []]
+            for e in rules.stored_log(s)]
 
 
 def build_process(s: Session, runner, now: int) -> dict:
@@ -217,7 +244,8 @@ def build_process(s: Session, runner, now: int) -> dict:
     return {
         "now": now,
         "server_started_ts": runner.started_at,
-        "headline": build_headline(status, runner.health(), trade, _reentry_until(runner, settings, now)),
+        "headline": build_headline(status, runner.health(), trade, _reentry_until(runner, settings, now),
+                                   _trouble(s, runner, trade, settings, snap["jobs"])),
         "run": _run(s, snap["run"]),
         "position": _position(runner, trade, now),
         "jobs": _jobs(snap["jobs"], now),

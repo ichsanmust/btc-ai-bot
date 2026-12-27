@@ -1,18 +1,21 @@
 import asyncio
 import json
 
+import pytest
+
 from bot import broker, env_settings, risk_guard, rules, trailing
+from bot.ai import agents
 from bot.config import Env
 from bot.engine import spike, t1_baseline, trigger_watcher
 from bot.engine.runner import JOBS
 from bot.guard_text import GUARD_REASON_ID
 from bot.rules import GROUPS, NOT_RULES, RULES, RuleCtx, diff, snapshot, sync_rules
-from bot.settings_store import _RANGES, BotSettings, get_state, save_settings
+from bot.settings_store import _RANGES, BotSettings, get_state, save_settings, set_state
 from tests.conftest import NOW
 from tests.test_runner import make_runner
 from tests.test_web import ORIGIN, SECRETS, login, rig, sf  # noqa: F401 (fixtures)
 
-MODULES = (risk_guard, trigger_watcher, trailing, spike, broker, t1_baseline)
+MODULES = (agents, risk_guard, trigger_watcher, trailing, spike, broker, t1_baseline)
 
 
 def test_every_numeric_constant_is_registered():
@@ -76,6 +79,14 @@ def test_new_and_removed():
         {"ts": 7, "id": "b", "name": "B", "source": "setting", "kind": "new", "old": None, "new": "2"},
         {"ts": 7, "id": "a", "name": "A", "source": "code", "kind": "removed", "old": "1", "new": None},
     ]
+
+
+@pytest.mark.parametrize("bad", [[], "abc", {"min_rr": "x"}])
+def test_damaged_snapshot_heals(session_factory, bad):
+    with session_factory() as s:
+        set_state(s, "rules_snapshot", bad)
+        assert sync_rules(s, Env(_env_file=None), 1) == []
+        assert get_state(s, "rules_snapshot")["min_rr"]["value"] == "1,5"
 
 
 def test_first_sync_only_stores_snapshot(session_factory):

@@ -18,6 +18,7 @@ from bot.settings_store import BotSettings, get_state, load_settings, set_state
 SNAPSHOT_KEY = "rules_snapshot"
 LOG_KEY = "rules_log"
 LOG_MAX = 100
+LOG_FIELDS = {"ts", "id", "name", "source", "kind", "old", "new"}
 
 GROUPS = ("Entry Agent", "Position Manager", "Risk Guard dan ukuran posisi", "Daily Brake", "Trailing Stop",
           "Paper Broker", "T1 dan T1-LONG", "Notifikasi lonjakan")
@@ -84,9 +85,11 @@ RULES: tuple[Rule, ...] = (
     Rule("ai_model", ENTRY, "Model AI", "setting", lambda ctx: ctx.settings.llm_model or "belum diatur",
          "Model yang menjawab Entry Agent dan Position Manager. Mengikuti koneksi AI yang aktif di Setting.",
          setting="llm_model"),
-    _code("ai_failure", ENTRY, "Jawaban AI gagal", lambda: f"dicoba maks {agents.ANSWER_TRIES} kali",
+    _code("ai_failure", ENTRY, "Jawaban AI gagal",
+          lambda: f"dicoba maks {agents.ANSWER_TRIES} kali, peringatan setelah {agents.FAILURE_ALERT} gagal",
           "Berlaku saat koneksi ke AI gagal atau jawabannya tidak bisa dibaca. Bila tetap gagal, tidak ada entry dan "
-          f"posisi terbuka ditahan. Gagal {agents.FAILURE_ALERT} kali berturut-turut mengirim peringatan Telegram."),
+          f"posisi terbuka ditahan. Gagal {agents.FAILURE_ALERT} kali berturut-turut mengirim peringatan Telegram.",
+          covers=("agents.ANSWER_TRIES", "agents.FAILURE_ALERT")),
     _code("trend_filter", ENTRY, "Filter tren", lambda: "4 jam dan 1 hari harus searah",
           "Kode menilai tren 4 jam dan 1 hari sebelum bertanya ke AI. Bila tidak searah, AI tidak dipanggil, "
           "dan entry yang melawan tren ditolak. Tren 4 jam naik bila harga di atas EMA20 dan EMA20 di atas EMA50. "
@@ -265,14 +268,27 @@ def event_text(change: dict) -> str:
     return f"{name}: {change['old']} menjadi {change['new']}"
 
 
+def _stored_snapshot(session: Session) -> dict | None:
+    """Snapshot yang rusak dianggap belum ada, supaya sinkron berikutnya menyimpannya ulang."""
+    old = get_state(session, SNAPSHOT_KEY)
+    ok = isinstance(old, dict) and all(isinstance(r, dict) and {"name", "value", "source"} <= r.keys()
+                                       for r in old.values())
+    return old if ok else None
+
+
+def stored_log(session: Session) -> list[dict]:
+    log = get_state(session, LOG_KEY)
+    return [e for e in log if isinstance(e, dict) and LOG_FIELDS <= e.keys()] if isinstance(log, list) else []
+
+
 def sync_rules(session: Session, env, now: int) -> list[dict]:
     """Bandingkan nilai semua aturan dengan yang tersimpan, simpan, dan tambahkan bedanya ke log (terbaru dulu).
     Sinkron pertama hanya menyimpan nilai awal."""
     new = snapshot(RuleCtx(load_settings(session), env))
-    old = get_state(session, SNAPSHOT_KEY)
+    old = _stored_snapshot(session)
     changes = [] if old is None else diff(old, new, now)
     if old is None or changes:
-        set_state(session, LOG_KEY, (changes + (get_state(session, LOG_KEY) or []))[:LOG_MAX])
+        set_state(session, LOG_KEY, (changes + stored_log(session))[:LOG_MAX])
     if old != new:
         set_state(session, SNAPSHOT_KEY, new)
     return changes

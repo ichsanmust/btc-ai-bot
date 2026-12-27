@@ -2,12 +2,15 @@ import json
 import math
 from types import SimpleNamespace
 
+import pytest
+
 from bot import rules
 from bot.config import Env
 from bot.models import AIDecision, Trade
 from bot.process_log import STAGES, ProcessLog
 from bot.settings_store import save_settings, set_state
 from bot.timeutil import next_boundary
+from bot.web import process
 from bot.web.process import build_process
 from tests.test_ai_runner import PRICE, T0
 from tests.test_status import fake_runner
@@ -15,6 +18,11 @@ from tests.test_web import SECRETS, login, rig, sf  # noqa: F401  (fixtures)
 
 H = 3600
 NOT_YET = "Belum ada sejak bot start"
+
+
+@pytest.fixture(autouse=True)
+def ai_connected(monkeypatch):
+    monkeypatch.setattr(process, "ai_ready", lambda s: True)
 
 
 def trade(status="OPEN", side="LONG", entry=100_000.0, sl=99_000.0, **kw):
@@ -32,6 +40,8 @@ def make(now=T0, *, health=None, atr=500.0, ticks=(), trace=None, **kw):
     r.started_at = now - 100
     r.market = SimpleNamespace(atr1h=lambda: atr)
     r.ai._ticks = list(ticks)
+    r.ai.entry_agent = SimpleNamespace(consecutive_failures=0)
+    r.ai.position_manager = SimpleNamespace(consecutive_failures=0)
     ok = {"status": "ok", "db": True, "feed_connected": True, "last_tick_age_s": 1, "loops_ok": True}
     r.health = lambda: ok | (health or {})
     return r
@@ -88,6 +98,42 @@ def test_headline_ai(session_factory):
     current = {"agent": "Entry Agent", "trigger": "HOUR_CLOSE", "model": "m", "started_ts": T0, "trade_id": None}
     h = build(session_factory, make(current=current))["headline"]
     assert h["state"] == "ai" and "Entry Agent" in h["detail"] and "cek per jam" in h["detail"]
+
+
+def test_headline_problem_when_ai_fails(session_factory):
+    r = make()
+    r.ai.entry_agent.consecutive_failures = 2
+    h = build(session_factory, r)["headline"]
+    assert h["state"] == "problem" and "Entry Agent gagal 2 kali" in h["detail"]
+    r = make(ai_trade=trade())  # yang bertugas sekarang Position Manager
+    r.ai.entry_agent.consecutive_failures = 2
+    assert build(session_factory, r)["headline"]["state"] == "position"
+    r.ai.position_manager.consecutive_failures = 1
+    assert "Position Manager gagal 1 kali" in build(session_factory, r)["headline"]["detail"]
+
+
+def test_headline_problem_without_ai_connection(session_factory, monkeypatch):
+    monkeypatch.undo()
+    assert build(session_factory, make())["headline"]["title"] == "Koneksi AI belum siap"
+    with session_factory() as s:
+        save_settings(s, {"bot_enabled": False})
+    assert build(session_factory, make())["headline"]["state"] == "off"
+
+
+def test_headline_problem_when_job_fails_until_it_succeeds(session_factory):
+    trace = ProcessLog()
+    trace.job("equity", T0 - 60, False)
+    h = build(session_factory, make(trace=trace))["headline"]
+    assert h["title"] == "Pekerjaan gagal" and "Catat saldo" in h["detail"]
+    trace.job("equity", T0 - 30, True)
+    assert build(session_factory, make(trace=trace))["headline"]["state"] == "wait"
+
+
+@pytest.mark.parametrize("bad", ["abc", {"a": 1}, [1, {"ts": 1}]])
+def test_damaged_rules_log_is_ignored(session_factory, bad):
+    with session_factory() as s:
+        set_state(s, "rules_log", bad)
+    assert build(session_factory, make())["updates"] == []
 
 
 def test_headline_off(session_factory):

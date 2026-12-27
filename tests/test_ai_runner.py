@@ -6,6 +6,7 @@ import pytest
 from bot.ai.schemas import EntryDecision, ManageDecision
 from bot.broker import FeeConfig, PaperBroker
 from bot.config import Env
+from bot.engine import ai_runner as ai_runner_module
 from bot.engine.ai_runner import AIRunner
 from bot.guard_text import format_number
 from bot.market.types import Candle
@@ -757,3 +758,8 @@ async def test_broken_trace_does_not_stop_entry(rig):
     pm.answers.append(manage("CLOSE_NOW"))
     await runner.on_hour_close(T0 + 3600, PRICE)
     assert broker.active_trade() is None
+
+
+def test_guard_text_never_raises(monkeypatch):
+    monkeypatch.setattr(ai_runner_module, "guard_lines", lambda *a: [])
+    assert ai_runner_module._guard_text("rr_too_low", None) == "rr_too_low"

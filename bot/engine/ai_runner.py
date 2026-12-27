@@ -42,6 +42,15 @@ _TRADE_FIELDS = ("id", "category", "side", "order_type", "status", "entry_price"
                  "ai_reason")
 
 
+def _guard_text(reason: str, detail: dict | None) -> str:
+    """Kalimat alasan untuk halaman Proses. Tidak boleh melempar: dipanggil di jalur keputusan."""
+    try:
+        return guard_lines(reason, detail)[0]
+    except Exception:
+        log.exception("guard text failed for %s", reason)
+        return reason
+
+
 class MarketView(Protocol):
     mmr: float
 
@@ -190,7 +199,7 @@ class AIRunner:
         self._trace("stage", "brake", "run", "", now)
         reason, detail, new = self._brake(category, now)
         if reason is not None:
-            text = guard_lines(reason, detail)[0]
+            text = _guard_text(reason, detail)
             self._trace("stage", "brake", "stop", text, now)
             if not new:  # the first block of the day is announced by _brake_notice
                 self._trace("event", "rule", f"Daily Brake menahan entry: {text}", now)
@@ -228,7 +237,7 @@ class AIRunner:
             detail = {"action": d.action, "allowed": tf["allowed"], "trend_4h": tf["trend_4h"],
                       "trend_1d": tf["trend_1d"]}
             self.entry_agent.mark(did, "REJECTED", "trend_mismatch", detail)
-            self._trace("stage", "guard", "stop", guard_lines("trend_mismatch", detail)[0], now)
+            self._trace("stage", "guard", "stop", _guard_text("trend_mismatch", detail), now)
             await self._rejected(d, "trend_mismatch", now, detail=detail)
             return
         trade, reason, detail = await self._open(d, category, did, price, now)
@@ -273,7 +282,7 @@ class AIRunner:
             except RuntimeError:
                 reason = "trade_active"
         if reason is not None:
-            self._trace("stage", "guard", "stop", guard_lines(reason, detail)[0], now)
+            self._trace("stage", "guard", "stop", _guard_text(reason, detail), now)
             await self._brake_notice(reason, new_brake, now, detail)
             return None, reason, detail
         self._trace("stage", "guard", "pass", "Order dibuka", now)
@@ -339,7 +348,7 @@ class AIRunner:
         reason, detail, ev = self._apply(t.id, d, did, trigger, price, now)
         if reason is not None:
             self.position_manager.mark(did, "REJECTED", reason, detail)
-            self._trace("stage", "guard", "stop", guard_lines(reason, detail)[0], now)
+            self._trace("stage", "guard", "stop", _guard_text(reason, detail), now)
             await self._rejected(d, reason, now, t.id, detail=detail, side=t.side)
             return
         self._trace("stage", "guard", "pass", "Aksi dijalankan", now)

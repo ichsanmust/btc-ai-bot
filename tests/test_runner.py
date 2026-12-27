@@ -1,4 +1,5 @@
 import asyncio
+from types import SimpleNamespace
 import math
 
 import pytest
@@ -62,6 +63,7 @@ class RecAI:
 
     def __init__(self):
         self.calls: list[tuple] = []
+        self.entry_agent = self.position_manager = SimpleNamespace(consecutive_failures=0)
 
     async def on_tick(self, price, now):
         self.calls.append(("tick", price, now))
@@ -510,3 +512,9 @@ async def test_job_list_matches_steps_and_schedule(session_factory):
 async def test_t1_engines_share_the_trace(session_factory):
     r, *_ = make_runner(session_factory, with_t1l=True)
     assert r.t1.trace is r.trace and r.t1l.trace is r.trace
+
+
+async def test_equity_step_without_price_is_not_success(session_factory):
+    r, *_ = make_runner(session_factory)
+    r.price = None
+    assert await r._equity_step(NOW) is False

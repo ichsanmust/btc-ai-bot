@@ -428,9 +428,9 @@ class BotRunner:
             s.merge(OISnapshot(ts=now, hold_vol=t.hold_vol, price=t.price))
             s.commit()
 
-    async def _equity_step(self, now: int) -> None:
+    async def _equity_step(self, now: int) -> bool | None:
         if self.price is None:
-            return
+            return False
         with self.session_factory() as s:
             for broker in (self.ai_broker, *(eng.broker for eng in self._t1_engines())):
                 t = broker.active_trade()
