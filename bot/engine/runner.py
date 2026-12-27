@@ -227,7 +227,7 @@ class BotRunner:
         except Exception:
             log.exception("ATR warm-up failed")
         try:
-            await self.recover(now, strict=True)
+            await self.recover(now, strict=True, holes_ok=False)
             self._price_ts = self._price_at = now
         except Exception:
             log.exception("recovery failed")
@@ -402,19 +402,19 @@ class BotRunner:
     async def _fill_gap(self, last: int | None, note: str) -> None:
         """Replay the 1m candles of a price gap, then the prices held meanwhile. Gives up GAP_WAIT_S after live
         prices are back, so an open position is never left without them."""
-        tries, first, live_at = 0, 0, None
+        holes, first, live_at = 0, 0, None
         try:
             while True:
                 seen = len(self._held)
                 if seen and live_at is None:
                     live_at = _now()
                 now = max(ts for _, ts in self._held) if self._held else _now()
-                tries += 1
                 try:
-                    await self.recover(now, last, note, strict=True, holes_ok=tries >= HOLE_TRIES)
+                    await self.recover(now, last, note, strict=True, holes_ok=holes >= HOLE_TRIES - 1)
                     first = max(0, seen - 1)  # yang lebih awal sudah tercakup candle-nya
                     break
                 except Exception as e:
+                    holes += isinstance(e, CandleHoles)
                     log.warning("price gap recovery failed: %s: %s", type(e).__name__, e)
                 if live_at is not None and _now() - live_at >= GAP_WAIT_S:
                     await self.notifier.send(fmt_error("celah harga tidak bisa diperiksa, SL dan TP di jeda itu "
@@ -507,11 +507,16 @@ class BotRunner:
         return PENDING
 
     async def _hour_close(self, now: int) -> None:
-        try:
-            await self.market.refresh_atr(now)
-        except Exception:
-            log.exception("ATR refresh failed")
-        await self.wait_price()  # mengambil ATR bisa lama: trailing hanya digeser pada harga live
+        while True:
+            gaps = self.ai.gaps
+            try:
+                await self.market.refresh_atr(now)
+            except Exception:
+                log.exception("ATR refresh failed")
+            if await self.wait_price():  # mengambil ATR bisa lama: trailing hanya digeser pada harga live
+                now = max(now, _now())
+            if self.ai.gaps == gaps:
+                break  # harga tidak putus selama menunggu, jadi ATR masih baru
         await self.ai.on_hour_close(now, self.price)
 
     async def _four_hour_step(self, now: int, tries: int = ARM_TRIES, wait: bool = True) -> bool:

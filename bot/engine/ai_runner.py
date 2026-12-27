@@ -112,6 +112,7 @@ class AIRunner:
             if ev is not None:
                 await self._handle_events([ev])
         async with self._busy:
+            now, price = self._latest(now, price)  # menunggu giliran bisa selama satu gangguan
             t = self.broker.active_trade()
             if t is not None and t.status == "OPEN":
                 await self._manage(t.id, HOUR_CLOSE, price, now)
@@ -146,6 +147,7 @@ class AIRunner:
         if t is None or t.status != "OPEN" or not volume_spike(c5_closed) or not self._emergency_ok(t.id, now):
             return
         async with self._busy:
+            now, price = self._latest(now, price)
             await self._manage(t.id, EMERGENCY_VOLUME, price, now)
 
     async def drain(self) -> None:
@@ -222,6 +224,7 @@ class AIRunner:
         self._trace("stage", "brake", "pass", "Lolos", now)
         mode = "REENTRY" if category == "REENTRY" else "ENTRY"
         self._trace("stage", "data", "run", "", now)
+        gaps = self.gaps
         context = await self._context(self.entry_agent, mode, trigger, now)
         self._trace("stage", "data", "pass", "Lengkap", now)
         tf = context["trend_filter"]
@@ -233,7 +236,6 @@ class AIRunner:
         self._trace("stage", "trend", "pass", f"Hanya {tf['allowed']}", now)
         model = self._model(settings)
         self._trace("stage", "entry", "run", "", now)
-        gaps = self.gaps
         d, did = await self._ask("Entry Agent", trigger, model, now, None, self.entry_agent.decide(
             context=context, status=self._status(now, category), mode=mode, trigger=trigger,
             model=model, sl_event=sl_event, ts=lambda: self._latest(now, price)[0]))
@@ -341,15 +343,19 @@ class AIRunner:
             return
         self._trace("begin", "manage", trigger, now)
         try:
-            await self._manage_steps(t, trigger, price, now)
+            while await self._manage_steps(t, trigger, price, now):  # jawaban sudah basi: tanya lagi
+                now, price = self._latest(now, price)
+                t = self.broker.active_trade()
         finally:
             self._trace("end", self._latest(now, price)[0])
 
-    async def _manage_steps(self, t: Trade, trigger: str, price: float, now: int) -> None:
+    async def _manage_steps(self, t: Trade, trigger: str, price: float, now: int) -> bool:
+        """True: prices stopped since the question and the position is still open, so ask again."""
         with self.session_factory() as s:
             settings = load_settings(s)
         model = self._model(settings)
         self._trace("stage", "data", "run", "", now)
+        gaps = self.gaps
         context = await self._context(self.position_manager, "MANAGE", trigger, now, t.id)
         self._trace("stage", "data", "pass", "Lengkap", now)
         self._trace("stage", "manage", "run", "", now)
@@ -361,17 +367,22 @@ class AIRunner:
         await self.wait_price()
         now, price = self._latest(now, price)
         failed = self.position_manager.consecutive_failures > 0
+        if self.gaps != gaps and not failed:
+            still = self.broker.active_trade()
+            if still is not None and still.id == t.id:
+                self.position_manager.mark(did, "REJECTED", "price_gap")
+                return True
         self._trace("stage", "manage", "stop" if failed else "pass", "AI gagal menjawab" if failed else d.action, now)
         if d.action == "HOLD":
             self._activity("Position Manager", fmt_hold(t, d, trigger), now, trade_id=t.id)
-            return
+            return False
         self._trace("stage", "guard", "run", "", now)
         reason, detail, ev = self._apply(t.id, d, did, trigger, price, now)
         if reason is not None:
             self.position_manager.mark(did, "REJECTED", reason, detail)
             self._trace("stage", "guard", "stop", _guard_text(reason, detail), now)
             await self._rejected(d, reason, now, t.id, detail=detail, side=t.side)
-            return
+            return False
         self._trace("stage", "guard", "pass", "Aksi dijalankan", now)
         # Build every message from a snapshot before the first await: a tick may close the trade later.
         msgs = [("Position Manager", fmt_manage(t, d), now, t.id, True)]
@@ -382,6 +393,7 @@ class AIRunner:
         self._counterfactual(t.id, d.action, now)
         self.publish_position()
         await self._emit(msgs)
+        return False
 
     def _apply(self, trade_id: int, d, did: int, trigger: str, price: float,
                now: int) -> tuple[str | None, dict | None, BrokerEvent | None]:

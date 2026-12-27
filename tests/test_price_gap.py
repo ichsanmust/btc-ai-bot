@@ -75,7 +75,11 @@ async def test_sl_tightened_by_answer_mid_gap_is_not_hit_by_older_candles(gap):
     await gap.price(100_800.0, T0)
     task = await answer_mid_gap(gap, gap.pm, manage("TIGHTEN_SL", new_stop_loss=100_500.0))
     assert not task.done()
+    gap.pm.answers.append(manage("TIGHTEN_SL", new_stop_loss=100_500.0))  # ditanya ulang setelah celah
     await gap.back(100_800.0, T0 + 600, with_low(flat("Min1", M, T0 + 600, 100_800.0), 2, 100_400.0))
+    for _ in range(20):
+        await asyncio.sleep(0)
+    await gap.price(100_800.0, T0 + 601)
     await asyncio.wait_for(task, 1)
     t = reload(gap.sf, t.id)
     assert t.status == "OPEN" and t.sl_current == 100_500.0
@@ -147,10 +151,11 @@ async def test_trailing_waits_for_a_price_after_the_atr_refresh(gap):
         await asyncio.sleep(0)
     assert gap.broker.active_trade().sl_current == 100_100.0  # harga putus: trailing belum digeser
     await gap.back(101_500.0, T0 + 300, with_low(flat("Min1", M, T0 + 300, 101_500.0), 2, 100_600.0))
+    await spin()
+    await gap.price(101_500.0, T0 + 301)  # ATR diambil ulang setelah celah, lalu menunggu satu harga lagi
     await until(lambda: gap.pm.calls)
-    for _ in range(10):
-        await asyncio.sleep(0)
-    await gap.price(101_500.0, T0 + 301)  # jawaban Position Manager dijalankan pada harga berikutnya
+    await spin()
+    await gap.price(101_500.0, T0 + 302)  # jawaban Position Manager dijalankan pada harga berikutnya
     await asyncio.wait_for(gap.r._drain_tasks(), 1)
     t = reload(gap.sf, t.id)
     assert t.status == "OPEN" and t.sl_current > 100_100.0
@@ -262,3 +267,109 @@ async def test_stop_during_an_outage_is_quick_and_leaves_no_task(gap, monkeypatc
     assert time.monotonic() - start < 1 and not gap.r._tasks and not gap.r.ai._tasks
     with gap.sf() as s:
         assert s.query(Trade).count() == 1
+
+
+async def spin():
+    for _ in range(20):
+        await asyncio.sleep(0)
+
+
+def context_times(gap):
+    seen, good = [], gap.r.ai.market.context
+
+    async def context(now):
+        seen.append(now)
+        return await good(now)
+
+    gap.r.ai.market.context = context
+    return seen
+
+
+def tp_hit(until_ts):
+    candles = flat("Min1", M, until_ts)
+    c = candles[30]
+    candles[30] = Candle(c.time, PRICE, 101_100.0, PRICE, PRICE, 1.0)
+    return candles
+
+
+LONG_GAP = T0 + 3 * 3600
+
+
+async def test_hour_check_delayed_by_an_outage_uses_the_new_time(gap):
+    seen, refreshed = context_times(gap), []
+    gap.open()
+    await gap.price(PRICE, T0)
+    gate = asyncio.Event()
+
+    async def slow(now):
+        refreshed.append(now)
+        await gate.wait()
+
+    gap.r.market.refresh_atr = slow
+    task = asyncio.create_task(gap.r._hour_close(T0 + 5))
+    await spin()
+    gate.set()
+    await spin()
+    gap.ea.answers.append(long_entry())
+    await gap.back(PRICE, LONG_GAP, tp_hit(LONG_GAP))
+    for i in range(1, 4):
+        await spin()
+        await gap.price(PRICE, LONG_GAP + i)
+    await asyncio.wait_for(task, 1)
+    assert refreshed[0] == T0 + 5 and refreshed[-1] >= LONG_GAP
+    assert seen and min(seen) >= LONG_GAP
+
+
+async def test_hour_check_queued_behind_an_answer_uses_the_new_time(gap):
+    seen = context_times(gap)
+    t = gap.open()
+    await gap.price(PRICE, T0)
+    gap.pm.gate = asyncio.Event()
+    first = asyncio.create_task(gap.r.ai._locked(gap.r.ai._manage(t.id, "EMERGENCY_MOVE", PRICE, T0)))
+    await until(lambda: gap.pm.calls)
+    second = asyncio.create_task(gap.r._hour_close(T0 + 5))
+    await spin()
+    await gap.price(PRICE, T0 + 6)
+    await spin()
+    gap.pm.gate.set()
+    await spin()
+    gap.ea.answers.append(long_entry())
+    seen.clear()
+    await gap.back(PRICE, LONG_GAP, tp_hit(LONG_GAP))
+    for i in range(1, 4):
+        await spin()
+        await gap.price(PRICE, LONG_GAP + i)
+    await asyncio.wait_for(asyncio.gather(first, second), 1)
+    assert seen and min(seen) >= LONG_GAP
+
+
+async def test_position_manager_is_asked_again_after_a_gap(gap):
+    t = gap.open()
+    await gap.price(PRICE, T0)
+    task = await answer_mid_gap(gap, gap.pm, manage("CLOSE_NOW"))
+    gap.pm.answers.append(manage("HOLD"))
+    await gap.back(PRICE + 400, LONG_GAP, flat("Min1", M, LONG_GAP))
+    await spin()
+    await gap.price(PRICE + 400, LONG_GAP + 1)
+    await asyncio.wait_for(task, 1)
+    assert len(gap.pm.calls) == 2 and gap.pm.marks[1001] == ("REJECTED", "price_gap")
+    assert reload(gap.sf, t.id).status == "OPEN"
+
+
+async def test_failed_downloads_do_not_use_up_the_hole_retries(gap):
+    gap.open()
+    await gap.price(PRICE, T0)
+    full = flat("Min1", M, T0 + 600)
+    holes = full[:4] + full[5:]
+    good, calls = gap.feed.klines, []
+
+    async def klines(interval, start, end):
+        calls.append(interval)
+        if len(calls) <= 5:
+            raise RuntimeError("down")
+        gap.feed.candles["Min1"] = holes if len(calls) == 6 else full
+        return await good(interval, start, end)
+
+    gap.feed.klines = klines
+    await gap.back(PRICE, T0 + 600, full)
+    assert not any("candle 1 menit" in m for m in gap.notifier.sent)

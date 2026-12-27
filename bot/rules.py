@@ -181,10 +181,10 @@ RULES: tuple[Rule, ...] = (
     _code("one_position", GUARD, "Satu posisi per akun", lambda: "1 posisi atau order",
           "Selama akun masih punya posisi atau order yang menunggu, tidak ada entry baru, supaya risiko tidak "
           "menumpuk.", reasons=("trade_active",)),
-    _code("price_gap", GUARD, "Harga putus saat AI menjawab", lambda: "entry dibatalkan",
+    _code("price_gap", GUARD, "Harga putus saat AI menjawab", lambda: "jawaban dibatalkan",
           "Jawaban AI dijalankan pada harga berikutnya. Bila data harga sempat putus lebih dari 1 menit sejak AI "
-          "ditanya, entry dibatalkan karena dinilai dari harga lama. Aksi untuk posisi yang terbuka menunggu "
-          "sampai harga selama putus itu diperiksa.", reasons=("price_gap",)),
+          "ditanya, entry dibatalkan karena dinilai dari harga lama. Untuk posisi yang masih terbuka, "
+          "harga selama putus itu diperiksa dulu, lalu AI ditanya ulang dengan data baru.", reasons=("price_gap",)),
     _code("valid_data", GUARD, "Angka harus lengkap", lambda: "harga dan ATR tersedia",
           "Order atau perubahan SL ditolak bila angkanya tidak valid atau ATR 1 jam belum tersedia.",
           reasons=("invalid_number", "atr_unavailable")),
