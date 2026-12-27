@@ -30,7 +30,8 @@ git log --oneline -- bot/risk_guard.py
 ### Fitur
 
 - `3922b0d`..`5f17932` Menu **Proses**: ruang kontrol 3D dengan jadwal bot yang mengorbit AI, keadaan bot sekarang, linimasa aktivitas live, tahap keputusan, dan jadwal. Semua aturan tampil dengan nilai, penjelasan, dan cara mengubahnya (Setting atau kode), dan perubahannya tercatat otomatis. Hanya membaca: keputusan trading, prompt, dan nilai aturan tidak berubah. Aktivitas disimpan di memori, jadi mulai kosong setelah restart. Tidak ada tabel baru; catatan aturan disimpan di `bot_state`. Detail: [spec](superpowers/specs/2026-12-27-menu-proses-design.md). Deploy: belum
-- `8100b38` Menu Proses diperjelas (hanya tampilan, perilaku bot tidak berubah): tiap jadwal di Ruang kontrol punya warna sendiri di bulatan, garis orbit, dan keterangan, dengan nama di sebelah bulatannya. Tombol "Jeda" di Aktivitas live menjadi "Tahan daftar", kejadian dari hari lain diberi tanggal, dan "tidak masuk posisi" atau tren tidak searah berwarna abu-abu, bukan merah. Gambar langsung digambar ulang saat halaman terlihat lagi. Deploy: belum
+- `8100b38` Menu Proses diperjelas (hanya tampilan, perilaku bot tidak berubah): tiap jadwal di Ruang kontrol punya warna sendiri di bulatan, garis orbit, dan keterangan, dengan nama di sebelah bulatannya. Tombol "Jeda" di Aktivitas live menjadi "Tahan daftar", dan "tidak masuk posisi" atau tren tidak searah berwarna abu-abu, bukan merah. Gambar langsung digambar ulang saat halaman terlihat lagi. Deploy: belum
+- `3116851` Menu Proses: jam selalu ditulis dengan tanggalnya (misalnya 27 Des 12:09), dan bagian Aturan diringkas menjadi satu baris nama dan nilai per aturan. Penjelasan, cara mengubah, dan perubahan terakhir terbuka saat baris diketuk; aturan dipisah menjadi "Bisa diubah di Setting" dan "Hanya lewat kode", dan hanya satu kelompok terbuka sekaligus (hanya tampilan, isi dan nilai aturan tidak berubah). Deploy: belum
 
 ### Dokumen
 
