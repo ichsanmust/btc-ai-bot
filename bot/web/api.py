@@ -28,6 +28,7 @@ from bot.performance import account_flows, performance_summary
 from bot.settings_store import (PeriodBlocked, current_period, get_state, load_settings, save_settings,
                                 start_new_period)
 from bot.timeutil import wib_day_start
+from bot.web.process import build_process
 from bot.web.status import build_status
 
 log = logging.getLogger(__name__)
@@ -230,6 +231,13 @@ async def get_status(request: Request):
     st = request.app.state
     with st.session_factory() as s:
         return build_status(s, st.runner, _now())
+
+
+@router.get("/process", dependencies=authed)
+async def get_process(request: Request):
+    st = request.app.state
+    with st.session_factory() as s:
+        return build_process(s, st.runner, _now())
 
 
 @router.get("/candles", dependencies=authed)

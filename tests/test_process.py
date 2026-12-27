@@ -1,0 +1,283 @@
+import json
+import math
+from types import SimpleNamespace
+
+from bot import rules
+from bot.config import Env
+from bot.models import AIDecision, Trade
+from bot.process_log import STAGES, ProcessLog
+from bot.settings_store import save_settings, set_state
+from bot.timeutil import next_boundary
+from bot.web.process import build_process
+from tests.test_ai_runner import PRICE, T0
+from tests.test_status import fake_runner
+from tests.test_web import SECRETS, login, rig, sf  # noqa: F401  (fixtures)
+
+H = 3600
+NOT_YET = "Belum ada sejak bot start"
+
+
+def trade(status="OPEN", side="LONG", entry=100_000.0, sl=99_000.0, **kw):
+    d = dict(id=7, status=status, side=side, entry_price=entry, fill_price=entry if status == "OPEN" else None,
+             sl_current=sl, tp=102_000.0, trail_active=False, expires_ts=T0 + 4 * H)
+    return SimpleNamespace(**(d | kw))
+
+
+def make(now=T0, *, health=None, atr=500.0, ticks=(), trace=None, **kw):
+    r = fake_runner(**({"last_tick": now} | kw))
+    broker = SimpleNamespace(active_trade=r.ai_broker.active_trade, unrealized_r=lambda t, price: 0.5)
+    r.ai_broker = broker
+    r.env = Env(_env_file=None, **SECRETS)
+    r.trace = trace or ProcessLog()
+    r.started_at = now - 100
+    r.market = SimpleNamespace(atr1h=lambda: atr)
+    r.ai._ticks = list(ticks)
+    ok = {"status": "ok", "db": True, "feed_connected": True, "last_tick_age_s": 1, "loops_ok": True}
+    r.health = lambda: ok | (health or {})
+    return r
+
+
+def build(session_factory, runner, now=T0):
+    with session_factory() as s:
+        data = build_process(s, runner, now)
+    json.dumps(data, allow_nan=False)
+    return data
+
+
+def add_trade(s, **kw):
+    d = dict(account="AI", period_id=1, category="FIRST", side="LONG", order_type="MARKET", status="CLOSED",
+             entry_price=PRICE, fill_price=PRICE, sl_initial=99_000.0, sl_current=99_000.0, tp_initial=101_000.0,
+             tp=101_000.0, qty=0.01, qty_open=0.0, leverage=5, liq_price=80_000.0, risk_usdt=10.0,
+             max_hold_hours=24, created_ts=T0 - 600, closed_ts=T0 - 300, exit_reason="SL", exit_price=99_000.0,
+             realized_pnl_usdt=-10.0, r_multiple=-1.0)
+    s.add(Trade(**(d | kw)))
+
+
+def add_decision(s, ts=T0 - 60, agent="Entry Agent", action="NO_TRADE", status="NO_ACTION", **kw):
+    d = dict(role="MANAGE" if agent == "Position Manager" else "ENTRY", trigger="HOUR_CLOSE", model="m",
+             prompt="PROMPT-RAHASIA", raw_response="RAW-RAHASIA", parsed=None)
+    s.add(AIDecision(ts=ts, agent=agent, action=action, status=status, **(d | kw)))
+
+
+def states(run):
+    return {st["id"]: (st["state"], st["text"]) for st in run["stages"]}
+
+
+# ---- headline ---------------------------------------------------------------------------------
+def test_headline_wait(session_factory):
+    data = build(session_factory, make())
+    h = data["headline"]
+    assert h["state"] == "wait" and h["next_ts"] == next_boundary(T0, H, 5)
+    assert data["now"] == T0 and data["server_started_ts"] == T0 - 100
+    assert data["position"] is None
+
+
+def test_headline_problem_when_price_stops(session_factory):
+    data = build(session_factory, make(health={"last_tick_age_s": 90}))
+    assert data["headline"]["state"] == "problem" and "90" in data["headline"]["detail"]
+    data = build(session_factory, make(health={"last_tick_age_s": None}, price=None))
+    assert data["headline"]["state"] == "problem"
+
+
+def test_headline_problem_beats_position(session_factory):
+    data = build(session_factory, make(health={"loops_ok": False}, ai_trade=trade()))
+    assert data["headline"]["state"] == "problem" and data["position"] is not None
+
+
+def test_headline_ai(session_factory):
+    current = {"agent": "Entry Agent", "trigger": "HOUR_CLOSE", "model": "m", "started_ts": T0, "trade_id": None}
+    h = build(session_factory, make(current=current))["headline"]
+    assert h["state"] == "ai" and "Entry Agent" in h["detail"] and "cek per jam" in h["detail"]
+
+
+def test_headline_off(session_factory):
+    with session_factory() as s:
+        save_settings(s, {"bot_enabled": False})
+    assert build(session_factory, make())["headline"]["state"] == "off"
+    h = build(session_factory, make(ai_trade=trade()))["headline"]
+    assert h["state"] == "off" and "dijaga" in h["detail"]
+
+
+def test_headline_blocked(session_factory):
+    with session_factory() as s:
+        save_settings(s, {"max_entries_per_day": 1})
+        add_trade(s, exit_reason="TP", realized_pnl_usdt=10.0, r_multiple=1.0)
+        s.commit()
+    h = build(session_factory, make())["headline"]
+    assert h["state"] == "blocked" and "entry harian" in h["detail"]
+
+
+def test_headline_position(session_factory):
+    data = build(session_factory, make(ai_trade=trade()))
+    h = data["headline"]
+    assert h["state"] == "position" and "#7" in h["title"] and h["next_ts"] == next_boundary(T0, H, 5)
+
+
+def test_headline_order_and_pending_order_has_no_position(session_factory):
+    data = build(session_factory, make(ai_trade=trade(status="PENDING"), price=None, atr=math.nan))
+    h = data["headline"]
+    assert h["state"] == "order" and h["next_ts"] == T0 + 4 * H
+    assert data["position"] is None
+
+
+# ---- position and triggers --------------------------------------------------------------------
+def near_sl_price(data):
+    return next(t["price"] for t in data["position"]["triggers"] if t["name"] == "Dekat stop loss")
+
+
+def test_position_long_triggers(session_factory):
+    ticks = [(T0 - 2000, 105_000.0), (T0 - 100, 101_000.0), (T0 - 10, 100_200.0)]
+    data = build(session_factory, make(ai_trade=trade(), ticks=ticks, price=100_200.0))
+    p = data["position"]
+    assert (p["side"], p["id"], p["r"], p["entry"], p["sl"], p["tp"], p["price"]) == (
+        "LONG", 7, 0.5, 100_000.0, 99_000.0, 102_000.0, 100_200.0)
+    assert near_sl_price(data) == 99_200.0
+    prices = {t["name"]: t["price"] for t in p["triggers"]}
+    assert prices["Harga berbalik cepat"] == 100_500.0  # 101.000 (15 menit terakhir) - 1x ATR
+    assert prices["Volume melonjak"] is None
+
+
+def test_position_short_triggers(session_factory):
+    t = trade(side="SHORT", sl=101_000.0, trail_active=True)
+    data = build(session_factory, make(ai_trade=t, ticks=[(T0 - 10, 99_500.0)]))
+    assert near_sl_price(data) == 100_800.0 and data["position"]["tp"] is None
+    prices = {t["name"]: t["price"] for t in data["position"]["triggers"]}
+    assert prices["Harga berbalik cepat"] == 100_000.0
+
+
+def test_position_without_price_or_atr(session_factory):
+    data = build(session_factory, make(ai_trade=trade(sl=100_500.0), price=None, atr=math.nan))
+    p = data["position"]
+    assert p["r"] is None and p["price"] is None
+    names = [t["name"] for t in p["triggers"]]
+    assert "Dekat stop loss" not in names  # SL sudah di sisi untung
+    assert all(t["price"] is None for t in p["triggers"])
+
+
+# ---- run --------------------------------------------------------------------------------------
+def test_no_decision_no_run(session_factory):
+    assert build(session_factory, make())["run"] is None
+
+
+def test_live_run_from_memory(session_factory):
+    log = ProcessLog()
+    log.begin("entry", "HOUR_CLOSE", T0 - 5)
+    log.stage("brake", "pass", "Lolos", T0 - 5)
+    log.job("oi", T0 - 30, True)
+    log.event("ai", "Entry Agent dipanggil", T0 - 4)
+    data = build(session_factory, make(trace=log))
+    run = data["run"]
+    assert run["from_db"] is False and run["kind"] == "entry" and run["started_ts"] == T0 - 5
+    assert [st["id"] for st in run["stages"]] == [i for i, _ in STAGES]
+    assert run["stages"][0] == {"id": "brake", "name": "Daily Brake", "state": "pass", "text": "Lolos",
+                                "ts": T0 - 5}
+    assert data["events"] == [{"kind": "ai", "text": "Entry Agent dipanggil", "ts": T0 - 4}]
+    oi = next(j for j in data["jobs"] if j["name"] == "oi")
+    assert oi["every"] == 300 and oi["last_ts"] == T0 - 30 and oi["ok"] is True and "step" not in oi
+    assert oi["next_ts"] > T0 and oi["label"] and oi["info"]
+    other = next(j for j in data["jobs"] if j["name"] == "1h")
+    assert other["last_ts"] is None and other["ok"] is None
+
+
+def test_from_db_trend_filter_row(session_factory):
+    with session_factory() as s:
+        add_decision(s, model="trend-filter")
+        s.commit()
+    run = build(session_factory, make())["run"]
+    assert run["from_db"] is True and run["kind"] == "entry" and run["trigger"] == "HOUR_CLOSE"
+    got = states(run)
+    assert got["brake"][0] == "pass" and got["data"][0] == "pass" and got["trend"][0] == "stop"
+    assert got["entry"] == got["guard"] == got["manage"] == ("skip", NOT_YET)
+
+
+def test_from_db_entry_accepted_rejected_and_failed(session_factory):
+    with session_factory() as s:
+        add_decision(s, ts=T0 - 300, action="LONG", status="ACCEPTED")
+        s.commit()
+    got = states(build(session_factory, make())["run"])
+    assert got["entry"] == ("pass", "LONG") and got["guard"] == ("pass", "Order dibuka")
+    with session_factory() as s:
+        add_decision(s, ts=T0 - 200, action="SHORT", status="REJECTED", guard_reason="rr_too_low")
+        s.commit()
+    got = states(build(session_factory, make())["run"])
+    assert got["guard"][0] == "stop" and "R:R" in got["guard"][1]
+    with session_factory() as s:
+        add_decision(s, ts=T0 - 100, action="FAILED", status="FAILED")
+        s.commit()
+    got = states(build(session_factory, make())["run"])
+    assert got["entry"] == ("stop", "AI gagal menjawab") and got["guard"] == ("skip", NOT_YET)
+
+
+def test_from_db_position_manager_row(session_factory):
+    with session_factory() as s:
+        add_decision(s, agent="Position Manager", action="HOLD", trade_id=1)
+        s.commit()
+    run = build(session_factory, make())["run"]
+    got = states(run)
+    assert run["kind"] == "manage" and got["manage"] == ("pass", "HOLD") and got["data"][0] == "pass"
+    assert got["brake"] == got["guard"] == ("skip", NOT_YET)
+
+
+# ---- rules ------------------------------------------------------------------------------------
+def by_id(data):
+    return {r["id"]: r for r in data["rules"]}
+
+
+def test_rules_and_live_values(session_factory):
+    with session_factory() as s:
+        add_trade(s)
+        s.commit()
+    got = by_id(build(session_factory, make()))
+    assert list(got) == [r.id for r in rules.RULES]
+    assert got["max_losing_streak"]["live"] == "1 dari 3"
+    assert got["max_entries_per_day"]["live"] == "1 dari 5"
+    assert got["max_daily_loss_pct"]["live"] == "rugi 1% dari 5%"
+    assert got["sl_cooldown_minutes"]["live"] == "sisa 115 menit"
+    assert got["reentry_window_minutes"]["live"] == "tidak aktif"
+    assert {i for i, r in got.items() if r["live"] is not None} == {
+        "max_entries_per_day", "max_losing_streak", "max_daily_loss_pct", "sl_cooldown_minutes",
+        "reentry_window_minutes"}
+    assert got["entry_prompt"]["value"] is None and got["manage_prompt"]["value"] is None
+    assert got["ai_model"]["value"] == "belum diatur"
+    assert set(got["min_rr"]) == {"id", "group", "name", "info", "source", "setting", "value", "live", "changed"}
+    assert got["min_rr"]["changed"] is None
+
+
+def test_reentry_live_while_waiting(session_factory):
+    pending = {"trade_id": 3, "side": "LONG", "sl_price": 99_300.0, "ts": T0 - 600, "used": False}
+    got = by_id(build(session_factory, make(pending=pending)))
+    assert got["reentry_window_minutes"]["live"].startswith("menunggu sampai ")
+
+
+def test_changed_and_updates_hide_prompt_hashes(session_factory):
+    log = [{"ts": T0 - 10, "id": "entry_prompt", "name": "Instruksi Entry Agent", "source": "ai", "kind": "changed",
+            "old": "abcd1234", "new": "ef567890"},
+           {"ts": T0 - 20, "id": "min_rr", "name": "Min R:R", "source": "setting", "kind": "changed",
+            "old": "1,2", "new": "1,5"},
+           {"ts": T0 - 30, "id": "min_rr", "name": "Min R:R", "source": "setting", "kind": "changed",
+            "old": "1", "new": "1,2"}]
+    with session_factory() as s:
+        set_state(s, rules.LOG_KEY, log)
+    data = build(session_factory, make())
+    assert [u["id"] for u in data["updates"]] == ["entry_prompt", "min_rr", "min_rr"]
+    assert data["updates"][0]["old"] is None and data["updates"][0]["new"] is None
+    assert by_id(data)["min_rr"]["changed"]["new"] == "1,5"
+    assert by_id(data)["entry_prompt"]["changed"]["new"] is None
+    assert "abcd1234" not in json.dumps(data) and "ef567890" not in json.dumps(data)
+
+
+# ---- API --------------------------------------------------------------------------------------
+def test_api_requires_login_and_hides_secrets(rig, sf):  # noqa: F811
+    assert rig.client.get("/api/process").status_code == 401
+    login(rig.client)
+    r = rig.client.get("/api/process")  # harga None, tanpa keputusan, loop belum jalan
+    assert r.status_code == 200
+    body = r.json()
+    assert body["run"] is None and body["headline"]["state"] == "problem"
+    with sf() as s:
+        add_decision(s)
+        s.commit()
+    text = rig.client.get("/api/process").text
+    for secret in (*SECRETS.values(), "PROMPT-RAHASIA", "RAW-RAHASIA", "mexc.com"):
+        assert secret not in text
+    assert rig.client.get("/process").status_code == 200
