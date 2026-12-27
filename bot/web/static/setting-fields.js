@@ -21,9 +21,9 @@ export const GROUPS = [
     { key: "max_hold_hours", label: "Maks lama posisi (jam)", min: 1, max: 72, int: true,
       info: "Posisi AI yang masih terbuka setelah selama ini ditutup otomatis di harga pasar, untung atau rugi. Perubahan hanya berlaku untuk posisi baru." },
     { key: "sl_cooldown_minutes", label: "Cooldown setelah SL (menit)", min: 0, max: 1440, int: true,
-      info: "Waktu tunggu setelah AI kena stop loss sebelum boleh membuka posisi baru biasa. Re-entry tidak ikut menunggu. Isi 0 untuk tanpa jeda." },
+      info: "Waktu tunggu setelah AI kena stop loss dan rugi, sebelum boleh membuka posisi baru biasa. Re-entry tidak ikut menunggu. Isi 0 untuk tanpa jeda." },
     { key: "reentry_window_minutes", label: "Jendela re-entry (menit)", min: 0, max: 720, int: true,
-      info: "Setelah kena stop loss, harga kadang cepat berbalik ke arah semula. Selama waktu ini, kalau harga kembali melewati level SL, AI ditanya sekali lagi apakah mau masuk lagi. Makin besar angkanya, makin lama peluang itu ditunggu." },
+      info: "Setelah kena stop loss yang belum digeser melewati harga masuk, harga kadang cepat berbalik ke arah semula. Selama waktu ini, kalau harga kembali melewati level SL, AI ditanya sekali lagi apakah mau masuk lagi. Makin besar angkanya, makin lama peluang itu ditunggu." },
   ] },
   { title: "Simulasi paper", summary: (s) => `taker ${pct(s.taker_fee_pct)}, maker ${pct(s.maker_fee_pct)}, slippage ${pct(s.slippage_pct)}`,
     note: "Biaya baru langsung dipakai semua akun, termasuk saat posisi yang sudah terbuka ditutup.", fields: [

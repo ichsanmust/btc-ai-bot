@@ -8,8 +8,9 @@ import logging
 from dataclasses import asdict, dataclass
 
 from bot.broker import BrokerEvent, PaperBroker
-from bot.engine.ai_runner import _TRADE_FIELDS, CLOSE_KINDS
+from bot.engine.ai_runner import _TRADE_FIELDS
 from bot.events import EventHub, activity
+from bot.exits import CLOSE_KINDS
 from bot.market.feed import STEP
 from bot.market.indicators import atr_simple
 from bot.market.types import Candle

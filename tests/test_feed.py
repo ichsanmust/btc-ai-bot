@@ -285,3 +285,19 @@ async def test_poll_loop_polls_when_connected_ws_is_silent(monkeypatch):
     stream.ws_tick_at = time.time() - 20  # connected but silent > 15s -> REST poll
     await _poll_once(monkeypatch, stream)
     assert 50.0 in prices
+
+
+async def test_funding_history_pages_until_the_start():
+    pages = []
+
+    def handler(req):
+        page = int(req.url.params["page_num"])
+        pages.append(page)
+        rows = [{"fundingRate": page / 1000, "settleTime": (1_700_000_000 - 28_800 * (2 * page - 2 + i)) * 1000}
+                for i in range(2)]
+        return httpx.Response(200, json={"success": True, "data": {"totalPage": 9, "resultList": rows}})
+
+    feed = MarketFeed("https://x.test", http=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    got = await feed.funding_history(1_700_000_000 - 3 * 28_800, 1_700_000_000 - 1)
+    assert pages == [1, 2]
+    assert [(f.next_settle_ts, f.rate) for f in got] == [(1_700_000_000 - 57_600, 0.002), (1_700_000_000 - 28_800, 0.001)]

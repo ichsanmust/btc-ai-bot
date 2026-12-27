@@ -50,6 +50,7 @@ def load_day_state(session: Session, account: str, now: int) -> DayState:
     last_sl = (
         session.query(Trade.closed_ts)
         .filter(Trade.account == account, Trade.exit_reason == "SL", Trade.closed_ts.isnot(None),
+                Trade.r_multiple < 0,  # SL yang sudah digeser dan berakhir untung bukan kerugian
                 Trade.closed_ts >= (reset_ts or 0))
         .order_by(Trade.closed_ts.desc())
         .first()

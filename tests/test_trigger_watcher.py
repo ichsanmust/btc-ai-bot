@@ -77,3 +77,10 @@ def test_stop_hunt_long():
 def test_stop_hunt_short():
     assert stop_hunt("SHORT", 100.0, 1000, 99.5, 1100, 120)
     assert not stop_hunt("SHORT", 100.0, 1000, 100.5, 1100, 120)
+
+
+def test_volume_against():
+    from bot.engine.trigger_watcher import volume_against
+    up, down, flat = (Candle(0, 100, 101, 99, c, 1.0) for c in (101, 99, 100))
+    assert [volume_against("LONG", c) for c in (up, down, flat)] == [False, True, True]
+    assert [volume_against("SHORT", c) for c in (up, down, flat)] == [True, False, True]

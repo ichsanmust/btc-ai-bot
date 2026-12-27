@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from bot import broker, risk_guard, trailing
 from bot.ai import agents, prompts
 from bot.engine import spike, t1_baseline, trigger_watcher
+from bot.market import context
 from bot.settings_store import BotSettings, get_state, load_settings, set_state
 
 SNAPSHOT_KEY = "rules_snapshot"
@@ -27,6 +28,7 @@ ENTRY, MANAGE, GUARD, BRAKE, TRAIL, PAPER, T1, SPIKE = GROUPS
 # Konstanta angka yang hanya urusan teknis, bukan aturan.
 NOT_RULES = frozenset({
     "risk_guard.RR_TOLERANCE",  # kelonggaran pembulatan R:R
+    "context.H", "context.DAY", "context.ROUND_STEP",  # satuan waktu dan level angka bulat
     "spike.N_15M", "spike.STEP_15M", "spike.H",  # jumlah dan panjang candle
 })
 
@@ -86,15 +88,18 @@ RULES: tuple[Rule, ...] = (
          "Model yang menjawab Entry Agent dan Position Manager. Mengikuti koneksi AI yang aktif di Setting.",
          setting="llm_model"),
     _code("ai_failure", ENTRY, "Jawaban AI gagal",
-          lambda: f"dicoba maks {agents.ANSWER_TRIES} kali, peringatan setelah {agents.FAILURE_ALERT} gagal",
+          lambda: f"dicoba maks {agents.ANSWER_TRIES} kali, jeda {agents.RETRY_WAIT_S} detik, peringatan setelah {agents.FAILURE_ALERT} gagal",
           "Berlaku saat koneksi ke AI gagal atau jawabannya tidak bisa dibaca. Bila tetap gagal, tidak ada entry dan "
-          f"posisi terbuka ditahan. Gagal {agents.FAILURE_ALERT} kali berturut-turut mengirim peringatan Telegram.",
-          covers=("agents.ANSWER_TRIES", "agents.FAILURE_ALERT")),
+          f"posisi terbuka ditahan. Gagal {agents.FAILURE_ALERT} kali berturut-turut mengirim peringatan Telegram, dan kabar lagi saat AI menjawab kembali.",
+          covers=("agents.ANSWER_TRIES", "agents.RETRY_WAIT_S", "agents.FAILURE_ALERT")),
     _code("trend_filter", ENTRY, "Filter tren", lambda: "4 jam dan 1 hari harus searah",
           "Kode menilai tren 4 jam dan 1 hari sebelum bertanya ke AI. Bila tidak searah, AI tidak dipanggil, "
           "dan entry yang melawan tren ditolak. Tren 4 jam naik bila harga di atas EMA20 dan EMA20 di atas EMA50. "
           "Tren 1 hari naik bila harga tertinggi dan terendah candle harian terakhir lebih tinggi daripada candle "
           "2 hari sebelumnya. Tren turun kebalikannya.", reasons=("trend_mismatch",)),
+    _code("ema_history", ENTRY, "Riwayat untuk EMA", lambda: f"{context.N_EMA} candle",
+          "Jumlah candle 1 jam dan 4 jam yang dipakai menghitung EMA untuk AI dan filter tren, supaya EMA200 tidak "
+          "meleset.", covers=("context.N_EMA",)),
     _prompt("entry_prompt", ENTRY, "Instruksi Entry Agent", "ENTRY_SYSTEM",
             "Instruksi yang dibaca AI saat memutuskan masuk LONG, SHORT, atau tidak masuk. "
             "Sebagian isinya juga dipaksa kode, seperti tren, jarak SL, dan R:R. Sisanya, seperti pemilihan level "
@@ -104,7 +109,7 @@ RULES: tuple[Rule, ...] = (
             "pasar sudah berbalik."),
     _code("stop_hunt", ENTRY, "Re-entry setelah stop loss", lambda: "sekali per stop loss",
           "Bila harga kembali melewati level SL ke arah semula di dalam jendela re-entry, bot mencoba entry sekali "
-          "lagi tanpa menunggu cooldown. Hanya setelah kena stop loss, bukan Trailing Stop atau ditutup AI. Daily "
+          "lagi tanpa menunggu cooldown. Hanya bila SL belum digeser melewati harga masuk, bukan Trailing Stop atau ditutup AI. Daily "
           "Brake lain dan filter tren tetap berlaku, dan bila ditahan kesempatan itu hangus."),
     _setting("reentry_window_minutes", ENTRY, "Jendela re-entry", "{} menit"),
     # ---- Position Manager -------------------------------------------------
@@ -124,7 +129,8 @@ RULES: tuple[Rule, ...] = (
     _code("volume_spike", MANAGE, "Darurat: volume melonjak",
           lambda: (f"lebih dari {_num(trigger_watcher.VOLUME_MULT)}\u00d7 rata-rata "
                    f"{trigger_watcher.VOLUME_LOOKBACK} candle 5 menit"),
-          "Saat ada posisi AI, volume 5 menit yang jauh di atas biasanya memanggil Position Manager lebih cepat.",
+          "Saat ada posisi AI, volume 5 menit yang jauh di atas biasanya memanggil Position Manager lebih cepat, hanya "
+          "bila harganya bergerak melawan posisi. Di pergantian jam, pengecekan per jam yang menilainya.",
           covers=("trigger_watcher.VOLUME_MULT", "trigger_watcher.VOLUME_LOOKBACK")),
     _code("emergency_gap", MANAGE, "Jeda panggilan darurat",
           lambda: f"{_num(trigger_watcher.EMERGENCY_MIN_GAP_S / 60)} menit",
@@ -202,6 +208,9 @@ RULES: tuple[Rule, ...] = (
     # ---- Paper Broker -----------------------------------------------------
     _code("limit_ttl", PAPER, "Umur order limit", lambda: f"{_num(broker.LIMIT_TTL / 3600)} jam",
           "Order limit yang belum terisi setelah selama ini dibatalkan.", covers=("broker.LIMIT_TTL",)),
+    _code("manual_close", PAPER, "Tutup manual", lambda: "hanya posisi AI",
+          "Pemilik bisa menutup posisi AI atau membatalkan order limitnya dari Dashboard, di harga pasar dengan fee dan "
+          "slippage biasa. Tidak memicu jeda setelah SL atau entry ulang, tetapi hasilnya ikut hitungan Daily Brake."),
     _setting("max_hold_hours", PAPER, "Maks lama posisi", "{} jam"),
     _setting("taker_fee_pct", PAPER, "Fee taker", "{}%", from_env=True),
     _setting("maker_fee_pct", PAPER, "Fee maker", "{}%", from_env=True),

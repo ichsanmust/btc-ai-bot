@@ -4,6 +4,21 @@ import asyncio
 from bot.guard_text import explain_guard_reason
 
 
+PRICE_TYPES = ("tick", "kline")  # segera digantikan yang berikutnya, jadi boleh hilang
+
+
+def _make_room(q: asyncio.Queue) -> None:
+    """Drop the oldest price. Without one, drop everything and tell the browser to load it all again."""
+    msgs = [q.get_nowait() for _ in range(q.qsize())]
+    old = next((i for i, m in enumerate(msgs) if m["type"] in PRICE_TYPES), None)
+    if old is None:
+        msgs = [{"type": "resync", "data": None}]
+    else:
+        del msgs[old]
+    for m in msgs:
+        q.put_nowait(m)
+
+
 class EventHub:
     def __init__(self, maxsize: int = 500):
         self._maxsize = maxsize
@@ -18,11 +33,11 @@ class EventHub:
         self._subs.discard(q)
 
     def publish(self, type: str, data: dict) -> None:
-        """Non-blocking; a full queue drops its oldest message."""
+        """Non-blocking; a full queue makes room first."""
         msg = {"type": type, "data": data}
         for q in self._subs:
             if q.full():
-                q.get_nowait()
+                _make_room(q)
             q.put_nowait(msg)
 
 

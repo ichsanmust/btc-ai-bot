@@ -26,7 +26,7 @@ class FeeConfig:
 
 @dataclass
 class BrokerEvent:
-    kind: str  # FILLED, EXPIRED, SL, TP, TRAIL, LIQUIDATION, TIME, AI_CLOSE, PARTIAL, SL_MOVED, TP_RELEASED
+    kind: str  # FILLED, EXPIRED, SL, TP, TRAIL, LIQUIDATION, TIME, AI_CLOSE, MANUAL, CANCELLED, PARTIAL, SL_MOVED, TP_RELEASED
     trade_id: int
     price: float
     ts: int
@@ -174,11 +174,23 @@ class PaperBroker:
             return events
 
     def close(self, trade_id: int, price: float, now: int, reason: str = "AI_CLOSE",
-              decision_id: int | None = None) -> BrokerEvent:
+              decision_id: int | None = None, actor: str = "Paper Broker") -> BrokerEvent:
         with self.session_factory() as s:
             t = self._get_open(s, trade_id)
-            ev = self._close(s, t, self._slip(t, price), self.fees.taker_pct, reason, now,
+            ev = self._close(s, t, self._slip(t, price), self.fees.taker_pct, reason, now, actor,
                              decision_id=decision_id)
+            s.commit()
+            return ev
+
+    def cancel(self, trade_id: int, now: int, actor: str) -> BrokerEvent:
+        """Withdraw a limit order that has not been filled."""
+        with self.session_factory() as s:
+            t = s.get(Trade, trade_id)
+            if t is None or t.status != "PENDING":
+                raise ValueError(f"trade {trade_id} tidak PENDING")
+            t.status = "CANCELLED"
+            t.closed_ts = now
+            ev = self._log(s, t, "CANCELLED", now, t.entry_price, actor)
             s.commit()
             return ev
 
@@ -220,10 +232,11 @@ class PaperBroker:
             s.commit()
             return ev
 
-    def apply_funding(self, rate: float, price: float, now: int) -> None:
+    def apply_funding(self, rate: float, price: float, now: int, settled_ts: int | None = None) -> None:
+        """`settled_ts`: when the rate was settled; a position filled after that does not pay it."""
         with self.session_factory() as s:
             t = self._active(s)
-            if t is None or t.status != "OPEN":
+            if t is None or t.status != "OPEN" or (settled_ts is not None and t.filled_ts > settled_ts):
                 return
             t.funding_usdt += _dir(t) * rate * t.qty_open * price
             s.commit()
@@ -269,7 +282,7 @@ class PaperBroker:
                 s, t, end,
                 hit_sl=d * (worst - t.sl_current) <= 0,
                 hit_tp=t.tp is not None and d * (best - t.tp) >= 0,
-                sl_exit=self._slip(t, t.sl_current),
+                sl_exit=self._slip(t, min(c.open, t.sl_current) if d == 1 else max(c.open, t.sl_current)),
                 time_exit=self._slip(t, c.close) if end >= t.deadline_ts else None,
                 liq_hit=d * (worst - t.liq_price) <= 0,
             )

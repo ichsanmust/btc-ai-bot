@@ -131,5 +131,5 @@ def day_state(broker: SimBroker, now: int) -> DayState:
             break
         streak += 1
     realized = sum(t.pnl for t in today)
-    last_sl = next((t.closed_ts for t in reversed(broker.closed) if t.exit_reason == "SL"), None)
+    last_sl = next((t.closed_ts for t in reversed(broker.closed) if t.exit_reason == "SL" and t.r < 0), None)
     return DayState(entries, streak, realized, broker.equity - realized, last_sl)

@@ -221,8 +221,8 @@ function renderLiveRow() {
       passed.length ? `lolos ${passed.join(", ")}` : ""].filter(Boolean).join(", ");
   } else {
     const [label, value] = countdown();
-    title = h.state === "problem" ? h.title : "Menunggu";
-    sub = label ? `${label} ${value}` : h.title;
+    title = h.title;
+    sub = label ? `${label} ${value}` : "";
   }
   liveRow.classList.toggle("is-active", active);
   setText(liveRow.firstChild, stamp(view.connected ? serverNow() : view.lastData));
@@ -309,11 +309,14 @@ function addPrice(price, ts) {
 // ---- aturan --------------------------------------------------------------------------
 const isNew = (rule) => rule.changed?.kind === "new" && serverNow() - rule.changed.ts < NEW_RULE_S;
 
+/** Angka aturan ditulis server dengan koma; semua halaman lain memakai titik desimal. */
+const dotDecimal = (text) => String(text).replace(/(\d),(\d)/g, "$1.$2");
+
 function changeText(c) {
   if (c.kind === "new") return "aturan baru";
   if (c.kind === "removed") return "dihapus";
   if (c.source === "ai" || c.old == null) return "instruksi berubah";
-  return `${c.old} menjadi ${c.new}`;
+  return `${dotDecimal(c.old)} menjadi ${dotDecimal(c.new)}`;
 }
 
 /** Nama diikuti ikon info; ikonnya menempel pada kata terakhir supaya tidak turun sendirian ke baris baru. */
@@ -337,16 +340,16 @@ function ruleHow(rule) {
 
 /** Satu baris: nama dan nilai. Penjelasan, cara mengubah, dan perubahan terakhir terbuka saat diketuk. */
 function ruleRow(rule) {
-  const live = el("span", { class: "pr-rule-live", text: rule.live ? `Sekarang ${rule.live}` : "" });
+  const live = el("span", { class: "pr-rule-live", text: rule.live ? `Sekarang ${dotDecimal(rule.live)}` : "" });
   liveNodes.set(rule.id, live);
-  const value = rule.value ?? "dinilai AI";
+  const value = rule.value == null ? "dinilai AI" : dotDecimal(rule.value);
   const box = el("details", { class: `pr-rule${value.length > LONG_VALUE ? " is-long" : ""}`, open: view.openRules.has(rule.id) },
     el("summary", {},
       el("span", { class: "pr-rule-name" }, rule.name,
         isNew(rule) ? el("span", { class: "st-badge pr-new", text: "Baru" }) : null),
       el("span", { class: "pr-rule-value" }, el("span", { text: value }), live)),
     el("div", { class: "pr-rule-more" },
-      el("p", { text: rule.info || fieldInfo.get(rule.setting) || "" }),
+      el("p", { text: dotDecimal(rule.info || fieldInfo.get(rule.setting) || "") }),
       el("p", {}, ruleHow(rule)),
       rule.changed ? el("p", { class: "muted", text: `${stamp(rule.changed.ts)}: ${changeText(rule.changed)}` }) : null));
   box.addEventListener("toggle", () => view.openRules[box.open ? "add" : "delete"](rule.id));
@@ -367,7 +370,7 @@ function renderRules() {
   setText($("rules-count"), `${rules.length} aturan`);
   // nilai "Sekarang" diganti di tempat: menyusun ulang daftar menghilangkan fokus dan kotak info yang terbuka
   if (!changed("rules", [view.filter, rules.map(({ live, ...rest }) => [rest, !!live])])) {
-    for (const r of rules) if (r.live) setText(liveNodes.get(r.id), `Sekarang ${r.live}`);
+    for (const r of rules) if (r.live) setText(liveNodes.get(r.id), `Sekarang ${dotDecimal(r.live)}`);
     return;
   }
   liveNodes.clear();

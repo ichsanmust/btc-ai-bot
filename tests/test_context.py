@@ -95,8 +95,8 @@ def test_oi_change_computed():
 def test_week_open_is_monday_utc():
     ctx = build()
     d = ts(2026, 12, 14)  # Monday
-    c1d = series(ts(2026, 12, 16) - 29 * D, D, 30)
-    expected = next(c.open for c in c1d if c.time == d)
+    c1h = series(ts(2026, 12, 16, 10) - 239 * H, H, 240)
+    expected = next(c.open for c in c1h if c.time == d)
     assert ctx["levels"]["week_open"] == round(expected, 1)
 
 
@@ -105,3 +105,21 @@ def test_context_has_trend_filter():
     assert set(tf) == {"trend_4h", "trend_1d", "allowed"}
     assert tf["trend_4h"] in ("UP", "DOWN", "FLAT")
     assert tf["allowed"] in ("LONG", "SHORT", None)
+
+
+def test_week_open_all_through_monday():
+    mon = ts(2026, 12, 14)
+    c1d = series(mon - 20 * D, D, 20)  # candle harian Senin belum tutup
+    c1h = series(mon - 200 * H, H, 203)
+    lv = build_market_context(c1h, series(mon - 249 * 4 * H, 4 * H, 249), c1d, 100_000.0, mon + 3 * H + 5, FUND, [])["levels"]
+    assert lv["week_open"] == round(next(c.open for c in c1h if c.time == mon), 1)
+    lv = build_market_context(c1h[:-3], series(mon - 249 * 4 * H, 4 * H, 249), c1d, 100_000.0, mon + 5, FUND, [])["levels"]
+    assert lv["week_open"] == round(c1h[-4].close, 1)  # belum ada candle 1 jam minggu ini
+
+
+def test_yesterdays_ny_session_is_always_there():
+    d16 = ts(2026, 12, 16)
+    c1h = [Candle(t, 100, 100 + (t // H) % 24, 90 - (t // H) % 24, 100, 1) for t in range(d16 - 48 * H, d16, H)]
+    lv = build_market_context(c1h, series(d16 - 249 * 4 * H, 4 * H, 249), series(d16 - 20 * D, D, 20), 100.0, d16 + 5,
+                              FUND, [])["levels"]
+    assert lv["sessions"] == {"asia": None, "london": None, "ny": None, "ny_yesterday": {"high": 120.0, "low": 70.0}}

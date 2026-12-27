@@ -13,14 +13,15 @@ from bot.daily_brake import brakes_block, load_day_state
 from bot.engine.trigger_watcher import (
     ADVERSE_WINDOW_S,
     EMERGENCY_MOVE, EMERGENCY_NEAR_SL, EMERGENCY_VOLUME, HOUR_CLOSE, STOP_HUNT,
-    adverse_move, emergency_allowed, near_sl, stop_hunt, volume_spike,
+    adverse_move, emergency_allowed, near_sl, stop_hunt, volume_against, volume_spike,
 )
 from bot.events import EventHub, activity
+from bot.exits import CLOSE_KINDS
 from bot.guard_text import guard_lines
 from bot.market.types import Candle
 from bot.models import Account, Counterfactual, Trade
 from bot.notifier import (
-    Notifier, fmt_brakes, fmt_closed, fmt_error, fmt_expired, fmt_filled, fmt_hold, fmt_manage,
+    Notifier, fmt_brakes, fmt_cancelled, fmt_closed, fmt_error, fmt_expired, fmt_filled, fmt_hold, fmt_manage,
     fmt_order, fmt_rejected, fmt_tp_released,
 )
 from bot.process_log import ProcessLog, trace_call
@@ -35,7 +36,8 @@ from bot.trailing import apply_trailing
 log = logging.getLogger(__name__)
 
 ACCOUNT = "AI"
-CLOSE_KINDS = ("SL", "TP", "TRAIL", "LIQUIDATION", "TIME", "AI_CLOSE")
+OWNER = "Pemilik"  # pelaku kejadian yang dijalankan dari Dashboard
+HOUR, FIVE_MIN = 3600, 300
 _TRADE_FIELDS = ("id", "category", "side", "order_type", "status", "entry_price", "fill_price", "sl_initial",
                  "sl_current", "tp_initial", "tp", "trail_active", "qty", "qty_open", "leverage", "liq_price",
                  "risk_usdt", "created_ts", "expires_ts", "filled_ts", "deadline_ts", "partial_done",
@@ -97,6 +99,7 @@ class AIRunner:
         self._busy = asyncio.Lock()  # one agent decision at a time
         self.current: dict | None = None  # LLM call in flight, for the dashboard's Status card
         self._tasks: set[asyncio.Task] = set()
+        self._silent: set[str] = set()  # agen yang gagalnya sudah dikabarkan
         self._no_data = False  # kegagalan data pasar sudah dikabarkan
         self.gaps = 0  # celah harga yang pernah mulai, ditambah BotRunner
         self.wait_price = _no_wait  # BotRunner memasang yang asli: tunggu harga live berikutnya
@@ -130,7 +133,8 @@ class AIRunner:
             return
         t = self.broker.active_trade()
         if t is not None and t.status == "OPEN":
-            if adverse_move(t.side, self._ticks, price, self.market.atr1h()):
+            recent = [x for x in self._ticks if x[0] >= t.filled_ts]  # harga sebelum posisi ada tidak dihitung
+            if adverse_move(t.side, recent, price, self.market.atr1h()):
                 self._dispatch_emergency(t, EMERGENCY_MOVE, price, now)
             elif near_sl(t.side, t.fill_price, t.sl_current, price):
                 self._dispatch_emergency(t, EMERGENCY_NEAR_SL, price, now)
@@ -143,8 +147,12 @@ class AIRunner:
                 self._spawn(self._locked(self._try_entry("REENTRY", STOP_HUNT, price, now, sl_event=pr)))
 
     async def on_5m_close(self, c5_closed: list[Candle], now: int, price: float) -> None:
+        """Volume emergency. At the turn of the hour it is left to the hourly check, which asks at the same moment."""
+        if now % HOUR < FIVE_MIN:
+            return
         t = self.broker.active_trade()
-        if t is None or t.status != "OPEN" or not volume_spike(c5_closed) or not self._emergency_ok(t.id, now):
+        if t is None or t.status != "OPEN" or not volume_spike(c5_closed) \
+                or not volume_against(t.side, c5_closed[-1]) or not self._emergency_ok(t.id, now):
             return
         async with self._busy:
             now, price = self._latest(now, price)
@@ -436,6 +444,14 @@ class AIRunner:
                 s.add(Counterfactual(trade_id=trade_id, first_action=action, first_action_ts=now))
                 s.commit()
 
+    # ---- owner, from the Dashboard ---------------------------------------
+    async def close_manual(self, trade_id: int, price: float, now: int) -> None:
+        """Raises ValueError when the position is no longer open. An AI answer still under way finds it closed."""
+        await self._handle_events([self.broker.close(trade_id, price, now, reason="MANUAL", actor=OWNER)])
+
+    async def cancel_manual(self, trade_id: int, now: int) -> None:
+        await self._handle_events([self.broker.cancel(trade_id, now, OWNER)])
+
     # ---- broker events ---------------------------------------------------
     async def _handle_events(self, events: list[BrokerEvent]) -> None:
         msgs = self._event_msgs(events)
@@ -453,9 +469,12 @@ class AIRunner:
                 msgs.append((ev.actor, fmt_filled(t), ev.ts, t.id, True))
             elif ev.kind == "EXPIRED":
                 msgs.append((ev.actor, fmt_expired(t), ev.ts, t.id, True))
+            elif ev.kind == "CANCELLED":
+                msgs.append((ev.actor, fmt_cancelled(t), ev.ts, t.id, True))
             elif ev.kind in CLOSE_KINDS:
                 msgs.append((ev.actor, fmt_closed(t, balance=balance), ev.ts, t.id, True))
-                if ev.kind == "SL":
+                locked = t.sl_current >= t.fill_price if t.side == "LONG" else t.sl_current <= t.fill_price
+                if ev.kind == "SL" and not locked:  # SL yang sudah melewati harga masuk bukan stop hunt
                     self._set_pending({"trade_id": t.id, "side": t.side, "sl_price": t.sl_current,
                                        "ts": ev.ts, "used": False})
             else:
@@ -580,6 +599,10 @@ class AIRunner:
     async def _check_failures(self, agent, name: str) -> None:
         if agent.consecutive_failures == FAILURE_ALERT:
             await self.notifier.send(fmt_error(f"{name} gagal menjawab {FAILURE_ALERT}x berturut-turut"))
+            self._silent.add(name)
+        elif agent.consecutive_failures == 0 and name in self._silent:
+            self._silent.discard(name)
+            await self.notifier.send(f"{name} menjawab lagi")
 
     async def _rejected(self, decision, reason: str, now: int, trade_id: int | None = None,
                         detail: dict | None = None, side: str | None = None) -> None:

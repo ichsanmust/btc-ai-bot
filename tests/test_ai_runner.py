@@ -786,3 +786,121 @@ async def test_broken_trace_does_not_stop_entry(rig):
 def test_guard_text_never_raises(monkeypatch):
     monkeypatch.setattr(ai_runner_module, "guard_lines", lambda *a: [])
     assert ai_runner_module._guard_text("rr_too_low", None) == "rr_too_low"
+
+
+async def test_prices_from_before_the_fill_do_not_call_the_position_manager(rig):
+    runner, broker, ea, pm, *_ = rig
+    ea.answers.append(long_entry(entry=99_600.0, sl=99_000.0, tp=101_000.0))
+    await runner.on_hour_close(T0, PRICE)
+    assert broker.active_trade().status == "PENDING"
+    await runner.on_tick(100_200, T0 + 60)
+    await runner.on_tick(99_590, T0 + 120)  # terisi: turun 610 (> 1x ATR) dari harga sebelum posisi ada
+    await runner.drain()
+    assert broker.active_trade().status == "OPEN" and pm.calls == []
+    await runner.on_tick(100_000, T0 + 180)
+    await runner.on_tick(99_450, T0 + 240)  # turun 550 sejak terisi
+    await runner.drain()
+    assert [c["trigger"] for c in pm.calls] == ["EMERGENCY_MOVE"]
+
+
+async def test_volume_check_at_the_hour_is_left_to_the_hourly_check(rig):
+    runner, broker, ea, pm, *_ = rig
+    await open_long(runner, ea)
+    hour = (T0 // 3600 + 2) * 3600
+    await runner.on_5m_close(spike_candles(hour), hour + 5, 100_100)
+    assert pm.calls == []
+    await runner.on_5m_close(spike_candles(hour + 300), hour + 305, 100_100)
+    assert [c["trigger"] for c in pm.calls] == ["EMERGENCY_VOLUME"]
+
+
+async def test_says_when_the_ai_answers_again(rig):
+    runner, broker, ea, pm, notifier, *_ = rig
+    back = lambda: [m for m in notifier.sent if "menjawab lagi" in m]  # noqa: E731
+    no = EntryDecision(action="NO_TRADE", reason="sepi")
+    ea.answers += [None, no, None, None, None, None, no, no]
+    for i in range(6):
+        await runner.on_hour_close(T0 + 3600 * i, PRICE)
+    assert back() == []
+    await runner.on_hour_close(T0 + 3600 * 6, PRICE)
+    await runner.on_hour_close(T0 + 3600 * 7, PRICE)
+    assert back() == ["Entry Agent menjawab lagi"]
+
+
+async def test_manual_close_reports_and_starts_no_reentry(rig):
+    runner, broker, ea, pm, notifier, hub, _ = rig
+    t = await open_long(runner, ea)
+    await runner.close_manual(t.id, 99_500.0, T0 + 60)
+    assert broker.active_trade() is None and state(runner, "pending_reentry") is None
+    assert any("ditutup manual" in m for m in notifier.sent)
+    assert hub.msgs and any(k == "position" and d["trade"] is None for k, d in hub.msgs)
+
+
+async def test_manual_close_while_the_ai_answers_is_final(rig):
+    runner, broker, ea, pm, *_ = rig
+    t = await open_long(runner, ea)
+    pm.gate = asyncio.Event()
+    pm.answers.append(manage("TIGHTEN_SL", new_stop_loss=100_100))
+    task = asyncio.create_task(runner.on_hour_close(T0 + 3600, 100_800))
+    await until(lambda: pm.calls)
+    await runner.close_manual(t.id, 100_800.0, T0 + 3601)
+    pm.gate.set()
+    await task
+    assert broker.active_trade() is None and pm.marks[1001] == ("REJECTED", "trade_closed")
+
+
+async def test_manual_cancel_reports(rig):
+    runner, broker, ea, pm, notifier, *_ = rig
+    ea.answers.append(long_entry(entry=99_600.0, sl=99_000.0, tp=101_000.0))
+    await runner.on_hour_close(T0, PRICE)
+    await runner.cancel_manual(broker.active_trade().id, T0 + 60)
+    assert broker.active_trade() is None and any("dibatalkan" in m for m in notifier.sent)
+
+
+async def test_stop_loss_in_profit_prepares_no_reentry(rig):
+    runner, broker, ea, *_ = rig
+    t = await open_long(runner, ea)
+    broker.set_sl(t.id, 100_500.0, T0 + 60, "Position Manager")
+    await runner.on_tick(100_450, T0 + 120)
+    assert broker.active_trade() is None and state(runner, "pending_reentry") is None
+
+
+async def test_volume_only_calls_the_ai_when_it_goes_against_the_position(rig):
+    runner, broker, ea, pm, *_ = rig
+    await open_long(runner, ea)
+    now = T0 + 3900
+    *base, last = spike_candles(now)
+    await runner.on_5m_close([*base, Candle(last.time, PRICE, PRICE + 200, PRICE, PRICE + 200, 100.0)], now, PRICE + 200)
+    assert pm.calls == []
+    await runner.on_5m_close([*base, Candle(last.time, PRICE, PRICE, PRICE - 200, PRICE - 200, 100.0)], now, PRICE - 200)
+    assert [c["trigger"] for c in pm.calls] == ["EMERGENCY_VOLUME"]
+
+
+async def test_manual_close_is_not_scored_as_the_position_managers_result(rig):
+    from bot.performance import performance_summary, resolve_counterfactuals
+    runner, broker, ea, *_ = rig
+    t = await open_long(runner, ea)
+    runner._counterfactual(t.id, "TIGHTEN_SL", T0 + 60)
+    await runner.close_manual(t.id, 99_600.0, T0 + 120)
+
+    async def candles(a, b):
+        return [Candle(T0 + 300, 100_000, 102_000, 100_000, 102_000, 1)]
+    with runner.session_factory() as s:
+        await resolve_counterfactuals(s, candles, broker.fees, T0 + 7200)
+        assert performance_summary(s, None)["manage_vs_hold"]["total"]["trades"] == 0
+
+
+async def test_original_stop_after_a_partial_close_still_prepares_a_reentry(rig):
+    runner, broker, ea, *_ = rig
+    t = await open_long(runner, ea)
+    risk = t.fill_price - t.sl_initial
+    broker.partial_close(t.id, t.fill_price + 1.6 * risk, T0 + 60)  # total akhirnya untung, tetapi SL asli kena
+    await runner.on_tick(t.sl_initial - 1, T0 + 120)
+    assert state(runner, "pending_reentry")["trade_id"] == t.id
+
+
+async def test_stop_just_beyond_entry_prepares_no_reentry(rig):
+    runner, broker, ea, *_ = rig
+    t = await open_long(runner, ea)
+    broker.set_sl(t.id, t.fill_price + 10, T0 + 60, "Position Manager")  # rugi tipis hanya karena fee
+    await runner.on_tick(t.fill_price + 9, T0 + 120)
+    assert state(runner, "pending_reentry") is None

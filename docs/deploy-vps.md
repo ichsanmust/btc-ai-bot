@@ -212,6 +212,19 @@ curl -s http://127.0.0.1:8001/api/health; echo
 
 Respons berisi `status` (`ok` bila DB, feed, dan loop sehat), `db`, `feed_connected`, `last_tick_age_s`, `loops_ok`. `degraded` pada detik-detik awal wajar; ulangi `curl` setelah beberapa detik. HTTP 503 berarti database gagal dicek.
 
+### Pemantau di luar bot (Telegram bila bot mati)
+
+Layanan kecil terpisah yang membaca `/api/health` tiap menit. Bila tidak sehat 3 kali berturut-turut, pemilik mendapat satu Telegram, lalu satu lagi saat normal. Tidak menulis apa pun ke database dan tidak me-restart bot.
+
+```bash
+sudo cp /opt/btc-ai-bot/deploy/btc-ai-bot-watch.service /etc/systemd/system/btc-ai-bot-watch.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now btc-ai-bot-watch
+sudo systemctl status btc-ai-bot-watch --no-pager | head -n 6
+```
+
+Pemantau ini ikut mati bila VPS mati seluruhnya. Untuk itu perlu pemantau di luar VPS (misalnya layanan uptime gratis) yang membuka alamat publik `/api/health`; pendaftarannya dilakukan pemilik.
+
 ---
 
 ## Tahap 5: Caddy + HTTPS Gratis via sslip.io

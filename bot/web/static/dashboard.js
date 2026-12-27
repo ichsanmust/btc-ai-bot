@@ -1,8 +1,8 @@
 // Dashboard (spec 6.10): price and AI position first, then status line, chart, account comparison, Daily Brake, activity.
 import { bindDotsToggle, createCandleChart } from "/static/chart.js";
-import { activityText } from "/static/labels.js";
+import { CLOSE_KINDS, accountLabel, activityText, categoryLabel } from "/static/labels.js";
 import { onStatusMessage, startStatusCard } from "/static/status-card.js";
-import { api, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, marginUsdt, PALETTE } from "/static/shell.js";
+import { api, confirmDialog, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, marginUsdt, PALETTE } from "/static/shell.js";
 
 const STEP = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
 const TF_KEY = "btcbot.tf";
@@ -10,10 +10,9 @@ const MAX_ACTIVITY = 50;
 const STATE_POLL_MS = 30000;
 const ACTION_LABEL = {
   HOLD: "TAHAN", TIGHTEN_SL: "PERKETAT SL", PARTIAL_CLOSE: "TUTUP 50%", RELEASE_TP: "LEPAS TP",
-  CLOSE_NOW: "TUTUP", SL_MOVED: "SL", TP_RELEASED: "LEPAS TP", PARTIAL: "TUTUP 50%", AI_CLOSE: "TUTUP",
+  CLOSE_NOW: "TUTUP", SL_MOVED: "SL", TP_RELEASED: "LEPAS TP", PARTIAL: "TUTUP 50%", AI_CLOSE: "TUTUP", MANUAL: "TUTUP",
 };
 const STATUS_LABEL = { PENDING: "menunggu Risk Guard", ACCEPTED: "diterima", REJECTED: "ditolak Risk Guard", FAILED: "gagal", NO_ACTION: "tanpa aksi" };
-const CLOSE_KINDS = ["SL", "TP", "TRAIL", "LIQUIDATION", "TIME", "AI_CLOSE"];
 
 const $ = (id) => document.getElementById(id);
 const now = () => Math.floor(Date.now() / 1000);
@@ -321,6 +320,28 @@ function renderHeadline(t) {
         : end("TP", t.tp, "right")));
 }
 
+/** Tombol pemilik: tutup posisi atau batalkan order limit, selalu dengan konfirmasi. */
+function manualActions(t, pending) {
+  const msg = el("span", { class: "error", role: "alert" });
+  const label = pending ? "Batalkan order" : "Tutup posisi";
+  return el("div", { class: "ai-actions" },
+    el("button", { class: "btn", type: "button", text: label, onclick: async (ev) => {
+      const btn = ev.currentTarget;
+      const again = "Bot tetap aktif dan bisa masuk lagi pada pengecekan jam berikutnya. Untuk menghentikan entry baru, matikan bot di Setting.";
+      if (!await confirmDialog(`${label} #${t.id}?`, pending ? `Order limit ${t.side} di ${fmtPrice(t.entry_price)} ditarik. ${again}`
+        : `Posisi ${t.side} ditutup di harga pasar sekarang. ${again}`, label)) return;
+      btn.disabled = true;
+      msg.textContent = "";
+      try {
+        await api(`/api/trades/${t.id}/${pending ? "cancel" : "close"}`, { body: {} });
+        await loadState();
+      } catch (e) {
+        btn.disabled = false;
+        msg.textContent = `Gagal: ${e.message}`;
+      }
+    } }), msg);
+}
+
 function renderAI(t) {
   renderHeadline(t);
   $("ai-card").hidden = !t;
@@ -330,7 +351,7 @@ function renderAI(t) {
     return;
   }
   const pending = t.status === "PENDING";
-  $("ai-head").textContent = t.category;
+  $("ai-head").textContent = categoryLabel(t.category);
   const reason = t.ai_reason
     ? el("div", { class: "reason" }, el("span", { class: "who", text: "Alasan Entry Agent" }), el("div", { text: t.ai_reason })) : null;
   $("ai-body").replaceChildren(...[kv([
@@ -338,7 +359,7 @@ function renderAI(t) {
     ["SL awal", fmtPrice(t.sl_initial)],
     ["TP awal", fmtPrice(t.tp_initial)],
     ...sizeRows(t),
-  ]), ageBar(t), reason].filter(Boolean));  // null akan tampil sebagai teks
+  ]), ageBar(t), reason, manualActions(t, pending)].filter(Boolean));  // null akan tampil sebagai teks
   const entryPrice = t.status === "PENDING" ? t.entry_price : t.fill_price;
   const trailing = t.trail_active || t.tp == null;
   const slLocked = t.sl_current != null && (t.side === "LONG" ? t.sl_current >= entryPrice : t.sl_current <= entryPrice);
@@ -446,8 +467,8 @@ function renderBrake(b) {
 
 async function resetBrake(ev) {
   const btn = ev.currentTarget;
-  if (!confirm("Reset Daily Brake? Entry, rugi berturut, rugi harian, dan cooldown SL dihitung ulang dari sekarang. "
-    + "Setting dan riwayat trade tidak berubah.")) return;
+  if (!await confirmDialog("Reset Daily Brake?", "Entry, rugi berturut, rugi harian, dan cooldown SL dihitung ulang dari sekarang. "
+    + "Setting dan riwayat trade tidak berubah.", "Reset")) return;
   btn.disabled = true;
   try {
     renderBrake(await api("/api/brakes/reset", { body: {} }));
@@ -475,11 +496,34 @@ function applyState(state) {
   renderLiveR();
 }
 
+// Bagian yang gagal dimuat: layar masih berisi data lama, jadi katakan sejak kapan.
+const loads = { state: { name: "posisi dan akun" }, activity: { name: "aktivitas" }, summary: { name: "performa" } };
+
+function markLoad(key, ok) {
+  const part = loads[key];
+  part.failed = !ok;
+  if (ok) part.at = Date.now() / 1000;
+  const failed = Object.values(loads).filter((p) => p.failed);
+  const box = $("load-note");
+  box.hidden = !failed.length;
+  if (!failed.length) return;
+  $("load-text").textContent = `Gagal memuat ${failed.map((p) => (p.at ? `${p.name} (data terakhir ${fmtWib(p.at)} WIB)` : p.name)).join(", ")}.`;
+}
+
+$("load-retry").addEventListener("click", async (ev) => {
+  const btn = ev.currentTarget;
+  btn.disabled = true;
+  await Promise.all([loads.state.failed && loadState(), loads.activity.failed && loadActivity(), loads.summary.failed && loadSummary()]);
+  btn.disabled = false;
+});
+
 async function loadState() {
   try {
     applyState(await api("/api/state"));
+    markLoad("state", true);
   } catch (e) {
     console.warn("state:", e.message);
+    markLoad("state", false);
   }
 }
 const refreshState = throttle(loadState, 2000);
@@ -494,7 +538,9 @@ function activityRow(a) {
   const cls = guarded ? " warn" : failed ? " fail" : "";
   return el("div", { class: `feed-row${cls}` },
     el("div", { class: "feed-top" },
-      el("span", { class: "who", text: a.actor }),
+      el("span", { class: "who", text: a.account && !AI_AGENTS.has(a.actor) ? accountLabel(a.account) : a.actor }),
+      a.trade_id != null ? el("a", { class: "pos-badge num", href: `/audit#trade=${a.trade_id}`,
+        title: `Lihat trade #${a.trade_id} di Audit`, text: `#${a.trade_id}` }) : null,
       el("span", { class: "num muted", title: `${fmtWib(a.ts, true, true)} WIB`,
         text: fmtWib(a.ts, false, true) }),
       failed ? el("span", { class: "fail-tag", text: failTag }) : null),
@@ -521,16 +567,20 @@ function pushActivity(a) {
 async function loadActivity() {
   try {
     renderActivity(await api(`/api/activity?limit=${MAX_ACTIVITY}`));
+    markLoad("activity", true);
   } catch (e) {
     console.warn("activity:", e.message);
+    markLoad("activity", false);
   }
 }
 
 async function loadSummary() {
   try {
     view.perf = await api("/api/performance?period=current");
+    markLoad("summary", true);
   } catch (e) {
     console.warn("performance:", e.message);
+    markLoad("summary", false);
     return;
   }
   renderAccounts();
@@ -598,6 +648,7 @@ function onMessage({ type, data }) {
 async function main() {
   const state = await initShell();
   applyState(state);
+  markLoad("state", !!state);
   await Promise.all([loadChart(), loadActivity(), loadSummary(), loadChange24h()]);
   startStatusCard();
   connectWs(onMessage);

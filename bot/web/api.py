@@ -13,18 +13,19 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from sqlalchemy import or_, text
+from sqlalchemy import and_, or_, text
 
 from bot import auth, diagnostics, env_settings, llm_connections
 from bot.auth import LoginFailed, LoginLocked, check_origin, require_user
 from bot.broker import ACTIVE
 from bot.daily_brake import load_day_state, reset_brakes
 from bot.guard_text import explain_guard_reason
-from bot.engine.ai_runner import CLOSE_KINDS
+from bot.exits import CLOSE_KINDS
 from bot.events import activity
+from bot.ai.agents import TREND_FILTER_MODEL
 from bot.market.feed import STEP, TF
-from bot.models import Account, AIDecision, Counterfactual, PaperPeriod, Trade, TradeEvent
-from bot.performance import account_flows, performance_summary
+from bot.models import Account, AIDecision, Counterfactual, EquitySnapshot, PaperPeriod, Trade, TradeEvent
+from bot.performance import account_flows, performance_summary, period_bounds
 from bot.settings_store import (PeriodBlocked, current_period, get_state, load_settings, save_settings,
                                 start_new_period)
 from bot.timeutil import wib_day_start
@@ -37,6 +38,7 @@ CANDLE_TTL = 30
 MAX_CANDLES = 1500
 DEFAULT_CANDLES = 1000
 RAW_MAX = 500
+EQUITY_POINTS = 1000  # per akun di grafik saldo
 TEST_COOLDOWN_S = 5
 _TRADE_COLUMNS = [c.name for c in Trade.__table__.columns]
 
@@ -69,7 +71,7 @@ def _guard_text(d: AIDecision) -> str | None:
 
 
 def decision_dict(d: AIDecision) -> dict:
-    """Never includes the prompt; raw response capped at RAW_MAX characters."""
+    """For lists: no prompt, raw response capped at RAW_MAX characters. GET /decisions/{id} has both in full."""
     return {"id": d.id, "ts": d.ts, "role": d.role, "agent": d.agent, "trigger": d.trigger, "model": d.model,
             "action": d.action, "status": d.status, "guard_reason": d.guard_reason,
             "guard_detail": _loads(d.guard_detail),
@@ -91,7 +93,7 @@ def _decision_activity(d: AIDecision) -> dict:
     reason = (_loads(d.parsed) or {}).get("reason") or d.guard_reason or ""
     text_ = f"{d.action} - {reason}" if reason else d.action
     level = "warn" if d.status in ("REJECTED", "FAILED") else "info"
-    out = {"actor": d.agent, "text": text_, "ts": d.ts, "level": level, "trade_id": d.trade_id}
+    out = {"actor": d.agent, "text": text_, "ts": d.ts, "level": level, "trade_id": d.trade_id, "account": "AI"}
     if d.guard_reason:
         out["guard_reason"] = d.guard_reason
         out["guard_text"] = _guard_text(d)
@@ -289,14 +291,16 @@ async def get_markers(request: Request, start: int, end: int, account: Literal["
 async def get_activity(request: Request, limit: int = Query(50, ge=1, le=200)):
     with request.app.state.session_factory() as s:
         decisions = s.query(AIDecision).order_by(AIDecision.ts.desc(), AIDecision.id.desc()).limit(limit).all()
-        events = s.query(TradeEvent).order_by(TradeEvent.ts.desc(), TradeEvent.id.desc()).limit(limit).all()
+        events = (s.query(TradeEvent, Trade.account).join(Trade, Trade.id == TradeEvent.trade_id)
+                  .order_by(TradeEvent.ts.desc(), TradeEvent.id.desc()).limit(limit).all())
         decision_ts = {d.id: d.ts for d in decisions}
         ranked = [((d.ts, 0), _decision_activity(d)) for d in decisions]
-        for e in events:
+        for e, account in events:
             parent_ts = decision_ts.get(e.decision_id) if e.decision_id is not None else None
             sort_ts = max(e.ts, parent_ts) if parent_ts is not None else e.ts
             ranked.append(((sort_ts, 1),
-                           {"actor": e.actor, "text": _event_text(e), "ts": e.ts, "level": "info", "trade_id": e.trade_id}))
+                           {"actor": e.actor, "text": _event_text(e), "ts": e.ts, "level": "info",
+                            "trade_id": e.trade_id, "account": account}))
     ranked.sort(key=lambda x: x[0], reverse=True)
     return [item for _, item in ranked[:limit]]
 
@@ -305,7 +309,9 @@ async def get_activity(request: Request, limit: int = Query(50, ge=1, le=200)):
 @router.get("/trades", dependencies=authed)
 async def get_trades(request: Request, account: Literal["AI", "T1", "T1L"] | None = None, category: str | None = None,
                      outcome: Literal["win", "loss"] | None = None, start: int | None = None,
-                     end: int | None = None, period: int | None = None, limit: int = Query(100, ge=1, le=500)):
+                     end: int | None = None, period: int | None = None, before: int | None = None,
+                     limit: int = Query(100, ge=1, le=500)):
+    """Newest first. before = the last trade id already shown."""
     with request.app.state.session_factory() as s:
         q = s.query(Trade)
         if account:
@@ -322,6 +328,8 @@ async def get_trades(request: Request, account: Literal["AI", "T1", "T1L"] | Non
             q = q.filter(Trade.created_ts <= end)
         if period is not None:
             q = q.filter(Trade.period_id == period)
+        if before is not None:
+            q = q.filter(Trade.id < before)
         return [trade_dict(t) for t in q.order_by(Trade.id.desc()).limit(limit)]
 
 
@@ -349,8 +357,11 @@ async def get_trade(request: Request, trade_id: int):
 
 @router.get("/decisions", dependencies=authed)
 async def get_decisions(request: Request, agent: str | None = None, status: str | None = None,
-                        no_trade: bool = False, limit: int = Query(100, ge=1, le=500)):
-    """no_trade=true: Entry Agent calls that produced no trade (NO_ACTION / REJECTED / FAILED)."""
+                        role: str | None = None, no_trade: bool = False, skipped: bool = True,
+                        before: int | None = None, limit: int = Query(100, ge=1, le=500)):
+    """Newest first. no_trade=true: Entry Agent calls that produced no trade (NO_ACTION / REJECTED / FAILED).
+    skipped=false: without the hours the trend filter skipped (the AI was not called). before = the last
+    decision id already shown."""
     with request.app.state.session_factory() as s:
         q = s.query(AIDecision)
         if no_trade:
@@ -360,24 +371,65 @@ async def get_decisions(request: Request, agent: str | None = None, status: str 
             q = q.filter(AIDecision.agent == agent)
         if status:
             q = q.filter(AIDecision.status == status)
+        if role:
+            q = q.filter(AIDecision.role == role)
+        if not skipped:
+            q = q.filter(AIDecision.model != TREND_FILTER_MODEL)
+        if before is not None:
+            last = s.get(AIDecision, before)
+            if last is None:
+                raise HTTPException(404, "keputusan tidak ditemukan")
+            q = q.filter(or_(AIDecision.ts < last.ts, and_(AIDecision.ts == last.ts, AIDecision.id < last.id)))
         return [decision_dict(d) for d in q.order_by(AIDecision.ts.desc(), AIDecision.id.desc()).limit(limit)]
 
 
+@router.get("/decisions/{decision_id}", dependencies=authed)
+async def get_decision(request: Request, decision_id: int):
+    with request.app.state.session_factory() as s:
+        d = s.get(AIDecision, decision_id)
+        if d is None:
+            raise HTTPException(404, "keputusan tidak ditemukan")
+        return decision_dict(d) | {"raw_response": d.raw_response or "", "prompt": d.prompt or ""}
+
+
 # ---- performance and periods -------------------------------------------------
+def _period_id(s, period: str) -> int | None:
+    """None = all periods."""
+    if period == "all":
+        return None
+    if period == "current":
+        return current_period(s).id
+    if not period.isdigit():
+        raise HTTPException(422, "period: harus current, all, atau id")
+    if s.get(PaperPeriod, int(period)) is None:
+        raise HTTPException(404, "periode tidak ditemukan")
+    return int(period)
+
+
 @router.get("/performance", dependencies=authed)
 async def get_performance(request: Request, period: str = "current"):
     with request.app.state.session_factory() as s:
-        if period == "all":
-            pid = None
-        elif period == "current":
-            pid = current_period(s).id
-        elif period.isdigit():
-            pid = int(period)
-            if s.get(PaperPeriod, pid) is None:
-                raise HTTPException(404, "periode tidak ditemukan")
-        else:
-            raise HTTPException(422, "period: harus current, all, atau id")
-        return performance_summary(s, pid)
+        return performance_summary(s, _period_id(s, period))
+
+
+@router.get("/equity", dependencies=authed)
+async def get_equity(request: Request, period: str = "current"):
+    """Hourly paper equity (balance + open PnL) per account as [ts, usdt], thinned to EQUITY_POINTS."""
+    with request.app.state.session_factory() as s:
+        q = s.query(EquitySnapshot.account, EquitySnapshot.ts, EquitySnapshot.balance, EquitySnapshot.unrealized)
+        start, end = period_bounds(s, _period_id(s, period))
+        if start is not None:
+            q = q.filter(EquitySnapshot.ts >= start)
+        if end is not None:
+            q = q.filter(EquitySnapshot.ts < end)
+        out: dict[str, list] = {"AI": [], "T1": [], "T1L": []}
+        for account, ts, balance, unrealized in q.order_by(EquitySnapshot.ts, EquitySnapshot.id):
+            if account in out:
+                out[account].append([ts, round(balance + unrealized, 2)])
+    for account, pts in out.items():
+        every = max(1, -(-len(pts) // EQUITY_POINTS))
+        out[account] = pts[::-1][::every][::-1]  # dari belakang, supaya titik terbaru selalu ikut
+    return out
 
 
 @router.get("/periods", dependencies=authed)
@@ -395,6 +447,47 @@ async def post_period(request: Request):
         except PeriodBlocked as e:
             raise HTTPException(409, str(e)) from None
         return {"id": p.id, "started_ts": p.started_ts}
+
+
+LIVE_PRICE_TIMEOUT_S = 8  # tutup manual menunggu harga live berikutnya paling lama selama ini
+
+
+async def _ai_trade(request: Request, trade_id: int):
+    """BotRunner, once the AI account's trade may be changed by hand. The baselines run on fixed rules only."""
+    runner = request.app.state.runner
+    with request.app.state.session_factory() as s:
+        t = s.get(Trade, trade_id)
+        if t is None:
+            raise HTTPException(404, "trade tidak ditemukan")
+        if t.account != "AI":
+            raise HTTPException(409, "hanya posisi AI yang bisa diubah manual")
+    if runner is None or runner.price is None or not runner.synced():
+        raise HTTPException(409, "harga live belum tersedia, coba lagi sebentar")
+    try:  # harga terakhir bisa berumur sampai 60 detik; SL dan TP di harga baru diperiksa lebih dulu
+        await asyncio.wait_for(runner.wait_price(), LIVE_PRICE_TIMEOUT_S)
+    except TimeoutError:
+        raise HTTPException(409, "harga live sedang tidak masuk, coba lagi sebentar") from None
+    return runner
+
+
+@router.post("/trades/{trade_id}/close", dependencies=mutating)
+async def post_trade_close(request: Request, trade_id: int):
+    runner = await _ai_trade(request, trade_id)
+    try:
+        await runner.ai.close_manual(trade_id, runner.price, _now())
+    except ValueError:
+        raise HTTPException(409, "posisi sudah tidak terbuka") from None
+    return {"ok": True}
+
+
+@router.post("/trades/{trade_id}/cancel", dependencies=mutating)
+async def post_trade_cancel(request: Request, trade_id: int):
+    runner = await _ai_trade(request, trade_id)
+    try:
+        await runner.ai.cancel_manual(trade_id, _now())
+    except ValueError:
+        raise HTTPException(409, "order sudah terisi atau selesai") from None
+    return {"ok": True}
 
 
 BRAKE_RESET_TEXT = ("Daily Brake di-reset dari web\nEntry, rugi berturut, rugi harian, "

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from bot.market.types import Candle
-from bot.replay.data import DataMissing, Mask, load_series, minute_candles, tick_path
+from bot.replay.data import WARMUP_4H, DataMissing, Mask, load_series, minute_candles, tick_path
 from bot.replay.windows import WINDOW_SECONDS, load_windows, pick_windows
 
 DAY = 86400
@@ -38,7 +38,7 @@ def _write(path: Path, rows):
 
 
 def _fake_dir(tmp_path, start, end, upto=None):
-    lo = start - 260 * 4 * 3600 - DAY
+    lo = start - WARMUP_4H * 4 * 3600 - DAY
     hi = upto if upto is not None else end + 80 * 3600
     for name, period in [("Min5", 300), ("Min60", 3600), ("Hour4", 4 * 3600), ("Day1", DAY)]:
         rows = [{"time": t, "open": 100.0, "high": 110.0, "low": 90.0, "close": 105.0, "volume": 7.0}
@@ -54,11 +54,11 @@ def test_load_series_applies_mask_and_keeps_volume_and_funding_rate(tmp_path):
     s = load_series(tmp_path, start, end, mask)
     assert s.c1h[0].open == pytest.approx(110.0)
     assert s.c1h[0].volume == 7.0
-    assert s.c1h[0].time >= start - 260 * 4 * 3600 + mask.time_shift
+    assert s.c1h[0].time >= start - WARMUP_4H * 4 * 3600 + mask.time_shift
     assert s.c1h[-1].time <= end + 74 * 3600 + mask.time_shift
     assert s.c1h[-1].time > end + 72 * 3600 + mask.time_shift  # ekor 74 jam ikut dimuat
     assert all(r == 0.0001 for _, r in s.funding)
-    assert s.funding[0][0] >= start - 260 * 4 * 3600 + mask.time_shift
+    assert s.funding[0][0] >= start - WARMUP_4H * 4 * 3600 + mask.time_shift
     for series in (s.c5m, s.c1h, s.c4h, s.c1d):
         assert [c.time for c in series] == sorted(c.time for c in series)
 

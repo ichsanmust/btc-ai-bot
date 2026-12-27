@@ -1,4 +1,5 @@
 import json
+import re
 import time
 
 import pytest
@@ -10,16 +11,17 @@ from bot.auth import COOKIE_NAME, set_password
 from bot.broker import FeeConfig, PaperBroker
 from bot.config import Env
 from bot.db import init_db, make_engine, make_session_factory
+from bot.engine.ai_runner import AIRunner
 from bot.engine.runner import BotRunner, LiveMarketView
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub
-from bot.models import Account, AIDecision, Counterfactual, UserSession
+from bot.models import Trade, TradeEvent, Account, AIDecision, Counterfactual, EquitySnapshot, PaperPeriod, UserSession
 from bot.settings_store import set_state
 from bot.web import api
 from bot.web import ws as ws_mod
-from bot.web.app import create_app
+from bot.web.app import STATIC, create_app
 from tests.conftest import NOW
-from tests.test_ai_runner import RecNotifier
+from tests.test_ai_runner import FakeAgent, FakeMarket, FakePM, RecNotifier
 from tests.test_runner import FakeFeed, RecAI, flat, order
 
 PW = "correct-horse-battery"
@@ -42,7 +44,7 @@ def sf():
 
 class Rig:
     def __init__(self, sf):
-        self.env = Env(_env_file=None, **SECRETS)
+        self.env = Env(_env_file=None, cookie_secure=False, **SECRETS)
         self.hub = EventHub()
         self.feed = FakeFeed()
         market = LiveMarketView(self.feed, sf)
@@ -77,7 +79,7 @@ def test_health_public(rig, sf):
     def broken():
         raise RuntimeError("db down")
 
-    app = create_app(broken, None, EventHub(), None, Env(_env_file=None))
+    app = create_app(broken, None, EventHub(), None, Env(_env_file=None, cookie_secure=False))
     r = TestClient(app).get("/api/health")
     assert r.status_code == 503 and r.json()["db"] is False and r.json()["status"] == "degraded"
 
@@ -85,7 +87,7 @@ def test_health_public(rig, sf):
         def health(self):
             raise RuntimeError("boom")
 
-    app = create_app(sf, BadRunner(), EventHub(), None, Env(_env_file=None))
+    app = create_app(sf, BadRunner(), EventHub(), None, Env(_env_file=None, cookie_secure=False))
     r = TestClient(app).get("/api/health")
     assert r.status_code == 200 and r.json()["db"] is True and r.json()["status"] == "degraded"
 
@@ -211,6 +213,59 @@ def test_decisions_no_trade_filter(rig, sf):
     assert len(rig.client.get("/api/decisions", params={"limit": 2}).json()) == 2
 
 
+def test_decisions_role_skipped_and_paging(rig, sf):
+    login(rig.client)
+    with sf() as s:
+        a = _decision(s, ts=NOW + 1).id
+        b = _decision(s, ts=NOW + 2, role="REENTRY").id
+        skipped = _decision(s, ts=NOW + 3)
+        skipped.model = "trend-filter"
+        s.commit()
+        skip = skipped.id
+        c = _decision(s, ts=NOW + 4).id
+    ids = lambda **p: [d["id"] for d in rig.client.get("/api/decisions", params=p).json()]  # noqa: E731
+    assert ids() == [c, skip, b, a]
+    assert ids(skipped="false") == [c, b, a]
+    assert ids(role="REENTRY") == [b]
+    assert ids(limit=2) == [c, skip] and ids(limit=2, before=skip) == [b, a] and ids(before=a) == []
+    assert rig.client.get("/api/decisions", params={"before": 9999}).status_code == 404
+
+
+def test_trades_paging(rig):
+    login(rig.client)
+    out = []
+    for i in range(3):
+        t = rig.ai_broker.open(order(), "FIRST", 24, NOW + 100 * i, price=100_000.0)
+        rig.ai_broker.close(t.id, 100_500.0, NOW + 100 * i + 50)
+        out.append(t.id)
+    ids = lambda **p: [t["id"] for t in rig.client.get("/api/trades", params=p).json()]  # noqa: E731
+    assert ids(limit=2) == [out[2], out[1]] and ids(limit=2, before=out[1]) == [out[0]]
+
+
+def test_decision_detail_shows_everything(rig, sf):
+    with sf() as s:
+        d = _decision(s, raw_response="x" * 2000).id
+    assert rig.client.get(f"/api/decisions/{d}").status_code == 401
+    login(rig.client)
+    body = rig.client.get(f"/api/decisions/{d}").json()
+    assert body["raw_response"] == "x" * 2000 and body["prompt"] == "SYSTEM PROMPT TEXT"
+    assert rig.client.get("/api/decisions/9999").status_code == 404
+
+
+def test_equity_per_account(rig, sf):
+    login(rig.client)
+    with sf() as s:
+        start = s.get(PaperPeriod, 1).started_ts
+        for i in range(2500):
+            s.add(EquitySnapshot(ts=start + 3600 * i, account="AI", balance=1000.0 + i, unrealized=5.0))
+        s.add(EquitySnapshot(ts=start - 10, account="T1", balance=1.0))
+        s.commit()
+    eq = rig.client.get("/api/equity").json()
+    assert set(eq) == {"AI", "T1", "T1L"} and eq["T1"] == []
+    assert len(eq["AI"]) <= 1000 and eq["AI"][-1] == [start + 3600 * 2499, 3504.0]
+    assert rig.client.get("/api/equity", params={"period": "all"}).json()["T1"] == [[start - 10, 1.0]]
+
+
 def test_trades_and_activity(rig, sf):
     login(rig.client)
     a = rig.ai_broker.open(order(), "FIRST", 24, NOW + 100, price=100_000.0)
@@ -232,7 +287,8 @@ def test_trades_and_activity(rig, sf):
         _decision(s, action="NO_TRADE", parsed=json.dumps({"action": "NO_TRADE", "reason": "sepi"}), ts=NOW + 450)
     act = rig.client.get("/api/activity", params={"limit": 3}).json()
     assert [x["ts"] for x in act] == [NOW + 500, NOW + 450, NOW + 400]
-    assert set(act[0]) == {"actor", "text", "ts", "level", "trade_id"}
+    assert set(act[0]) == {"actor", "text", "ts", "level", "trade_id", "account"}
+    assert [x["account"] for x in act] == ["T1", "AI", "AI"]
     assert act[1]["actor"] == "Entry Agent" and "sepi" in act[1]["text"]
     assert act[0]["trade_id"] == c.id
 
@@ -364,7 +420,7 @@ def test_ws_requires_session(rig):
 def test_ws_closes_when_session_ends(sf, monkeypatch, end):
     monkeypatch.setattr(ws_mod, "SESSION_CHECK_S", 0.05)
     hub = EventHub()
-    app = create_app(sf, LifeRunner(), hub, None, Env(_env_file=None))
+    app = create_app(sf, LifeRunner(), hub, None, Env(_env_file=None, cookie_secure=False))
     with TestClient(app, base_url="http://testserver") as client:
         login(client)
         with client.websocket_connect("/ws", headers=ORIGIN) as ws:
@@ -387,7 +443,7 @@ def test_ws_closes_when_session_ends(sf, monkeypatch, end):
 def test_ws_survives_a_failed_session_check(sf, monkeypatch):
     monkeypatch.setattr(ws_mod, "SESSION_CHECK_S", 0.02)
     hub = EventHub()
-    app = create_app(sf, LifeRunner(), hub, None, Env(_env_file=None))
+    app = create_app(sf, LifeRunner(), hub, None, Env(_env_file=None, cookie_secure=False))
     with TestClient(app, base_url="http://testserver") as client:
         login(client)
         with client.websocket_connect("/ws", headers=ORIGIN) as ws:
@@ -424,7 +480,7 @@ class LifeRunner:
 
 def test_ws_forwards_hub_messages(sf):
     hub, runner = EventHub(), LifeRunner()
-    app = create_app(sf, runner, hub, None, Env(_env_file=None))
+    app = create_app(sf, runner, hub, None, Env(_env_file=None, cookie_secure=False))
     with TestClient(app, base_url="http://testserver") as client:
         assert runner.calls == ["start"]
         login(client)
@@ -634,3 +690,76 @@ def test_static_files_are_revalidated(rig):
     assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
     again = c.get("/static/shell.js", headers={"if-none-match": r.headers["etag"]})
     assert again.status_code == 304 and again.headers["cache-control"] == "no-cache" and again.content == b""
+
+
+def test_security_headers_on_every_answer(rig):
+    for path in ("/login", "/api/health", "/static/app.css", "/api/state"):
+        h = rig.client.get(path).headers
+        assert "frame-ancestors 'none'" in h["content-security-policy"] and "script-src 'self';" in h["content-security-policy"]
+        assert h["x-content-type-options"] == "nosniff" and h["x-frame-options"] == "DENY"
+        assert h["referrer-policy"] == "same-origin" and "strict-transport-security" not in h
+    rig.env.cookie_secure = True
+    assert rig.client.get("/login").headers["strict-transport-security"].startswith("max-age=")
+
+
+def test_pages_have_no_inline_script():
+    for page in STATIC.glob("*.html"):
+        for tag in re.findall(r"<script[^>]*>", page.read_text()):
+            assert "src=" in tag, page.name
+
+
+def real_ai(rig, sf):
+    rig.runner.ai = AIRunner(sf, rig.ai_broker, FakeAgent(), FakePM(), rig.runner.notifier, rig.hub, FakeMarket(), rig.env)
+
+
+def test_close_ai_position_by_hand(rig, sf):
+    real_ai(rig, sf)
+    t = rig.ai_broker.open(order(), "FIRST", 24, NOW, price=100_000.0)
+    assert rig.client.post(f"/api/trades/{t.id}/close", headers=ORIGIN).status_code == 401
+    login(rig.client)
+    assert rig.client.post(f"/api/trades/{t.id}/close").status_code == 403  # tanpa Origin
+    assert rig.client.post(f"/api/trades/{t.id}/cancel", headers=ORIGIN).status_code == 409  # sudah terisi
+    rig.runner.synced = lambda: False
+    assert rig.client.post(f"/api/trades/{t.id}/close", headers=ORIGIN).status_code == 409  # harga tidak live
+    rig.runner.synced = lambda: True
+    rig.runner.price = 100_500.0
+    r = rig.client.post(f"/api/trades/{t.id}/close", headers=ORIGIN)
+    assert r.status_code == 200
+    with sf() as s:
+        t = s.get(Trade, t.id)
+        assert (t.status, t.exit_reason) == ("CLOSED", "MANUAL") and t.r_multiple > 0
+        assert s.query(TradeEvent).filter_by(trade_id=t.id, kind="MANUAL").one().actor == "Pemilik"
+    assert rig.client.post(f"/api/trades/{t.id}/close", headers=ORIGIN).status_code == 409
+
+
+def test_cancel_ai_limit_order_by_hand(rig, sf):
+    real_ai(rig, sf)
+    login(rig.client)
+    t = rig.ai_broker.open(order(order_type="LIMIT", entry=99_000.0, sl=98_500.0, tp=100_000.0), "FIRST", 24, NOW)
+    rig.runner.synced = lambda: True
+    rig.runner.price = 100_500.0
+    assert rig.client.post(f"/api/trades/{t.id}/close", headers=ORIGIN).status_code == 409  # belum terisi
+    assert rig.client.post(f"/api/trades/{t.id}/cancel", headers=ORIGIN).status_code == 200
+    with sf() as s:
+        assert s.get(Trade, t.id).status == "CANCELLED"
+    assert rig.ai_broker.active_trade() is None
+
+
+def test_baseline_trades_cannot_be_closed_by_hand(rig):
+    login(rig.client)
+    t = rig.t1_broker.open(order(), "T1", 24, NOW, price=100_000.0)
+    rig.runner.synced = lambda: True
+    rig.runner.price = 100_500.0
+    assert rig.client.post(f"/api/trades/{t.id}/close", headers=ORIGIN).status_code == 409
+    assert rig.t1_broker.active_trade() is not None
+
+
+def test_manual_close_needs_a_new_live_price(rig, sf, monkeypatch):
+    real_ai(rig, sf)
+    monkeypatch.setattr("bot.web.api.LIVE_PRICE_TIMEOUT_S", 0.05)
+    login(rig.client)
+    t = rig.ai_broker.open(order(), "FIRST", 24, NOW, price=100_000.0)
+    rig.runner.price = 100_500.0
+    rig.runner._price_at = int(time.time()) - 55  # masih dianggap sinkron, tetapi harganya sudah lama
+    r = rig.client.post(f"/api/trades/{t.id}/close", headers=ORIGIN)
+    assert r.status_code == 409 and rig.ai_broker.active_trade() is not None

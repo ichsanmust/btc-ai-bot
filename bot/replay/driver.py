@@ -207,8 +207,11 @@ class _Replay:
             return [m for c in series.c5m[i:j] for m in minute_candles(c)
                     if a <= m.time <= b and m.time + 60 <= now]
 
+        async def fetch_funding(a: int, b: int) -> list[tuple[int, float]]:
+            return [f for f in series.funding if a < f[0] <= b]
+
         with self.sf() as s:
-            await resolve_counterfactuals(s, fetch_1m, self.fees, now)
+            await resolve_counterfactuals(s, fetch_1m, self.fees, now, fetch_funding)
 
 
 async def run_window(window, series: Series, mask: Mask, llm, settings: dict, db_path: Path,

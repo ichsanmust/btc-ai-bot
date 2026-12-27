@@ -8,6 +8,7 @@ from bot.ai import agents
 from bot.config import Env
 from bot.engine import spike, t1_baseline, trigger_watcher
 from bot.engine.runner import JOBS
+from bot.market import context
 from bot.guard_text import GUARD_REASON_ID
 from bot.rules import GROUPS, NOT_RULES, RULES, RuleCtx, diff, snapshot, sync_rules
 from bot.settings_store import _RANGES, BotSettings, get_state, save_settings, set_state
@@ -15,7 +16,7 @@ from tests.conftest import NOW
 from tests.test_runner import make_runner
 from tests.test_web import ORIGIN, SECRETS, login, rig, sf  # noqa: F401 (fixtures)
 
-MODULES = (agents, risk_guard, trigger_watcher, trailing, spike, broker, t1_baseline)
+MODULES = (agents, risk_guard, trigger_watcher, trailing, spike, broker, t1_baseline, context)
 
 
 def test_every_numeric_constant_is_registered():

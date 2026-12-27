@@ -19,6 +19,8 @@ TF = {"1m": "Min1", "5m": "Min5", "15m": "Min15", "1h": "Min60", "4h": "Hour4", 
 STEP = {"Min1": 60, "Min5": 300, "Min15": 900, "Min60": 3600, "Hour4": 14400, "Day1": 86400}
 KLINE_CHUNK = 1000  # candles per request (MEXC allows up to 2000)
 RETRIES = 3
+FUNDING_PAGE = 100  # settlements per request, about a month
+FUNDING_PAGES = 5
 WS_INTERVALS = ("Min1", "Min5", "Min15", "Min60", "Hour4")
 RECV_TIMEOUT_S = 30  # no frame for this long -> treat the socket as half-open and reconnect
 WS_SILENT_S = 15  # no WS tick for this long -> REST poll even while "connected"
@@ -100,6 +102,18 @@ class MarketFeed:
     async def funding(self) -> Funding:
         d = await self._get(f"/api/v1/contract/funding_rate/{SYMBOL}")
         return Funding(rate=float(d["fundingRate"]), next_settle_ts=_sec(d["nextSettleTime"]))
+
+    async def funding_history(self, start: int, end: int) -> list[Funding]:
+        """Settled rates with start < settle time <= end, oldest first (next_settle_ts = when it was settled)."""
+        out: list[Funding] = []
+        for page in range(1, FUNDING_PAGES + 1):
+            d = await self._get("/api/v1/contract/funding_rate/history",
+                                {"symbol": SYMBOL, "page_num": page, "page_size": FUNDING_PAGE})
+            rows = [Funding(float(r["fundingRate"]), _sec(r["settleTime"])) for r in d["resultList"]]
+            out += [f for f in rows if start < f.next_settle_ts <= end]
+            if not rows or min(f.next_settle_ts for f in rows) <= start or page >= int(d.get("totalPage") or 1):
+                break
+        return sorted(out, key=lambda f: f.next_settle_ts)
 
     async def maintenance_margin_rate(self) -> float:
         d = await self._get("/api/v1/contract/detail", {"symbol": SYMBOL})

@@ -413,6 +413,7 @@ function toLine(points, step, first, last) {
  */
 export function createLineChart(el) {
   const LWC = window.LightweightCharts;
+  let unit = "R";
   const chart = LWC.createChart(el, {
     autoSize: true,
     layout: { background: { type: "solid", color: C.card }, textColor: C.muted, fontFamily: FONT, fontSize: 12 },
@@ -423,11 +424,12 @@ export function createLineChart(el) {
       vertLine: { color: C.muted, labelBackgroundColor: C.line },
       horzLine: { color: C.muted, labelBackgroundColor: C.line },
     },
-    localization: { priceFormatter: (v) => `${v >= 0 ? "" : "−"}${Math.abs(v).toFixed(2)}R` },
+    localization: { priceFormatter: (v) => `${v >= 0 ? "" : "−"}${Math.abs(v).toFixed(2)}${unit}` },
   });
   let series = [];
   return {
-    setSeries(defs) {
+    setSeries(defs, suffix = "R") {
+      unit = suffix;
       for (const s of series) chart.removeSeries(s);
       series = (defs || []).map((d) => {
         const s = chart.addLineSeries({

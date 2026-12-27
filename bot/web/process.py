@@ -134,7 +134,7 @@ def _triggers(runner, trade, price: float | None, now: int) -> list[dict]:
                 "text": f"Berbalik lebih dari {size} dari titik terbaik {tw.ADVERSE_WINDOW_S // 60} menit terakhir."})
     out.append({"name": "Volume melonjak", "price": None,
                 "text": f"Volume 5 menit lebih dari {_num(tw.VOLUME_MULT)}\u00d7 rata-rata "
-                        f"{tw.VOLUME_LOOKBACK} candle sebelumnya."})
+                        f"{tw.VOLUME_LOOKBACK} candle sebelumnya dan harganya melawan posisi."})
     return out
 
 

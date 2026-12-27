@@ -12,24 +12,29 @@
 <main class="page perf">
   <section class="section">
     <div class="section-head">
-      <h3>Kurva R kumulatif</h3>
+      <h3 id="curve-title">Kurva R kumulatif</h3>
       <select id="period" class="period" aria-label="Periode paper"><option value="current">Periode sekarang</option></select>
     </div>
-    <div class="chart-wrap">
+    <div class="pills" id="curve-mode">
+      <button type="button" class="pill on" data-mode="r" aria-pressed="true">R</button>
+      <button type="button" class="pill" data-mode="balance" aria-pressed="false">Saldo</button>
+    </div>
+    <p class="empty" id="curve-empty" hidden></p>
+    <div class="chart-wrap" id="curve-wrap">
       <div class="chart chart-sm" id="curve"></div>
       <div class="chart-loader" id="chart-loader" aria-live="polite">
         <span class="spinner" aria-hidden="true"></span><span>Memuat performa&hellip;</span>
       </div>
     </div>
-    <div class="legend">
+    <div class="legend" id="curve-legend">
       <span><span>&#9473;</span> AI</span>
       <span class="muted"><span>&#9476;</span> T1 Baseline</span>
       <span style="color:var(--manage)"><span>&#9476;</span> T1-LONG</span>
-      <span class="muted legend-wib">R bersih (fee + funding), waktu WIB</span>
+      <span class="muted legend-wib" id="curve-unit">R bersih (fee + funding), waktu WIB</span>
     </div>
   </section>
   <section class="section">
-    <div class="section-head"><h3>Statistik</h3><span class="aside">hanya trade CLOSED</span></div>
+    <div class="section-head"><h3>Statistik</h3><span class="aside">hanya trade yang selesai</span></div>
     <div id="stats" class="sec-body flush"><div class="empty">Memuat&hellip;</div></div>
   </section>
   <h2 class="group-title">Khusus akun AI <span class="aside">T1 Baseline dan T1-LONG tidak memakai AI</span></h2>

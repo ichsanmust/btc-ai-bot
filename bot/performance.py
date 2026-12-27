@@ -1,7 +1,8 @@
 """Performance Tracker: R statistics and the "AI managed vs held" counterfactual."""
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from bot.broker import FeeConfig
@@ -14,6 +15,7 @@ T1_EXPECTED = {"pf": 1.24, "win_rate": 32.2, "trades_per_month": 4.6, "avg_r": 0
 T1L_EXPECTED = {"pf": 1.49, "win_rate": 35.1, "trades_per_month": 2.45, "avg_r": 0.335}
 TARGET_TRADES = 50
 TARGET_PF = 1.2
+COMPARE_MIN_TRADES = 20  # AI dan T1 baru dibandingkan setelah masing-masing punya sebanyak ini
 ACTIONS = ("CLOSE_NOW", "PARTIAL_CLOSE", "TIGHTEN_SL", "RELEASE_TP")
 
 
@@ -62,15 +64,22 @@ def compute_stats(rs: list[float]) -> Stats:
 
 def simulate_hold(side: str, fill_price: float, qty: float, risk_usdt: float, sl: float, tp: float,
                   start_ts: int, deadline_ts: int, candles_1m: list[Candle], fees: FeeConfig,
-                  order_type: str) -> float | None:
-    """R if the position had simply been left alone from start_ts (SL first on ties, no funding).
-    The 1m candle containing start_ts counts; the entry fee is maker for a LIMIT fill, else taker."""
+                  order_type: str, filled_ts: int | None = None,
+                  funding: Sequence[tuple[int, float]] = ()) -> float | None:
+    """R if the position had simply been left alone from start_ts (SL first on ties). `funding`: (settle ts, rate);
+    those after filled_ts and before the exit are paid, at the entry price when settled before start_ts. The 1m candle containing start_ts counts; the entry fee is maker for a LIMIT fill, else taker."""
     d = 1 if side == "LONG" else -1
     slip = fees.slippage_pct / 100
     entry_fee = qty * fill_price * (fees.maker_pct if order_type == "LIMIT" else fees.taker_pct) / 100
+    opened = start_ts if filled_ts is None else filled_ts
+    due = sorted(f for f in funding if f[0] >= opened)
+    paid = 0.0
     for c in sorted(candles_1m, key=lambda x: x.time):
         if c.time + 60 <= start_ts:
             continue
+        while due and due[0][0] <= c.time:
+            ts, rate = due.pop(0)
+            paid += d * rate * qty * (fill_price if ts < start_ts else c.open)
         worst, best = (c.low, c.high) if d == 1 else (c.high, c.low)
         if d * (worst - sl) <= 0:
             exit_p, fee_pct = sl * (1 - d * slip), fees.taker_pct
@@ -80,13 +89,15 @@ def simulate_hold(side: str, fill_price: float, qty: float, risk_usdt: float, sl
             exit_p, fee_pct = c.close * (1 - d * slip), fees.taker_pct
         else:
             continue
-        net = d * (exit_p - fill_price) * qty - entry_fee - qty * exit_p * fee_pct / 100
+        net = d * (exit_p - fill_price) * qty - entry_fee - qty * exit_p * fee_pct / 100 - paid
         return net / risk_usdt
     return None
 
 
 async def resolve_counterfactuals(session: Session, fetch_1m: Callable[[int, int], Awaitable[list[Candle]]],
-                                  fees: FeeConfig, now: int) -> int:
+                                  fees: FeeConfig, now: int,
+                                  fetch_funding: Callable[[int, int], Awaitable[list[tuple[int, float]]]] | None = None,
+                                  ) -> int:
     rows = (session.query(Counterfactual, Trade).join(Trade, Trade.id == Counterfactual.trade_id)
             .filter(Counterfactual.resolved.is_(False), Trade.status == "CLOSED").all())
     done = 0
@@ -94,8 +105,10 @@ async def resolve_counterfactuals(session: Session, fetch_1m: Callable[[int, int
         if t.deadline_ts is None or t.fill_price is None:
             continue
         candles = await fetch_1m(cf.first_action_ts - cf.first_action_ts % 60, min(now, t.deadline_ts + 60))
+        funding = [] if fetch_funding is None else await fetch_funding(t.filled_ts - 1, min(now, t.deadline_ts))
         hold_r = simulate_hold(t.side, t.fill_price, t.qty, t.risk_usdt, t.sl_initial, t.tp_initial,
-                               cf.first_action_ts, t.deadline_ts, candles, fees, t.order_type)
+                               cf.first_action_ts, t.deadline_ts, candles, fees, t.order_type,
+                               t.filled_ts, funding)
         if hold_r is None:
             continue
         cf.actual_r = t.r_multiple
@@ -129,7 +142,8 @@ def _delta(rows: list[Counterfactual]) -> dict:
 
 def _manage_vs_hold(session: Session, period_id: int | None) -> dict:
     q = (session.query(Counterfactual).join(Trade, Trade.id == Counterfactual.trade_id)
-         .filter(Counterfactual.resolved.is_(True)))
+         .filter(Counterfactual.resolved.is_(True),
+                 func.coalesce(Trade.exit_reason, "") != "MANUAL"))  # hasilnya ditentukan pemilik, bukan Position Manager
     if period_id is not None:
         q = q.filter(Trade.period_id == period_id)
     rows = q.all()
@@ -137,19 +151,26 @@ def _manage_vs_hold(session: Session, period_id: int | None) -> dict:
             "by_action": {a: _delta([r for r in rows if r.first_action == a]) for a in ACTIONS}}
 
 
+def period_bounds(session: Session, period_id: int | None) -> tuple[int | None, int | None]:
+    """(start, end) of a paper period; None = open."""
+    if period_id is None:
+        return None, None
+    nxt = (session.query(PaperPeriod.started_ts).filter(PaperPeriod.id > period_id)
+           .order_by(PaperPeriod.id).first())
+    return session.get(PaperPeriod, period_id).started_ts, nxt[0] if nxt is not None else None
+
+
 def _llm(session: Session, period_id: int | None, ai_closed: int) -> dict:
-    q = session.query(AIDecision).filter(AIDecision.model.notin_(NOT_LLM))
-    if period_id is not None:
-        start = session.get(PaperPeriod, period_id).started_ts
-        nxt = (session.query(PaperPeriod.started_ts).filter(PaperPeriod.id > period_id)
-               .order_by(PaperPeriod.id).first())
+    q = session.query(func.count(), func.sum(AIDecision.prompt_tokens), func.sum(AIDecision.completion_tokens)
+                      ).filter(AIDecision.model.notin_(NOT_LLM))  # tanpa memuat prompt
+    start, end = period_bounds(session, period_id)
+    if start is not None:
         q = q.filter(AIDecision.ts >= start)
-        if nxt is not None:
-            q = q.filter(AIDecision.ts < nxt[0])
-    rows = q.all()
-    prompt = sum(r.prompt_tokens or 0 for r in rows)
-    completion = sum(r.completion_tokens or 0 for r in rows)
-    return {"calls": len(rows), "prompt_tokens": prompt, "completion_tokens": completion,
+    if end is not None:
+        q = q.filter(AIDecision.ts < end)
+    calls, prompt, completion = q.one()
+    prompt, completion = int(prompt or 0), int(completion or 0)
+    return {"calls": calls, "prompt_tokens": prompt, "completion_tokens": completion,
             "tokens_per_closed_trade": (prompt + completion) / ai_closed if ai_closed else None}
 
 
@@ -173,7 +194,9 @@ def performance_summary(session: Session, period_id: int | None) -> dict:
         "llm": _llm(session, period_id, len(ai)),
         "progress": {"ai_trades": len(ai), "target_trades": TARGET_TRADES, "ai_pf": ai_pf,
                      "target_pf": TARGET_PF,
-                     "beats_t1": None if ai_pf is None or t1_pf is None else ai_pf > t1_pf},
+                     "t1_trades": len(t1), "compare_min": COMPARE_MIN_TRADES,
+                     "beats_t1": None if ai_pf is None or t1_pf is None or min(len(ai), len(t1)) < COMPARE_MIN_TRADES
+                     else ai_pf > t1_pf},
         "t1_expected": T1_EXPECTED,
         "t1l_expected": T1L_EXPECTED,
     }

@@ -4,7 +4,7 @@ from __future__ import annotations
 import bisect
 import math
 
-from bot.engine.runner import N_1D, N_1H, N_4H, N_ATR
+from bot.engine.runner import N_1D, N_ATR, N_EMA
 from bot.market.context import build_market_context
 from bot.market.indicators import atr_simple
 from bot.market.types import Candle, Funding
@@ -48,8 +48,8 @@ class ReplayMarketView:
         self._cache_atr(self.closed("1h", now, N_ATR))
 
     async def context(self, now: int) -> dict:
-        c1h = self.closed("1h", now, N_1H)
-        c4h = self.closed("4h", now, N_4H)
+        c1h = self.closed("1h", now, N_EMA)
+        c4h = self.closed("4h", now, N_EMA)
         c1d = self.closed("1d", now, N_1D)
         self._cache_atr(c1h)
         return build_market_context(c1h, c4h, c1d, self.price, now, self._funding(now), [])

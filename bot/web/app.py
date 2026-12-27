@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import MutableHeaders
 
 from bot.auth import LoginLimiter, require_user
 from bot.web import api, ws
@@ -22,6 +23,31 @@ class _Static(StaticFiles):
         response = await super().get_response(path, scope)
         response.headers["Cache-Control"] = "no-cache"
         return response
+
+
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+       "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+SECURITY_HEADERS = {"Content-Security-Policy": CSP, "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
+                    "Referrer-Policy": "same-origin"}
+HSTS = "max-age=15552000"  # 180 hari, hanya saat dibuka lewat HTTPS (cookie_secure)
+
+
+class _SecurityHeaders:
+    def __init__(self, app, env):
+        self.app = app
+        self.env = env
+
+    async def __call__(self, scope, receive, send):
+        async def with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for name, value in SECURITY_HEADERS.items():
+                    headers[name] = value
+                if getattr(self.env, "cookie_secure", False):
+                    headers["Strict-Transport-Security"] = HSTS
+            await send(message)
+
+        await self.app(scope, receive, with_headers if scope["type"] == "http" else send)
 
 
 def _page(name: str):
@@ -49,6 +75,7 @@ def create_app(session_factory, runner, hub, feed, env) -> FastAPI:
                 await runner.stop()
 
     app = FastAPI(title="BTC AI Bot", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(_SecurityHeaders, env=env)
     app.state.session_factory = session_factory
     app.state.runner = runner
     app.state.hub = hub

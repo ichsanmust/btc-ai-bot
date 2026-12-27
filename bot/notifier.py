@@ -6,6 +6,7 @@ from collections import deque
 
 import httpx
 
+from bot.exits import EXIT_TEXT
 from bot.guard_text import format_number, guard_lines
 
 log = logging.getLogger(__name__)
@@ -45,9 +46,10 @@ class Notifier:
         self._token = token
         self._chat_id = chat_id
 
-    async def send(self, text: str) -> None:
+    async def send(self, text: str) -> bool:
+        """True once Telegram accepted the message."""
         if not self._token or not self._chat_id:
-            return
+            return False
         url = f"{API}/bot{self._token}/sendMessage"
         data = {"chat_id": self._chat_id, **payload(text)}
         try:
@@ -58,8 +60,10 @@ class Notifier:
                     resp = await http.post(url, data=data)
             if resp.status_code >= 300:
                 log.warning("telegram send failed: HTTP %s", resp.status_code)
+            return resp.status_code < 300
         except Exception as e:  # never raise into the trading loop
             log.warning("telegram send failed: %s: %s", type(e).__name__, self._scrub(str(e)))
+            return False
 
     async def close(self) -> None:
         """Nothing to flush: send() already waited for Telegram."""
@@ -102,14 +106,6 @@ class QueuedNotifier(Notifier):
             log.warning("telegram: %d messages unsent at shutdown", len(self._queue))
 
 
-_EXIT_LABEL = {
-    "SL": "kena SL",
-    "TP": "kena TP",
-    "TRAIL": "kena trailing stop",
-    "LIQUIDATION": "likuidasi",
-    "TIME": "batas waktu habis",
-    "AI_CLOSE": "ditutup AI",
-}
 _CATEGORY_NOTE = {"REENTRY": " (entry ulang)", "FLIP": " (balik arah)"}
 
 
@@ -198,6 +194,10 @@ def fmt_expired(trade) -> str:
     return _head(trade, f"order {trade.order_type.lower()} {_px(trade.entry_price)} kedaluwarsa")
 
 
+def fmt_cancelled(trade) -> str:
+    return _head(trade, f"order {trade.order_type.lower()} {_px(trade.entry_price)} dibatalkan manual")
+
+
 def fmt_closed(trade, balance: float | None = None) -> str:
     r = trade.r_multiple if trade.r_multiple is not None else 0.0
     entry = trade.fill_price if getattr(trade, "fill_price", None) is not None else trade.entry_price
@@ -206,7 +206,7 @@ def fmt_closed(trade, balance: float | None = None) -> str:
     fees = (getattr(trade, "fees_usdt", None) or 0.0) + (getattr(trade, "funding_usdt", None) or 0.0)
     result = f"{r:+.2f}R" + (f" ({_usdt(pnl, signed=True)})" if pnl is not None else "")
     lines = [
-        _head(trade, f"{_EXIT_LABEL.get(trade.exit_reason, f'ditutup ({trade.exit_reason})')}, {result}"),
+        _head(trade, f"{EXIT_TEXT.get(trade.exit_reason, f'ditutup ({trade.exit_reason})')}, {result}"),
         f"Entry: {_px(entry)}",
         f"Keluar: {_px(trade.exit_price)}{dur}",
     ]

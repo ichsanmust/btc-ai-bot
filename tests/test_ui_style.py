@@ -165,3 +165,13 @@ def test_js_has_no_cdn():
     for path in STATIC.glob("*.js"):
         urls = re.findall(r"""https?://[^\s"'`)]+""", path.read_text())
         assert not [u for u in urls if re.search(r"cdn|unpkg|jsdelivr|cdnjs", u)], path.name
+
+
+def test_exit_labels_match_the_bot():
+    """Jenis exit ada di bot/exits.py; labels.js harus punya label untuk semuanya."""
+    from bot.exits import CLOSE_KINDS
+    block = re.search(r"const EXIT = \{(.*?)\};", (STATIC / "labels.js").read_text(), re.S)[1]
+    assert re.findall(r"(\w+):", block) == list(CLOSE_KINDS)
+    for path in STATIC.glob("*.js"):
+        if path.name != "labels.js":
+            assert "const CLOSE_KINDS" not in path.read_text(), path.name

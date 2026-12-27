@@ -71,7 +71,7 @@ async def parity(windows, p, out_dir: Path, data: Data | None = None) -> dict:
     total = {k: _agg(v) for k, v in tot.items()}
     total["ok"] = _cmp(total["replay"], total["sim"])
     return {"windows": rows, "total": total,
-            "note": "EMA konteks live dihitung dari 260 candle, simulator dari seluruh riwayat; level dibulatkan "
+            "note": "EMA konteks live dihitung dari 800 candle, simulator dari seluruh riwayat; level dibulatkan "
                     "di prompt. Selisih kecil wajar."}
 
 

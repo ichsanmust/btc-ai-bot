@@ -1120,9 +1120,9 @@ td.sub { padding-left: 28px; }
 
 /* ---- layar sentuh: tombol digambar 32-36px supaya proporsional, area ketuknya tetap 44px lewat ::after ---- */
 @media (hover: none) and (pointer: coarse) {
-  .btn, .pill, .linkbtn, .dots-toggle, .acc-btn, .drp-close, .drp-arrow, .section-head a.aside, .headline .pos-badge, .st-line .pos-badge { position: relative; }
+  .btn, .pill, .linkbtn, .dots-toggle, .acc-btn, .drp-close, .drp-arrow, .section-head a.aside, .headline .pos-badge, .st-line .pos-badge, a.pos-badge { position: relative; }
   .btn::before, .pill::before, .linkbtn::before, .tabs .tab::before, .dots-toggle::before, .acc-btn::before, .drp-close::before, .drp-arrow::before,
-  .section-head a.aside::before, .headline .pos-badge::before, .st-line .pos-badge::before {
+  .section-head a.aside::before, .headline .pos-badge::before, .st-line .pos-badge::before, a.pos-badge::before {
     content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
     width: max(calc(100% + 6px), 44px); height: max(100%, 44px);
   }
@@ -1338,3 +1338,25 @@ td.sub { padding-left: 28px; }
 @media (prefers-reduced-motion: reduce) {
   .proses *, .proses *::before, .proses *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---- pemberitahuan gagal memuat, halaman tabel, jawaban lengkap AI ---- */
+[hidden] { display: none !important; }
+.load-note {
+  grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap;
+  padding: 10px 20px; border-radius: var(--radius); background: var(--down-soft); color: var(--text); font-size: var(--fs-sm);
+}
+.audit .more-row td { padding: 14px; text-align: center; }
+.check { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; color: var(--text-soft); font-size: var(--fs-sm); cursor: pointer; }
+.audit .filters .check { flex: 0 1 auto; flex-direction: row; margin: 0; }
+.audit .filters:not(.filters-trades) .check input { flex: none; width: 18px; min-width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; accent-color: var(--accent); }
+.audit tr.raw-row td { padding: 0; }
+.audit tr.raw-row .full-answer { margin: 0; padding: 4px 16px 14px; }
+.full-answer { margin-top: 6px; font-size: var(--fs-sm); }
+.full-answer summary { display: inline-flex; align-items: center; min-height: 32px; color: var(--accent); cursor: pointer; list-style: none; }
+.full-answer summary::-webkit-details-marker { display: none; }
+.full-answer p { margin: 8px 0 4px; }
+.full-answer .raw { max-height: 420px; overflow: auto; border-radius: var(--radius-sm); }
+#detail-card.no-trade .pills, #detail-card.no-trade .chart-wrap, #detail-card.no-trade .legend, #detail-card.no-trade .cmp { display: none; }
+@media (pointer: coarse) { .full-answer summary, .check { min-height: 44px; } }
+.perf #curve-mode { display: flex; gap: 6px; padding: 0 18px 10px; }
+.ai-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 14px; }
