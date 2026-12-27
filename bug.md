@@ -1,6 +1,6 @@
 # Temuan bug dan rencana peningkatan
 
-Status: Temuan, belum ada yang diperbaiki
+Status: L1 sampai L6, B1, dan B2 sudah diperbaiki di branch (belum di-merge, belum aktif di VPS). Sisanya belum
 Tanggal: 2026-12-28, diperiksa di commit `1715225`
 
 Pemeriksaan ini tidak mengubah kode bot. Tanda bukti di setiap temuan:
@@ -12,51 +12,51 @@ Seluruh 786 test lolos, jadi temuan di bawah belum tertangkap oleh test yang ada
 
 ## Ringkasan: kerjakan dulu
 
-| Urutan | ID | Masalah | Akibat |
-|---|---|---|---|
-| 1 | L1, L2 | Harga yang terlewat saat feed putus tidak diperiksa ulang | SL atau TP bisa terlewat |
-| 2 | L3 | Telegram lambat menahan pemrosesan harga | Cek SL dan TP terlambat |
-| 3 | L4 | Perintah tutup dari AI batal karena isian `reverse` | Posisi yang mau ditutup tetap terbuka |
-| 4 | L5, L6 | Cek AI yang gagal hilang tanpa kabar, umur candle tidak dicek | Bot diam atau memutuskan dari data lama |
-| 5 | L7 | SL yang sudah untung dihitung sebagai kena SL | Cooldown dan re-entry salah pemicu |
-| 6 | U1 | Aktivitas di Dashboard tidak menyebut akunnya | Exit T1 terlihat seperti exit posisi AI |
-| 7 | B1, B2 | Akun bisa dikunci orang lain, WebSocket tetap hidup setelah logout | Keamanan login |
+| Urutan | ID | Masalah | Akibat | Status |
+|---|---|---|---|---|
+| 1 | L1, L2 | Harga yang terlewat saat feed putus tidak diperiksa ulang | SL atau TP bisa terlewat | Diperbaiki di `fix/feed-telegram-cek-ai` |
+| 2 | L3 | Telegram lambat menahan pemrosesan harga | Cek SL dan TP terlambat | Diperbaiki di `fix/feed-telegram-cek-ai` |
+| 3 | L4 | Perintah tutup dari AI batal karena isian `reverse` | Posisi yang mau ditutup tetap terbuka | Diperbaiki di `fix/feed-telegram-cek-ai` |
+| 4 | L5, L6 | Cek AI yang gagal hilang tanpa kabar, umur candle tidak dicek | Bot diam atau memutuskan dari data lama | Diperbaiki di `fix/feed-telegram-cek-ai` |
+| 5 | L7 | SL yang sudah untung dihitung sebagai kena SL | Cooldown dan re-entry salah pemicu | Belum, perlu keputusan pemilik |
+| 6 | U1 | Aktivitas di Dashboard tidak menyebut akunnya | Exit T1 terlihat seperti exit posisi AI | Belum |
+| 7 | B1, B2 | Akun bisa dikunci orang lain, WebSocket tetap hidup setelah logout | Keamanan login | Diperbaiki di `fix/login-websocket` (hanya di laptop) |
 
 ## 1. Logika trading
 
 ### Prioritas tinggi
 
-**L1. Celah harga saat feed putus tidak diperiksa ulang** (Terbukti)
+**L1. Celah harga saat feed putus tidak diperiksa ulang** (Terbukti) Sudah diperbaiki di `fix/feed-telegram-cek-ai`.
 - Di mana: `bot/engine/runner.py:188`, `:305`, `:413`
 - Salahnya: `recover()` hanya dipanggil saat bot start. Kalau WebSocket dan REST putus lalu pulih tanpa restart, harga di antaranya tidak pernah dicek.
 - Bukti: tidak ada harga selama 15 menit, lalu harga kembali di atas SL. Posisi tetap OPEN dan celahnya tidak diperiksa.
 - Sebaiknya: saat harga masuk lagi setelah jeda lebih dari 60 detik, jalankan pemulihan candle 1 menit sebelum memproses harga baru.
 - Belum diketahui: seberapa sering feed putus selama itu di VPS.
 
-**L2. Pemulihan yang gagal saat start tidak diulang** (Dari kode)
+**L2. Pemulihan yang gagal saat start tidak diulang** (Dari kode) Sudah diperbaiki di `fix/feed-telegram-cek-ai`.
 - Di mana: `bot/engine/runner.py:187-191`, `:289`
 - Salahnya: bot hanya mengirim Telegram, lalu harga pertama menimpa `last_tick_ts`. Celahnya hilang permanen.
 - Sebaiknya: simpan awal celah sampai pemulihan berhasil, dan coba ulang berkala.
 
-**L3. Telegram dikirim di tengah pemrosesan harga** (Terbukti)
+**L3. Telegram dikirim di tengah pemrosesan harga** (Terbukti) Sudah diperbaiki di `fix/feed-telegram-cek-ai`.
 - Di mana: `bot/engine/ai_runner.py:432`, juga `bot/engine/t1_baseline.py` dan `bot/engine/runner.py`
 - Salahnya: bot menunggu Telegram selesai, maksimal 10 detik per pesan, sebelum lanjut ke akun dan harga berikutnya.
 - Bukti: Telegram dibuat lambat 0,5 detik, pemrosesan harga ikut tertahan 0,5 detik.
 - Sebaiknya: masukkan pesan ke antrean yang dikirim oleh satu tugas terpisah.
 
-**L4. `CLOSE_NOW` yang benar bisa ditolak karena `reverse`** (Terbukti)
+**L4. `CLOSE_NOW` yang benar bisa ditolak karena `reverse`** (Terbukti) Sudah diperbaiki di `fix/feed-telegram-cek-ai`.
 - Di mana: `bot/ai/schemas.py:98`, `:111-119`; `bot/ai/prompts.py:58`, `:68-72`
 - Salahnya: FLIP sudah mati sejak 26 Des, tetapi prompt masih meminta `reverse` dan isinya masih divalidasi. Kalau dua kali tidak valid, jawaban menjadi HOLD.
 - Bukti: `CLOSE_NOW` dengan `reverse` tanpa harga, atau berisi `{}`, ditolak.
-- Sebaiknya: abaikan `reverse` sebelum validasi dan hapus bagiannya dari prompt.
+- Sebaiknya: abaikan `reverse` sebelum validasi. Prompt tidak diubah, karena pemilik sengaja mempertahankannya supaya jawaban Position Manager tetap sebanding.
 
-**L5. Cek AI per jam hilang tanpa kabar saat data gagal diambil** (Terbukti)
+**L5. Cek AI per jam hilang tanpa kabar saat data gagal diambil** (Terbukti) Sudah diperbaiki di `fix/feed-telegram-cek-ai`.
 - Di mana: `bot/engine/runner.py:255`, `:351`
 - Salahnya: error hanya masuk log dan tidak dicoba ulang sampai jadwal berikutnya. Level T1 dan T1-LONG juga memakai nilai lama sampai 4 jam.
 - Bukti: data pasar dibuat gagal. Hasilnya 0 pesan Telegram dan 0 baris di `ai_decisions`.
 - Sebaiknya: coba ulang 2-3 kali dengan jeda, catat sebagai keputusan gagal, lalu kirim satu Telegram.
 
-**L6. Umur candle 1h, 4h, dan 1d tidak dicek** (Dari kode)
+**L6. Umur candle 1h, 4h, dan 1d tidak dicek** (Dari kode) Sudah diperbaiki di `fix/feed-telegram-cek-ai`.
 - Di mana: `bot/engine/runner.py:101-125`, `:358`
 - Salahnya: candle diambil 5 detik setelah tutup. Kalau MEXC belum memuat candle terbaru, AI dan T1 memakai data satu candle lebih lama. Cek lonjakan harga sudah punya pemeriksaan ini.
 - Sebaiknya: pastikan candle terakhir sesuai jam yang diharapkan dan tidak ada yang bolong. Kalau tidak, ambil ulang.
@@ -89,8 +89,8 @@ L7, L8, L9, dan L12 mengubah perilaku atau data yang dilihat AI. Ukur dampaknya 
 
 | ID | Prioritas | Temuan | Di mana | Sebaiknya | Bukti |
 |---|---|---|---|---|---|
-| B1 | Tinggi | Lima password salah mengunci akun 5 menit, termasuk untuk pemilik. Siapa pun yang tahu username bisa mengulanginya. Kode 429 juga membocorkan bahwa username itu ada | `bot/auth.py:21-22`, `:105-128` | Batasi per IP dengan jeda bertahap, dan samakan jawaban | Terbukti |
-| B2 | Tinggi | WebSocket tetap menerima data setelah logout | `bot/web/ws.py:22` | Putuskan soket saat logout atau ganti password, dan cek sesi berkala | Terbukti |
+| B1 (diperbaiki) | Tinggi | Lima password salah mengunci akun 5 menit, termasuk untuk pemilik. Siapa pun yang tahu username bisa mengulanginya. Kode 429 juga membocorkan bahwa username itu ada | `bot/auth.py:21-22`, `:105-128` | Batasi per IP dengan jeda bertahap, dan samakan jawaban | Terbukti |
+| B2 (diperbaiki) | Tinggi | WebSocket tetap menerima data setelah logout | `bot/web/ws.py:22` | Putuskan soket saat logout atau ganti password, dan cek sesi berkala | Terbukti |
 | B3 | Sedang | Tidak ada header CSP, X-Frame-Options, nosniff, dan HSTS dari aplikasi | `bot/web/app.py`, `deploy/` | Tambahkan di aplikasi atau Caddy | Terbukti lokal, VPS belum dicek |
 | B4 | Sedang | `COOKIE_SECURE` bawaan `false`. Panduan VPS sudah mengaktifkannya, tetapi lupa mengisi tidak memberi peringatan | `bot/config.py:25` | Bawaan `true`, matikan hanya di lokal | Dari kode |
 | B5 | Sedang | Versi library tidak dikunci, library test tercampur, dan tidak ada CI | `requirements.txt` | Kunci versi, pisahkan library test, jalankan pytest di GitHub | Dari kode |
