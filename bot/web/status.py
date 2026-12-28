@@ -39,12 +39,13 @@ def _last_decision(s: Session, agent: str, account: str = "AI") -> dict | None:
 
 
 def _llm_today(s: Session, now: int) -> dict:
+    """Semua akun: kuota LLM dipakai bersama."""
     day0 = wib_day_start(now)
-    mine = (AIDecision.ts >= day0, AIDecision.account == "AI")
-    q = s.query(AIDecision).filter(*mine, AIDecision.model.notin_(NOT_LLM))
+    q = s.query(AIDecision).filter(AIDecision.ts >= day0, AIDecision.model.notin_(NOT_LLM))
     calls = q.count()
     failed = q.filter(AIDecision.status == "FAILED").count()
-    avg = s.query(func.avg(AIDecision.latency_ms)).filter(*mine, AIDecision.latency_ms.isnot(None)).scalar()
+    avg = s.query(func.avg(AIDecision.latency_ms)).filter(AIDecision.ts >= day0,
+                                                          AIDecision.latency_ms.isnot(None)).scalar()
     return {"calls": calls, "failed": failed, "avg_latency_ms": int(round(avg)) if avg is not None else None}
 
 

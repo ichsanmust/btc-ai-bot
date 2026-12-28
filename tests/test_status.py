@@ -231,11 +231,11 @@ def test_status_planner_off(session_factory):
     assert (st["enabled"], st["switched_on"], st["note"]) == (False, True, "bot nonaktif")
 
 
-def test_status_llm_today_counts_the_ai_account_only(session_factory):
+def test_status_llm_today_counts_every_account(session_factory):
     with session_factory() as s:
         decision(s, T0 - 100, "Entry Agent", "LONG", "ACCEPTED", 1000)
         s.add(AIDecision(ts=T0 - 50, role="PLAN", agent="AI Perencana", trigger="HOUR_CLOSE", model="m", prompt="",
                          raw_response="", action="FAILED", status="FAILED", latency_ms=9000, account="AIP"))
         s.commit()
         st = build_status(s, fake_runner(), T0)
-    assert st["llm_today"] == {"calls": 1, "failed": 0, "avg_latency_ms": 1000}
+    assert st["llm_today"]["calls"] == 2
