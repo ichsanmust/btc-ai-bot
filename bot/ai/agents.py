@@ -39,8 +39,9 @@ def _add(a: int | None, b: int | None) -> int | None:
 class _Agent:
     agent_name = ""
 
-    def __init__(self, llm: LLMClient, session_factory):
+    def __init__(self, llm: LLMClient, session_factory, account: str = "AI"):
         self.llm = llm
+        self.account = account  # akun paper yang keputusannya dicatat
         self.session_factory = session_factory
         self.consecutive_failures = 0
 
@@ -83,7 +84,7 @@ class _Agent:
                 ts=ts_val, role=role, agent=self.agent_name, trigger=trigger, model=model,
                 prompt=f"{system}\n\n{user}", raw_response=out.raw, parsed=parsed, action=action,
                 status=status, prompt_tokens=out.prompt_tokens, completion_tokens=out.completion_tokens,
-                latency_ms=out.latency_ms, trade_id=trade_id)
+                latency_ms=out.latency_ms, trade_id=trade_id, account=self.account)
             s.add(row)
             s.commit()
             return row.id

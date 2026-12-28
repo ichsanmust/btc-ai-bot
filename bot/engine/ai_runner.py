@@ -70,7 +70,7 @@ async def _no_wait() -> None:
 
 
 class AIRunner:
-    """Orchestrates the AI account.
+    """Orchestrates one AI account: "AI" here, "AIP" in the subclass bot/engine/planner.py.
 
     Concurrency contract: agent decisions are serialized by one lock. `on_tick` never awaits an
     LLM call: it runs the broker, event handling and tick history inline, then dispatches emergency
@@ -80,6 +80,8 @@ class AIRunner:
     LLM call the latest tick price is used, and the trade is re-checked and the broker mutated
     with no await in between.
     """
+
+    account = ACCOUNT
 
     def __init__(self, session_factory, broker: PaperBroker, entry_agent, position_manager,
                  notifier: Notifier, hub: EventHub, market: MarketView, env,
@@ -105,7 +107,15 @@ class AIRunner:
         self.wait_price = _no_wait  # BotRunner memasang yang asli: tunggu harga live berikutnya
         self._trend_skip_state: tuple[str, str] | None = None  # last (trend_4h, trend_1d) skipped, for activity
         with session_factory() as s:
-            self._pending = get_state(s, "pending_reentry")
+            self._pending = get_state(s, self._key("pending_reentry"))
+
+    def _settings(self, s) -> BotSettings:
+        """Settings this account trades with."""
+        return load_settings(s)
+
+    def _key(self, name: str) -> str:
+        """bot_state key; the AI account keeps the names it had before there was a second one."""
+        return name if self.account == ACCOUNT else f"{name}_{self.account}"
 
     # ---- triggers -------------------------------------------------------
     async def on_hour_close(self, now: int, price: float) -> None:
@@ -141,7 +151,7 @@ class AIRunner:
         elif t is None and self._pending is not None and not self._pending["used"]:
             pr = self._pending
             with self.session_factory() as s:
-                window = load_settings(s).reentry_window_minutes
+                window = self._settings(s).reentry_window_minutes
             if stop_hunt(pr["side"], pr["sl_price"], pr["ts"], price, now, window):
                 self._set_pending(pr | {"used": True})
                 self._spawn(self._locked(self._try_entry("REENTRY", STOP_HUNT, price, now, sl_event=pr)))
@@ -209,7 +219,7 @@ class AIRunner:
     async def _try_entry(self, category: str, trigger: str, price: float, now: int,
                          sl_event: dict | None = None) -> None:
         with self.session_factory() as s:
-            settings = load_settings(s)
+            settings = self._settings(s)
         if not settings.bot_enabled:
             return
         self._trace("begin", "entry", trigger, now)
@@ -294,8 +304,8 @@ class AIRunner:
         Returns (trade, None, None) or (None, reason, detail)."""
         now, price = self._latest(now, price)
         with self.session_factory() as s:
-            settings = load_settings(s)
-            balance = s.get(Account, ACCOUNT).balance
+            settings = self._settings(s)
+            balance = s.get(Account, self.account).balance
         reason, detail, new_brake = (("bot_disabled", None, False) if not settings.bot_enabled
                                      else self._brake(category, now))
         atr = self.market.atr1h()
@@ -328,16 +338,16 @@ class AIRunner:
     def _brake(self, category: str, now: int) -> tuple[str | None, dict | None, bool]:
         """Daily Brake check -> (reason, detail, first time today). Remembered in bot_state per WIB day."""
         with self.session_factory() as s:
-            brake = brakes_block(load_day_state(s, ACCOUNT, now), load_settings(s), now, category)
+            brake = brakes_block(load_day_state(s, self.account, now), self._settings(s), now, category)
             if brake is None:
                 return None, None, False
             reason, detail = brake
             day = wib_day_start(now)
-            sent = get_state(s, "brakes_notified") or {}
+            sent = get_state(s, self._key("brakes_notified")) or {}
             reasons = sent.get("reasons", []) if sent.get("day") == day else []
             if reason in reasons:
                 return reason, detail, False
-            set_state(s, "brakes_notified", {"day": day, "reasons": reasons + [reason]})
+            set_state(s, self._key("brakes_notified"), {"day": day, "reasons": reasons + [reason]})
             return reason, detail, True
 
     async def _brake_notice(self, reason: str, new: bool, now: int, detail: dict | None = None) -> None:
@@ -360,7 +370,7 @@ class AIRunner:
     async def _manage_steps(self, t: Trade, trigger: str, price: float, now: int) -> bool:
         """True: prices stopped since the question and the position is still open, so ask again."""
         with self.session_factory() as s:
-            settings = load_settings(s)
+            settings = self._settings(s)
         model = self._model(settings)
         self._trace("stage", "data", "run", "", now)
         gaps = self.gaps
@@ -464,7 +474,7 @@ class AIRunner:
         for ev in events:
             with self.session_factory() as s:
                 t = s.get(Trade, ev.trade_id)
-                balance = s.get(Account, ACCOUNT).balance
+                balance = s.get(Account, self.account).balance
             if ev.kind == "FILLED":
                 msgs.append((ev.actor, fmt_filled(t), ev.ts, t.id, True))
             elif ev.kind == "EXPIRED":
@@ -490,7 +500,7 @@ class AIRunner:
     def _set_pending(self, value: dict) -> None:
         self._pending = value
         with self.session_factory() as s:
-            set_state(s, "pending_reentry", value)
+            set_state(s, self._key("pending_reentry"), value)
 
     @property
     def pending_reentry(self) -> dict | None:
@@ -499,13 +509,13 @@ class AIRunner:
     async def _ask(self, agent: str, trigger: str, model: str, now: int, trade_id: int | None, call):
         """Await one agent decision while exposing it as `current` (published as a `process` event)."""
         self.current = {"agent": agent, "trigger": trigger, "model": model, "started_ts": now, "trade_id": trade_id}
-        self.hub.publish("process", {"ai": self.current})
+        self.hub.publish("process", {"ai": self.current, "account": self.account})
         self._trace("event", "ai", f"{agent} dipanggil", now)
         try:
             return await call
         finally:
             self.current = None
-            self.hub.publish("process", {"ai": None})
+            self.hub.publish("process", {"ai": None, "account": self.account})
 
     # ---- context ---------------------------------------------------------
     async def _context(self, agent, role: str, trigger: str, now: int, trade_id: int | None = None) -> dict:
@@ -544,10 +554,10 @@ class AIRunner:
         """Bot status for the prompt. `category`: entry category checked by Daily Brake (FLIP for the PM: skips the
         SL cooldown; no FLIP order is ever opened)."""
         with self.session_factory() as s:
-            settings = load_settings(s)
-            day = load_day_state(s, ACCOUNT, now)
-            balance = s.get(Account, ACCOUNT).balance
-            last = (s.query(Trade).filter(Trade.account == ACCOUNT, Trade.status == "CLOSED")
+            settings = self._settings(s)
+            day = load_day_state(s, self.account, now)
+            balance = s.get(Account, self.account).balance
+            last = (s.query(Trade).filter(Trade.account == self.account, Trade.status == "CLOSED")
                     .order_by(Trade.closed_ts.desc(), Trade.id.desc()).limit(5).all())
         brake = brakes_block(day, settings, now, category)
         daily_brake = {"active": brake is not None, "max_entries_per_day": settings.max_entries_per_day,
@@ -617,14 +627,14 @@ class AIRunner:
     def _activity(self, actor: str, text: str, now: int, level: str = "info", trade_id: int | None = None,
                   guard_reason: str | None = None, guard_detail: dict | None = None, kind: str | None = None) -> None:
         self.hub.publish("activity", activity(actor, text, now, level, trade_id, guard_reason=guard_reason,
-                                              guard_detail=guard_detail))
+                                              guard_detail=guard_detail, account=self.account))
         kind = kind or ("rule" if actor in ("Risk Guard", "Daily Brake") else "ai")
         self._trace("event", kind, ". ".join(text.split("\n")[:1 if kind == "order" else 2]), now)
 
     def _trace(self, method: str, *args) -> None:
-        trace_call(self.trace, method, *args)
+        trace_call(self.trace, method, *args, self.account)
 
     def publish_position(self) -> None:
         t = self.broker.active_trade()
         data = None if t is None else {k: getattr(t, k) for k in _TRADE_FIELDS}
-        self.hub.publish("position", {"account": ACCOUNT, "trade": data})
+        self.hub.publish("position", {"account": self.account, "trade": data})

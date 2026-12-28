@@ -20,12 +20,12 @@ async def test_ai_call_in_flight_is_visible_and_published(rig):
     cur = runner.current
     assert cur["agent"] == "Entry Agent" and cur["trigger"] and cur["started_ts"] == T0
     assert cur["model"] == "model-aktif"
-    assert ("process", {"ai": cur}) in hub.msgs
+    assert ("process", {"ai": cur, "account": "AI"}) in hub.msgs
     ea.answers.append(None)
     ea.gate.set()
     await task
     assert runner.current is None
-    assert hub.msgs[-1][0] == "process" or ("process", {"ai": None}) in hub.msgs
+    assert hub.msgs[-1][0] == "process" or ("process", {"ai": None, "account": "AI"}) in hub.msgs
 
 
 async def test_ai_call_flag_cleared_when_agent_raises(rig):
@@ -39,7 +39,7 @@ async def test_ai_call_flag_cleared_when_agent_raises(rig):
     except RuntimeError:
         pass
     assert runner.current is None
-    assert ("process", {"ai": None}) in hub.msgs
+    assert ("process", {"ai": None, "account": "AI"}) in hub.msgs
 
 
 async def test_position_manager_call_is_tracked(rig):
@@ -157,3 +157,20 @@ def test_status_brake_blocks_next_entry(session_factory):
         s.commit()
         st = build_status(s, fake_runner(last_tick=now), now)
     assert "entry harian" in st["next_ai"]["blocked"]
+
+
+def test_planner_decisions_are_not_the_ai_accounts_last_ones(session_factory):
+    from bot.models import AIDecision
+    from bot.web.process import _run
+    from bot.web.status import _last_decision
+
+    def row(ts, account, action):
+        return AIDecision(ts=ts, role="MANAGE", agent="Position Manager", trigger="HOUR_CLOSE", model="m", prompt="",
+                          raw_response="", action=action, status="NO_ACTION", account=account)
+
+    with session_factory() as s:
+        s.add_all([row(T0, "AI", "HOLD"), row(T0 + 60, "AIP", "CLOSE_NOW")])
+        s.commit()
+        assert _last_decision(s, "Position Manager")["action"] == "HOLD"
+        assert _last_decision(s, "Position Manager", "AIP")["action"] == "CLOSE_NOW"
+        assert _run(s, None)["started_ts"] == T0

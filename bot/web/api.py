@@ -93,7 +93,7 @@ def _decision_activity(d: AIDecision) -> dict:
     reason = (_loads(d.parsed) or {}).get("reason") or d.guard_reason or ""
     text_ = f"{d.action} - {reason}" if reason else d.action
     level = "warn" if d.status in ("REJECTED", "FAILED") else "info"
-    out = {"actor": d.agent, "text": text_, "ts": d.ts, "level": level, "trade_id": d.trade_id, "account": "AI"}
+    out = {"actor": d.agent, "text": text_, "ts": d.ts, "level": level, "trade_id": d.trade_id, "account": d.account}
     if d.guard_reason:
         out["guard_reason"] = d.guard_reason
         out["guard_text"] = _guard_text(d)

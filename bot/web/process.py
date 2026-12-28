@@ -53,7 +53,7 @@ def _trouble(s: Session, trade, settings: BotSettings, blocked: bool, done: dict
         if not ai_ready(s):
             return "Koneksi AI belum siap", "AI tidak bisa dipanggil. Periksa koneksi AI di Setting."
         name = "Position Manager" if managing else "Entry Agent"
-        q = s.query(AIDecision).filter(AIDecision.agent == name)
+        q = s.query(AIDecision).filter(AIDecision.agent == name, AIDecision.account == "AI")
         if managing:
             q = q.filter(AIDecision.trade_id == trade.id)
         last = q.order_by(AIDecision.ts.desc(), AIDecision.id.desc()).first()
@@ -191,7 +191,7 @@ def _stages_from_decision(d: AIDecision) -> dict:
 def _run(s: Session, live: dict | None) -> dict | None:
     if live is not None:
         return live | {"from_db": False, "stages": _stage_list(live["stages"])}
-    d = s.query(AIDecision).order_by(AIDecision.ts.desc(), AIDecision.id.desc()).first()
+    d = s.query(AIDecision).filter(AIDecision.account == "AI").order_by(AIDecision.ts.desc(), AIDecision.id.desc()).first()
     if d is None:
         return None
     return {"kind": "manage" if d.role == "MANAGE" else "entry", "trigger": d.trigger, "started_ts": d.ts,
@@ -257,7 +257,7 @@ def build_process(s: Session, runner, now: int) -> dict:
         "server_started_ts": runner.started_at,
         "headline": build_headline(status, runner.health(), trade, _reentry_until(runner, settings, now),
                                    _trouble(s, trade, settings, bool(status["next_ai"]["blocked"]), snap["jobs"])),
-        "run": _run(s, snap["run"]),
+        "run": _run(s, snap["runs"].get("AI")),
         "position": _position(runner, trade, now),
         "jobs": _jobs(snap["jobs"], now),
         "events": snap["events"],

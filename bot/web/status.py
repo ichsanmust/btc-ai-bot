@@ -25,8 +25,8 @@ def _hm(ts: int) -> str:
     return fmt_wib(ts)[11:16]
 
 
-def _last_decision(s: Session, agent: str) -> dict | None:
-    d = s.query(AIDecision).filter(AIDecision.agent == agent).order_by(AIDecision.ts.desc(), AIDecision.id.desc()).first()
+def _last_decision(s: Session, agent: str, account: str = "AI") -> dict | None:
+    d = s.query(AIDecision).filter(AIDecision.agent == agent, AIDecision.account == account).order_by(AIDecision.ts.desc(), AIDecision.id.desc()).first()
     if d is None:
         return None
     return {"ts": d.ts, "action": d.action, "status": d.status, "trigger": d.trigger, "latency_ms": d.latency_ms,

@@ -124,3 +124,13 @@ def test_a_stop_loss_that_ended_in_profit_starts_no_cooldown(session):
     add_trade(session, DAY0 + 10, closed=DAY0 + 20, r=-1.0, pnl=-10.0, reason="SL")
     add_trade(session, DAY0 + 30, closed=DAY0 + 40, r=0.7, pnl=7.0, reason="SL")
     assert load_day_state(session, "AI", NOW).last_sl_ts == DAY0 + 20
+
+
+def test_reset_clears_the_notices_of_every_ai_account(session):
+    from bot.daily_brake import reset_brakes
+    from bot.settings_store import get_state, set_state
+
+    for key in ("brakes_notified", "brakes_notified_AIP"):
+        set_state(session, key, {"day": 1, "reasons": ["max_entries"]})
+    reset_brakes(session, 1_797_000_000)
+    assert get_state(session, "brakes_notified") is None and get_state(session, "brakes_notified_AIP") is None

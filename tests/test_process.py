@@ -254,7 +254,7 @@ def test_live_run_from_memory(session_factory):
     assert [st["id"] for st in run["stages"]] == [i for i, _ in STAGES]
     assert run["stages"][0] == {"id": "brake", "name": "Daily Brake", "state": "pass", "text": "Lolos",
                                 "ts": T0 - 5}
-    assert data["events"] == [{"kind": "ai", "text": "Entry Agent dipanggil", "ts": T0 - 4}]
+    assert data["events"] == [{"kind": "ai", "text": "Entry Agent dipanggil", "ts": T0 - 4, "account": None}]
     oi = next(j for j in data["jobs"] if j["name"] == "oi")
     assert oi["every"] == 300 and oi["last_ts"] == T0 - 30 and oi["ok"] is True and "step" not in oi
     assert oi["next_ts"] > T0 and oi["label"] and oi["info"]

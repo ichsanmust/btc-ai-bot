@@ -162,7 +162,7 @@ def period_bounds(session: Session, period_id: int | None) -> tuple[int | None, 
 
 def _llm(session: Session, period_id: int | None, ai_closed: int) -> dict:
     q = session.query(func.count(), func.sum(AIDecision.prompt_tokens), func.sum(AIDecision.completion_tokens)
-                      ).filter(AIDecision.model.notin_(NOT_LLM))  # tanpa memuat prompt
+                      ).filter(AIDecision.account == "AI", AIDecision.model.notin_(NOT_LLM))  # tanpa memuat prompt
     start, end = period_bounds(session, period_id)
     if start is not None:
         q = q.filter(AIDecision.ts >= start)
