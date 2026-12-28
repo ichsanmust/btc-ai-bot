@@ -27,6 +27,16 @@ export const tradeStatusLabel = (code) => TRADE_STATUS[code] || code;
 const SCENARIO = { WAITING: "Menunggu harga masuk zona", ARMED: "Menunggu konfirmasi 15 menit", ENTERED: "Jadi posisi",
   REJECTED: "Ditolak Risk Guard", INVALID: "Batal", EXPIRED: "Kedaluwarsa", REPLACED: "Diganti", DROPPED: "Dihapus" };
 export const scenarioLabel = (code) => SCENARIO[code] || code;
+
+/** Status rencana AI Perencana di tabel Audit: nasib skenarionya, bukan hasil pemeriksaan jawaban AI.
+ * null = tidak ada skenario untuk dinilai, pakai status keputusannya. */
+export function planStatus(d) {
+  if (d.status !== "ACCEPTED" || !d.outcome) return null;
+  const { state, end_text: why, trade_id: id } = d.outcome;
+  if (state === "ENTERED") return { badge: "ACCEPTED", label: id == null ? "Jadi posisi" : `Jadi posisi #${id}`, note: "" };
+  if (state === "WAITING" || state === "ARMED") return { badge: "OPEN", label: "Menunggu", note: "" };
+  return { badge: "NO_ACTION", label: "Berakhir", note: `Berakhir tanpa posisi: ${why || scenarioLabel(state).toLowerCase()}` };
+}
 export const accountLabel = (code) => ACCOUNT[code] || code;
 
 // Versi pendek untuk badge "Keluar" di tabel Audit.

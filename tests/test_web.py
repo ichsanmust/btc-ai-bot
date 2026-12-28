@@ -897,6 +897,31 @@ def test_plan_decision_detail_has_its_scenarios(rig, sf):
     assert "scenarios" not in rig.client.get(f"/api/decisions/{other}").json()
 
 
+def test_plan_list_shows_what_became_of_the_plan(rig, sf):
+    login(rig.client)
+    cases = {
+        "entered": [("REPLACED", NOW + 9, "rencana lain", None), ("ENTERED", NOW + 5, None, 4)],
+        "waiting": [("INVALID", NOW + 9, "harga batal tersentuh", None), ("ARMED", None, None, None)],
+        "ended": [("INVALID", NOW + 3, "harga batal tersentuh", None), ("DROPPED", NOW + 9, "bot dimulai ulang", None),
+                  ("REJECTED", NOW + 20, "net_rr_too_low", None)],
+        "rejected": [("REJECTED", NOW, "net_rr_too_low", None)],
+    }
+    with sf() as s:
+        for i, rows in enumerate(cases.values()):
+            _decision(s, ts=NOW + i, account="AIP", role="PLAN", agent="AI Perencana", action="REPLACE")
+            did = s.query(AIDecision).order_by(AIDecision.id.desc()).first().id
+            for state, ended, why, trade in rows:
+                s.add(PlanScenario(**LONG, decision_id=did, ts=NOW, renewed_ts=NOW, state=state, ended_ts=ended,
+                                   end_reason=why, trade_id=trade))
+        _decision(s, ts=NOW + 50)
+        s.commit()
+    entry, *plans = rig.client.get("/api/decisions").json()
+    assert "outcome" not in entry
+    assert [d["outcome"] for d in reversed(plans)] == [
+        {"state": "ENTERED", "end_text": None, "trade_id": 4}, {"state": "ARMED", "end_text": None, "trade_id": None},
+        {"state": "DROPPED", "end_text": "bot dimulai ulang", "trade_id": None}, None]
+
+
 def test_planner_switch_saved_through_settings(rig):
     login(rig.client)
     assert rig.client.get("/api/settings").json()["planner_enabled"] is False

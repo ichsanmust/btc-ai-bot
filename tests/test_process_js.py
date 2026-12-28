@@ -19,7 +19,7 @@ def js(tmp_path):
 
     def run(body: str):
         (tmp_path / "t.js").write_text(
-            'import * as L from "./process-logic.js";\nimport * as S from "./scene-common.js";\n'
+            'import * as L from "./process-logic.js";\nimport * as S from "./scene-common.js";\nimport { planStatus } from "./labels.js";\n'
             f"const out = (() => {{ {body} }})();\nconsole.log(JSON.stringify(out));\n")
         done = subprocess.run([NODE, str(tmp_path / "t.js")], capture_output=True, text=True, timeout=30)
         assert done.returncode == 0, done.stderr
@@ -238,3 +238,15 @@ def test_five_orbit_names_stay_apart_on_every_screen(js):
     for overlap, gap in out:
         assert overlap < 0.01, out
         assert gap > 0, out
+
+
+def test_plan_status_says_what_became_of_the_scenario(js):
+    out = js("""
+      const of = (outcome, status = "ACCEPTED") => { const p = planStatus({status, outcome}); return p && [p.badge, p.label, p.note]; };
+      return [of({state: "ENTERED", trade_id: 18}), of({state: "WAITING"}), of({state: "ARMED"}),
+        of({state: "DROPPED", end_text: "bot dimulai ulang"}), of({state: "EXPIRED", end_text: null}),
+        of(null), of(null, "REJECTED"), of(undefined, "NO_ACTION")];
+    """)
+    assert out == [["ACCEPTED", "Jadi posisi #18", ""], ["OPEN", "Menunggu", ""], ["OPEN", "Menunggu", ""],
+                   ["NO_ACTION", "Berakhir", "Berakhir tanpa posisi: bot dimulai ulang"],
+                   ["NO_ACTION", "Berakhir", "Berakhir tanpa posisi: kedaluwarsa"], None, None, None]
