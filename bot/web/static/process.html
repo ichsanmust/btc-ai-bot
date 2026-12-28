@@ -10,6 +10,10 @@
 <body>
 <header id="nav"></header>
 <main class="page proses">
+  <div class="pr-acct" id="acct" role="group" aria-label="Akun yang ditampilkan">
+    <button type="button" class="pill" data-account="AI" aria-pressed="false">AI</button>
+    <button type="button" class="pill" data-account="AIP" aria-pressed="false">AI Perencana</button>
+  </div>
   <div class="pr-top">
     <div class="pr-col pr-right">
       <section class="card pr-now" aria-labelledby="now-title">
@@ -17,6 +21,7 @@
         <div class="pr-state"><span class="st-badge" id="now-badge">Memuat</span></div>
         <h1 class="pr-title" id="now-title" aria-live="polite">Memuat&hellip;</h1>
         <p class="pr-detail" id="now-detail"></p>
+        <div class="hl-plan" id="now-plan" hidden></div>
         <p class="pr-count" id="now-count" hidden><span class="label" id="now-count-label"></span> <b class="num" id="now-count-value"></b> <span class="label num" id="now-count-at"></span></p>
       </section>
       <section class="card pr-live" aria-labelledby="events-head">
@@ -42,7 +47,7 @@
           <div class="pr-labels" id="scene-labels" aria-hidden="true"></div>
         </div>
         <ul class="pr-legend" id="scene-legend" aria-label="Orbit, dari dalam ke luar"></ul>
-        <p class="pr-scene-note">Satu putaran sama dengan satu jadwal. Bola titik di tengah adalah AI, oranye saat menjawab. Titik kecil yang masuk: harga baru.</p>
+        <p class="pr-scene-note">Satu putaran sama dengan satu jadwal. Bola titik di tengah adalah AI, oranye saat salah satu AI menjawab. Titik kecil yang masuk: harga baru.</p>
       </section>
       <section class="card pr-stages" aria-labelledby="stages-head">
         <div class="section-head"><h3 id="stages-head">Tahap keputusan</h3><span class="aside" id="run-note"></span></div>

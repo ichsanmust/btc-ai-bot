@@ -23,6 +23,7 @@
   --danger: #d0342b;
   --orbit-volume: #3fb6ff;  /* warna jadwal di Ruang kontrol */
   --orbit-spike: #b06bff;
+  --orbit-plan: #ff6fb5;
   --manage: #b794ff;       /* Position Manager di chart */
   --fs-xs: 12px;
   --fs-sm: 13px;
@@ -1152,6 +1153,8 @@ td.sub { padding-left: 28px; }
 /* ---- proses ---- */
 .proses h1, .proses h3, .proses h4, .proses p { margin: 0; }
 .proses ol, .proses ul { list-style: none; margin: 0; padding: 0; }
+.pr-acct { display: flex; gap: 6px; margin-bottom: 12px; }
+.pill.has-trouble::after { content: "!"; margin-left: 6px; color: var(--down-text); font-weight: 800; }
 .pr-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .pr-col { display: contents; }
 .pr-now { order: 1; } .pr-scene { order: 2; } .pr-stages { order: 3; } .pr-live { order: 4; }
@@ -1243,6 +1246,7 @@ td.sub { padding-left: 28px; }
 .pr-dot { grid-row: span 2; width: 12px; height: 12px; margin-top: 3px; border-radius: 50%; background: var(--orbit); }
 [data-job="5m"] { --orbit: var(--orbit-volume); }
 [data-job="spike"] { --orbit: var(--orbit-spike); }
+[data-job="15m"] { --orbit: var(--orbit-plan); }
 [data-job="1h"] { --orbit: var(--accent); }
 [data-job="4h"] { --orbit: var(--text); }
 .pr-canvas { position: relative; overflow: hidden; }

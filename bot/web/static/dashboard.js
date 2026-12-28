@@ -108,7 +108,7 @@ function decisionDot(d) {
   return {
     time: d.ts, price, kind: "manage",
     who: d.agent, timeText: `${fmtWib(d.ts, true, true)} WIB`,
-    title: `${text}, ${st} (${picked() === "AIP" ? triggerLabel(d.trigger) : d.trigger})`,
+    title: `${text}, ${st} (${triggerLabel(d.trigger).toLowerCase()})`,
     tone: d.status === "REJECTED" || d.status === "FAILED" ? "down" : "",
     body: reason || (d.guard_reason ? `Risk Guard: ${fmtGuardReason(d.guard_reason, d.guard_text)}` : ""),
   };

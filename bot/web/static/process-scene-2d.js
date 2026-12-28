@@ -68,7 +68,7 @@ export function createScene(canvas, { labels, jobs, now, onStats }) {
     for (const o of orbits) {
       o.flash = Math.max(0, o.flash - dt);
       o.travel = still ? 1 : Math.min(1, o.travel + dt / 0.7);
-      const a = orbitAngle(t, o.every);
+      const a = orbitAngle(t, o.every, o.phase);
       const ball = PALETTE[o.color];
       const size = (o.main ? 0.13 : 0.09) * (1 + o.flash * 0.9);
       dot(onRing(o, a), turn, size, ball);

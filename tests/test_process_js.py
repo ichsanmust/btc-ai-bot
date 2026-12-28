@@ -160,6 +160,81 @@ def test_orbit_labels_avoid_balls_and_other_labels(js):
 
 def test_every_orbit_has_its_own_color_and_name(js):
     out = js("return S.ORBITS.map((o) => [o.color, o.label]);")
-    assert len({c for c, _ in out}) == 4 and len({n for _, n in out}) == 4
+    assert len(out) == 5 and len({c for c, _ in out}) == 5 and len({n for _, n in out}) == 5
     shell = (STATIC / "shell.js").read_text()
     assert all(f"{c}:" in shell for c, _ in out)
+
+
+def test_runs_of_the_two_accounts_are_separate_rows(js):
+    out = js("""
+      const ai = {account: "AI", kind: "manage", trigger: "HOUR_CLOSE", started_ts: 3600, ended_ts: 3620};
+      const aip = {...ai, account: "AIP"};
+      const db = {...aip, started_ts: 3605, ended_ts: 3605, from_db: true};
+      const count = (...list) => { const m = new Map(); list.forEach((r) => L.rememberRun(m, r)); return [...m.values()]; };
+      return [count(ai, aip).map((r) => r.account), count(ai, db).length, count(aip, db).length, count(db, aip).length];
+    """)
+    assert out == [["AI", "AIP"], 2, 1, 1]
+
+
+def test_planner_codes_become_plain_words(js):
+    out = js("""
+      return [L.plain("REPLACE"), L.plain("KEEP"), L.plain("NONE"), L.plain("ADD"), L.plain("KEEP - struktur sama"),
+        L.plain("AI Perencana: NONE (M15_CLOSE, PLAN_MOVE, PLAN_START)"), L.plain("ADDED KEEPER NONE_X")];
+    """)
+    assert out == ["Rencana baru", "Rencana dipertahankan", "Tidak ada peluang", "Tambah posisi",
+                   "Rencana dipertahankan. struktur sama",
+                   "AI Perencana: Tidak ada peluang (cek tiap 15 menit, harga bergerak jauh dari rencana, rencana pertama)",
+                   "ADDED KEEPER NONE_X"]
+
+
+def test_trigger_words_match_the_server(js):
+    from bot.web.process import TRIGGER_LABEL
+    assert js("return L.TRIGGER_LABEL;") == TRIGGER_LABEL
+
+
+def test_planner_without_a_chance_is_a_calm_stop(js):
+    out = js("""
+      const s = (id, text) => ({id, text, state: "stop"});
+      return [s("plan", "NONE"), s("plan", "AI gagal menjawab"), s("confirm", "Berhenti karena error"),
+        s("guard", "R:R 1,2 di bawah minimal 1,5"), s("brake", "batas entry harian tercapai")].map(L.isCalmStop);
+    """)
+    assert out == [True, False, False, False, False]
+
+
+def test_five_orbit_names_stay_apart_on_every_screen(js):
+    # ukuran canvas ruang kontrol: HP tegak, HP mendatar, tablet tegak, laptop 1280 dan 1440
+    out = js("""
+      const t = Math.tan((S.FOV * Math.PI) / 360), sin = Math.sin(S.ELEVATION), cos = Math.cos(S.ELEVATION);
+      const names = {"5m": 46, spike: 60, "15m": 62, "1h": 14, "4h": 15};  // lebar nama 12px
+      const spike = S.ORBITS.findIndex((o) => o.job === "spike"), plan = S.ORBITS.findIndex((o) => o.job === "15m");
+      const result = [];
+      for (const [w, h] of [[369, 230], [812, 230], [768, 320], [612, 340], [692, 340]]) {
+        const { d } = S.fitView(w / h), focal = h / 2 / t;
+        let covered = 0, total = 0, close = 9;
+        for (let turn = 0; turn < 6.28; turn += 0.21) {
+          const shift = S.centerAt(turn, d);
+          for (let now = 0; now < 14400; now += 97) {
+            const balls = S.ORBITS.map((o) => {
+              const [x, y, z] = S.onRing(o, S.orbitAngle(now, o.every, o.phase));
+              const xr = x * Math.cos(turn) + z * Math.sin(turn), zr = z * Math.cos(turn) - x * Math.sin(turn);
+              const f = focal / (d - (y * sin + zr * cos));
+              return { x: w / 2 + xr * f, y: (h * (1 + shift)) / 2 - (y * cos - zr * sin) * f,
+                r: (o.main ? 0.13 : 0.09) * f, w: names[o.job] };
+            });
+            const at = S.placeLabels(balls, w, h);
+            const a = balls[spike], b = balls[plan];
+            close = Math.min(close, Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r);
+            at.forEach((p, i) => {
+              total += 1;
+              if (at.some((q, k) => k !== i && p.left < q.left + balls[k].w && q.left < p.left + balls[i].w
+                && p.top < q.top + 18 && q.top < p.top + 18)) covered += 1;
+            });
+          }
+        }
+        result.push([covered / total, close]);
+      }
+      return result;
+    """)
+    for overlap, gap in out:
+        assert overlap < 0.01, out
+        assert gap > 0, out

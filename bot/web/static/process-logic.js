@@ -55,7 +55,7 @@ export const mayRefetchPast = ({ now, fetchedAt, hidden, inFlight }) =>
  * dengan waktu keputusan AI.
  */
 function sameCheck(a, b) {
-  if (a.kind !== b.kind || a.trigger !== b.trigger || !a.from_db === !b.from_db) return false;
+  if (a.account !== b.account || a.kind !== b.kind || a.trigger !== b.trigger || !a.from_db === !b.from_db) return false;
   const [db, live] = a.from_db ? [a, b] : [b, a];
   return db.started_ts >= live.started_ts - 5 && db.started_ts <= live.ended_ts + 60;
 }
@@ -68,18 +68,22 @@ export function rememberRun(runs, run, max = 10) {
     if (run.from_db) return;
     runs.delete(key);
   }
-  runs.set(`${run.kind}|${run.started_ts}`, run);
+  runs.set(`${run.account || "AI"}|${run.kind}|${run.started_ts}`, run);
   while (runs.size > max) runs.delete(runs.keys().next().value);
 }
 
 // Sama dengan TRIGGER_LABEL di bot/web/process.py.
 export const TRIGGER_LABEL = { HOUR_CLOSE: "cek per jam", EMERGENCY_MOVE: "harga berbalik cepat",
-  EMERGENCY_VOLUME: "volume melonjak", EMERGENCY_NEAR_SL: "dekat stop loss", STOP_HUNT: "re-entry setelah stop loss" };
-const CODES = /\b(NO_TRADE|HOLD|TIGHTEN_SL|PARTIAL_CLOSE|RELEASE_TP|CLOSE_NOW|HOUR_CLOSE|EMERGENCY_[A-Z_]+|STOP_HUNT)\b/g;
+  EMERGENCY_VOLUME: "volume melonjak", EMERGENCY_NEAR_SL: "dekat stop loss", STOP_HUNT: "re-entry setelah stop loss",
+  M15_CLOSE: "cek tiap 15 menit", PLAN_MOVE: "harga bergerak jauh dari rencana", PLAN_START: "rencana pertama" };
+// Hanya kata kode yang utuh: "ADDED" atau "KEEPER" bukan kode.
+const CODES = new RegExp("\\b(NO_TRADE|HOLD|TIGHTEN_SL|PARTIAL_CLOSE|RELEASE_TP|CLOSE_NOW|REPLACE|KEEP|NONE|ADD"
+  + "|HOUR_CLOSE|EMERGENCY_[A-Z_]+|STOP_HUNT|M15_CLOSE|PLAN_MOVE|PLAN_START)\\b", "g");
 
-/** Berhenti yang wajar: AI memilih tidak masuk, atau tren tidak searah. Bukan error dan bukan penolakan. */
+/** Berhenti yang wajar: AI memilih tidak masuk atau tidak melihat peluang, atau tren tidak searah. Bukan error dan
+ *  bukan penolakan. */
 export const isCalmStop = (stage) => stage.state === "stop"
-  && ((stage.id === "entry" && stage.text === "NO_TRADE") || (stage.id === "trend" && /tidak searah/.test(stage.text)));
+  && ((stage.id === "entry" && stage.text === "NO_TRADE") || (stage.id === "plan" && stage.text === "NONE") || (stage.id === "trend" && /tidak searah/.test(stage.text)));
 
 /** Teks dari server tanpa kode mentah; kata-kata aksinya sama dengan Dashboard dan Audit (labels.js). */
 export function plain(text) {

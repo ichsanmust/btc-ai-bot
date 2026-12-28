@@ -3,7 +3,9 @@
 export const ORBITS = [
   { job: "5m", radius: 1.55, tiltX: 0.35, tiltZ: 0, every: 300, color: "orbitVolume", label: "Volume" },
   { job: "spike", radius: 1.95, tiltX: -0.3, tiltZ: 0.35, every: 900, color: "orbitSpike", label: "Lonjakan" },
-  { job: "1h", radius: 2.4, tiltX: 0.15, tiltZ: -0.3, every: 3600, main: true, color: "accent", label: "AI" },
+  // Seperiode dengan lonjakan: digeser setengah putaran supaya kedua bola tidak berimpit.
+  { job: "15m", radius: 2.15, tiltX: 0.25, tiltZ: -0.1, every: 900, phase: Math.PI, color: "orbitPlan", label: "Perencana" },
+  { job: "1h", radius: 2.5, tiltX: 0.15, tiltZ: -0.3, every: 3600, main: true, color: "accent", label: "AI" },
   { job: "4h", radius: 2.85, tiltX: -0.12, tiltZ: 0.15, every: 14400, color: "text", label: "T1" },
 ];
 export const CORE_RADIUS = 0.92;
@@ -62,7 +64,7 @@ export function createLabels(host, orbits) {
 export const orbitsFor = (jobs) => ORBITS.map((o) => ({ ...o, every: jobs.find((j) => j.name === o.job)?.every || o.every }));
 
 /** Sudut bola: bagian jadwal yang sudah berjalan. */
-export const orbitAngle = (now, every) => ((now % every) / every) * Math.PI * 2;
+export const orbitAngle = (now, every, phase = 0) => ((now % every) / every) * Math.PI * 2 + phase;
 
 /** Titik di cincin, sudah dimiringkan (urutan Euler XYZ, sama dengan Three.js). */
 export function onRing(o, a, scale = 1) {

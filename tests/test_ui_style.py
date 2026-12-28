@@ -185,3 +185,12 @@ def test_dashboard_has_planner_account_picker():
     js = (STATIC / "dashboard.js").read_text()
     assert '"btcbot.account"' in js and "chart.setZones(" in js
     assert "setZones(zones)" in (STATIC / "chart.js").read_text()
+
+
+def test_process_page_has_the_same_account_picker():
+    """Proses: pilihan akun memakai kunci yang sama dengan Dashboard, dan mengambil data per akun."""
+    html = (STATIC / "process.html").read_text()
+    picker = html[html.index('id="acct"'):html.index('class="pr-top"')]
+    assert re.findall(r'data-account="(\w+)" aria-pressed=', picker) == ["AI", "AIP"]
+    js = (STATIC / "process.js").read_text()
+    assert '"btcbot.account"' in js and "/api/process?account=" in js

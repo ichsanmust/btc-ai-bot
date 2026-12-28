@@ -1,11 +1,16 @@
 // Halaman Proses: apa yang sedang dikerjakan bot. Hanya membaca; judul keadaan selalu dari server (/api/process).
+// Keadaan, tahap, dan posisi milik akun AI yang dipilih; linimasa, jadwal, dan aturan untuk semua.
 import { infoIcon } from "/static/info.js";
+import { accountLabel, scenarioLabel } from "/static/labels.js";
 import { isCalmStop, MAX_ROWS, mayRefetchPast, messageTracker, pickRun, plain, rememberRun, timelineList,
   TRIGGER_LABEL } from "/static/process-logic.js";
 import { ORBITS } from "/static/scene-common.js";
 import { FIELDS } from "/static/setting-fields.js";
 import { api, connectWs, el, fmtPrice, fmtR, fmtWib, initShell } from "/static/shell.js";
 
+const ACCOUNT_KEY = "btcbot.account";  // sama dengan Dashboard
+const ACCOUNTS = ["AI", "AIP"];
+const MAX_RUNS = 20;  // dua akun
 const REFETCH_MS = 500;
 const POLL_MS = 60000;
 const POSITION_MS = 10000;  // R dan jarak pemicu disegarkan paling cepat tiap sekian selama ada posisi
@@ -15,12 +20,13 @@ const NEW_RULE_S = 7 * 86400;
 const SCENE_MODULES = ["/static/process-scene.js", "/static/process-scene-2d.js"];
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
-const HEADLINE_LABEL = { problem: "Masalah", ai: "AI menjawab", off: "Nonaktif", blocked: "Ditahan",
+const HEADLINE_LABEL = { load: "Memuat", problem: "Masalah", ai: "AI menjawab", off: "Nonaktif", blocked: "Ditahan",
   position: "Posisi terbuka", order: "Order menunggu", wait: "Menunggu" };
 const STAGE_LABEL = { wait: "Menunggu", run: "Berjalan", pass: "Lolos", stop: "Berhenti", skip: "Dilewati" };
 const EVENT_LABEL = { job: "Jadwal", ai: "AI", rule: "Aturan", order: "Order", setting: "Setting" };
 const SOURCE_LABEL = { setting: "Setting", code: "Kode", ai: "Kode, dinilai AI" };
-const AI_STAGES = ["entry", "manage"];
+const AI_STAGES = ["entry", "plan", "manage"];
+const LOADING = { state: "load", title: "Memuat\u2026", detail: "", next_ts: null };
 
 const $ = (id) => document.getElementById(id);
 const fieldInfo = new Map(FIELDS.map((f) => [f.key, f.info]));
@@ -30,12 +36,16 @@ const view = {
   offset: 0,        // jam server dikurangi jam perangkat (detik)
   connected: true,
   lastData: null,   // jam server saat data terakhir diterima
-  run: null,        // {kind, trigger, started_ts, ended_ts, stages: [{id, name, state, text, ts}]}
+  // null sampai pemilik pernah memilih atau data pertama datang
+  account: ACCOUNTS.includes(localStorage.getItem(ACCOUNT_KEY)) ? localStorage.getItem(ACCOUNT_KEY) : null,
+  both: true,       // pengambilan berikutnya memuat kedua akun
+  live: { AI: null, AIP: null },   // {account, kind, trigger, started_ts, ended_ts, stages: [{id, name, state, text, ts}]}
+  names: { AI: null, AIP: null },  // urutan dan nama tahap tiap akun, dari API
+  busy: { AI: null, AIP: null },   // pemanggilan AI yang sedang berjalan
   runs: new Map(),  // run yang sudah selesai, untuk linimasa
   events: [],       // dari server, terbaru dulu
   prices: new Map(),  // menit -> {ts, count}: harga diringkas di browser
   price: null,
-  ai: null,
   paused: false,
   filter: "all",
   openGroups: new Set(),
@@ -77,8 +87,25 @@ function every(sec) {
 const stamp = (ts) => fmtWib(ts, true);
 
 const triggerLabel = (code) => TRIGGER_LABEL[code] || code;
-const running = () => (view.run && view.run.ended_ts == null ? view.run : null);
-const aiStartedTs = () => view.ai?.started_ts ?? running()?.started_ts ?? null;
+const picked = () => view.account || "AI";
+const shownRun = () => view.live[picked()];
+const running = () => (shownRun() && shownRun().ended_ts == null ? shownRun() : null);
+const aiStartedTs = () => view.busy[picked()]?.started_ts ?? running()?.started_ts ?? null;
+
+// ---- pilihan akun -------------------------------------------------------------------
+/** Akun yang tidak sedang dilihat tetapi bermasalah diberi tanda pada tombolnya. */
+function renderPicker() {
+  for (const b of $("acct").querySelectorAll("button")) {
+    const key = b.dataset.account;
+    const active = key === picked();
+    const trouble = !active && Boolean(view.data?.trouble?.[key]);
+    b.classList.toggle("on", active);
+    b.setAttribute("aria-pressed", String(active));
+    b.classList.toggle("has-trouble", trouble);
+    if (trouble) b.setAttribute("aria-label", `${accountLabel(key)}, ada masalah`);
+    else b.removeAttribute("aria-label");
+  }
+}
 
 // ---- sekarang ----------------------------------------------------------------------
 /** Label dan nilai hitungan waktu untuk keadaan sekarang; kosong bila tidak ada jadwalnya. */
@@ -103,7 +130,21 @@ function renderNow() {
   badge.className = `st-badge pr-badge-${h.state}`;
   setText($("now-title"), h.title);
   setText($("now-detail"), h.detail);
+  renderPlan();
   renderCountdown();
+}
+
+/** Skenario yang dipantau AI Perencana selagi belum punya posisi. */
+function renderPlan() {
+  const p = view.data.planner;
+  const list = picked() === "AIP" && !view.data.position && p?.switched_on ? p.scenarios : [];
+  const box = $("now-plan");
+  box.hidden = !list.length;
+  if (!changed("plan", list.map((x) => [x.side, x.zone_low, x.zone_high, x.confirm_price, x.state]))) return;
+  box.replaceChildren(...list.map((x) => el("div", {},
+    el("div", {}, el("span", { class: x.side === "LONG" ? "up" : "down", text: x.side }), " zona ", priceSpan(x.zone_low),
+      " sampai ", priceSpan(x.zone_high), ", konfirmasi ", priceSpan(x.confirm_price)),
+    el("div", { class: "muted", text: scenarioLabel(x.state) }))));
 }
 
 function renderCountdown() {
@@ -130,10 +171,12 @@ function renderConnection() {
 // ---- tahap keputusan ----------------------------------------------------------------
 /** Sebab sebuah tahap dilewati, bila server tidak menuliskannya. */
 function skipReason(run, stage) {
-  if (run.kind === "manage" && ["brake", "trend", "entry"].includes(stage.id)) return "Sedang ada posisi";
-  if (run.kind === "entry" && stage.id === "manage") return "Tidak ada posisi";
+  if (run.kind === "manage" && ["brake", "trend", "entry", "plan", "confirm"].includes(stage.id)) return "Sedang ada posisi";
+  if (run.kind !== "manage" && stage.id === "manage") return "Tidak ada posisi";
   const stopped = run.stages.find((s) => s.state === "stop" && s.id !== stage.id);
-  return stopped ? `Berhenti di ${stopped.name}` : "";
+  if (stopped) return `Berhenti di ${stopped.name}`;
+  if (run.kind === "plan" && stage.id === "confirm") return "Diperiksa saat candle 15 menit tutup";
+  return run.kind === "confirm" && ["data", "plan"].includes(stage.id) ? "Memakai rencana yang sudah ada" : "";
 }
 
 function stageRow(run, s) {
@@ -149,7 +192,7 @@ function stageRow(run, s) {
 }
 
 function renderStages() {
-  const run = view.run;
+  const run = shownRun();
   if (!run) {
     setText($("run-note"), "");
     $("stages").replaceChildren(el("li", { class: "empty", text: "Belum ada pengecekan yang tercatat." }));
@@ -158,7 +201,7 @@ function renderStages() {
   }
   const trigger = triggerLabel(run.trigger);
   setText($("run-note"), run.ended_ts == null ? `${stamp(run.started_ts)}, sedang berjalan` : `${stamp(run.started_ts)}, ${trigger}`);
-  if (changed("stages", [run.kind, run.stages])) $("stages").replaceChildren(...run.stages.map((s) => stageRow(run, s)));
+  if (changed("stages", [run.account, run.kind, run.stages])) $("stages").replaceChildren(...run.stages.map((s) => stageRow(run, s)));
 }
 
 function kv(k, v) {
@@ -184,7 +227,8 @@ function renderPosition() {
     el("div", { class: "pr-kv" },
       kv("Hasil berjalan", fmtR(p.r)),
       kv("Harga", priceSpan(price)),
-      kv("Harga masuk", priceSpan(p.entry)),
+      p.added_ts == null ? kv("Harga masuk", priceSpan(p.entry))
+        : [...kv("Entry rata-rata", priceSpan(p.entry)), ...kv("Entry pertama", priceSpan(p.base_price))],
       kv("Stop loss", priceSpan(p.sl)),
       kv("Take profit", p.tp == null ? "Dilepas, Trailing Stop" : priceSpan(p.tp))),
     el("p", { class: "label", text: "Panggilan darurat bila" }),
@@ -212,9 +256,11 @@ function renderLiveRow() {
     title = "Terputus";
     sub = "Menunggu sambungan pulih.";
   } else if (active) {
-    const agent = view.ai?.agent ?? (run?.kind === "manage" ? "Position Manager" : "Entry Agent");
+    const busy = view.busy[picked()];
+    const agent = busy?.agent
+      ?? (run?.kind === "manage" ? "Position Manager" : picked() === "AIP" ? "AI Perencana" : "Entry Agent");
     if (stage) title = AI_STAGES.includes(stage.id) ? `${stage.name} menjawab` : `${stage.name} diperiksa`;
-    else title = h.state === "ai" || view.ai ? `${agent} menjawab` : "Pengecekan berjalan";
+    else title = h.state === "ai" || busy ? `${agent} menjawab` : "Pengecekan berjalan";
     const started = run?.started_ts ?? aiStartedTs();
     const passed = (run?.stages || []).filter((s) => s.state === "pass").map((s) => s.name);
     sub = [started == null ? "" : `Berjalan ${clock(serverNow() - started)}`,
@@ -227,7 +273,7 @@ function renderLiveRow() {
   liveRow.classList.toggle("is-active", active);
   setText(liveRow.firstChild, stamp(view.connected ? serverNow() : view.lastData));
   setText(liveRow.lastChild.firstChild, title);
-  setText(liveRow.lastChild.lastChild, sub);
+  setText(liveRow.lastChild.lastChild, [`Akun ${accountLabel(picked())}`, lowerFirst(sub)].filter(Boolean).join(", "));
   const list = $("events");
   if (list.firstChild !== liveRow) list.prepend(liveRow);
 }
@@ -238,7 +284,7 @@ const lowerFirst = (text) => (/^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() +
 function runRow(key, run) {
   const stop = run.stages.find((s) => s.state === "stop");
   const by = (id) => run.stages.find((s) => s.id === id && s.state === "pass");
-  const agent = by("manage") || by("entry");
+  const agent = by("manage") || by("entry") || by("plan") || by("confirm");
   const guard = by("guard");
   let title = "Pengecekan selesai";
   const calm = !!stop && isCalmStop(stop);
@@ -247,23 +293,28 @@ function runRow(key, run) {
   else if (agent) title = `${agent.name}: ${plain(agent.text)}${guard ? `, ${guard.text.toLowerCase()}` : ""}`;
   const passed = run.stages.filter((s) => s.state === "pass").map((s) => s.name);
   return { key: `run|${key}`, ts: run.started_ts, tone: calm ? "calm" : stop ? "stop" : "pass", title,
-    sub: [`Pengecekan ${triggerLabel(run.trigger)}`, passed.length ? `lolos ${passed.join(", ")}` : ""].filter(Boolean).join(", ") };
+    sub: [`Akun ${accountLabel(run.account)}`, `pengecekan ${triggerLabel(run.trigger).replace(/^cek /i, "")}`, passed.length ? `lolos ${passed.join(", ")}` : ""].filter(Boolean).join(", ") };
 }
 
 /** Kejadian yang sudah diwakili baris sebuah run: AI, aturan, dan "AI selesai" (bukan yang gagal). */
 function inRun(e) {
   const runs = [...view.runs.values()];
-  if (e.kind === "ai" || e.kind === "rule") return runs.some((r) => e.ts >= r.started_ts && e.ts <= r.ended_ts);
-  const hourly = view.data.jobs.find((j) => j.name === "1h");
-  if (e.kind !== "job" || !hourly || e.text !== `${hourly.label} selesai`) return false;
+  if (e.kind === "ai" || e.kind === "rule") {
+    return runs.some((r) => (!e.account || e.account === r.account) && e.ts >= r.started_ts && e.ts <= r.ended_ts);
+  }
+  if (e.kind !== "job") return false;
+  const done = (name) => e.text === `${view.data.jobs.find((j) => j.name === name)?.label} selesai`;
+  const account = done("1h") ? "AI" : done("15m") ? "AIP" : null;
   // pekerjaan dicatat selesai setelah run-nya, termasuk kirim notifikasi
-  return runs.some((r) => r.trigger === "HOUR_CLOSE" && e.ts >= r.started_ts && e.ts <= r.ended_ts + 300);
+  return runs.some((r) => r.account === account && ["HOUR_CLOSE", "M15_CLOSE", "PLAN_START"].includes(r.trigger)
+    && e.ts >= r.started_ts && e.ts <= r.ended_ts + 300);
 }
 
 function timelineRows() {
   const runs = [...view.runs].map(([key, run]) => runRow(key, run));
-  const events = view.events.filter((e) => !inRun(e)).map((e) => ({ key: `${e.ts}|${e.kind}|${e.text}`, ts: e.ts,
-    tone: e.kind, title: plain(e.text), sub: EVENT_LABEL[e.kind] || e.kind }));
+  const events = view.events.filter((e) => !inRun(e)).map((e) => ({ key: `${e.ts}|${e.kind}|${e.account}|${e.text}`,
+    ts: e.ts, tone: e.kind, title: plain(e.text),
+    sub: [e.account ? `Akun ${accountLabel(e.account)}` : "", EVENT_LABEL[e.kind] || e.kind].filter(Boolean).join(", ") }));
   const prices = [...view.prices].map(([minute, p]) => ({ minute, ...p }));
   return timelineList([...runs, ...events], prices);
 }
@@ -460,7 +511,8 @@ function renderLegend() {
   renderJobNext();
 }
 
-const aiBusy = () => view.data.headline.state === "ai" || !!view.ai;
+/** Bola tengah menyala bila salah satu AI menjawab. */
+const aiBusy = () => view.data.headline.state === "ai" || ACCOUNTS.some((a) => view.busy[a]);
 
 function syncScene() {
   view.scene?.setPaused(view.scenePaused || !view.connected);
@@ -507,14 +559,36 @@ let fetchedAt = 0;
 let inFlight = 0;
 const traced = messageTracker();
 
+const fetchAccount = (account) => api(`/api/process?account=${account}`);
+
+/** Simpan run dan keadaan sibuk satu akun dari jawaban API. */
+function absorb(data, stale) {
+  const account = data.account;
+  const run = data.run && { ...data.run, account };
+  if (run) view.names[account] = run.stages.map(({ id, name }) => ({ id, name }));
+  view.live[account] = pickRun(view.live[account], run, stale);
+  rememberRun(view.runs, run, MAX_RUNS);
+  if (data.headline.state === "ai") view.busy[account] ??= { agent: null, started_ts: null };
+  else if (data.headline.state !== "problem") view.busy[account] = null;  // "problem" menutupi keadaan AI
+}
+
 async function refetch() {
   const mine = ++seq;
   fetchedAt = Date.now();
   const overtaken = traced.since();
+  const both = view.both || !view.account;
   let data;
+  let other = null;
   inFlight += 1;
   try {
-    data = await api("/api/process");
+    if (!both) data = await fetchAccount(view.account);
+    else {
+      const [ai, aip] = await Promise.all(ACCOUNTS.map(fetchAccount));
+      if (mine !== seq) return;
+      // Sama dengan Dashboard: tanpa pilihan tersimpan, akun yang berposisi (AI Perencana didahulukan), selain itu AI.
+      view.account ??= aip.position ? "AIP" : "AI";
+      [data, other] = view.account === "AI" ? [ai, aip] : [aip, ai];
+    }
   } catch (e) {
     console.warn("process:", e.message);
     if (!view.data) setText($("now-title"), "Data belum bisa diambil");
@@ -523,17 +597,18 @@ async function refetch() {
     inFlight -= 1;
   }
   if (mine !== seq) return;  // jawaban lama
+  view.both = false;
   const first = !view.data;
   view.data = data;
   view.offset = data.now - Date.now() / 1000;
   view.lastData = data.now;
   const stale = overtaken();
-  view.run = pickRun(view.run, data.run, stale);
+  if (other) absorb(other, stale);
+  absorb(data, stale);
   if (stale) refetchSoon();
-  rememberRun(view.runs, data.run);
   view.events = data.events;
   view.price = data.position?.price ?? view.price;
-  if (data.headline.state !== "ai") view.ai = null;
+  renderPicker();
   renderNow();
   renderConnection();  // banner terputus ikut waktu data yang baru diterima
   renderStages();
@@ -546,6 +621,21 @@ async function refetch() {
   else syncScene();
 }
 
+/** Ganti akun: isi akun lama langsung diganti, lalu diambil ulang (jawaban lama dibuang lewat `seq`). */
+function pick(account) {
+  view.account = account;
+  localStorage.setItem(ACCOUNT_KEY, account);
+  if (!view.data) return renderPicker();
+  view.data = { ...view.data, account, headline: LOADING, position: null };
+  view.drawn.stages = view.drawn.position = null;
+  renderPicker();
+  renderNow();
+  renderStages();
+  renderPosition();
+  renderEvents(false);
+  refetch();
+}
+
 function refetchSoon() {
   if (soon) return;
   soon = setTimeout(() => { soon = 0; refetch(); }, REFETCH_MS);
@@ -554,18 +644,26 @@ function refetchSoon() {
 /** Pesan `trace`: tahap, run, pekerjaan berkala, atau kejadian baru. Urutan tahap ikut API. */
 function onTrace(t) {
   if (t.run) {
-    const names = view.data.run?.stages;
-    if (!names) return refetchSoon();
-    view.run = { ...t.run, stages: names.map(({ id, name }) => ({ id, name, ...t.run.stages[id] })) };
-    rememberRun(view.runs, view.run);
-    renderStages();
+    const account = t.run.account;
+    const names = view.names[account];
+    if (!names) {  // akun itu belum pernah punya run: urutan tahapnya diambil dulu
+      view.both = true;
+      return refetchSoon();
+    }
+    const run = { ...t.run, stages: names.map(({ id, name }) => ({ id, name, ...t.run.stages[id] })) };
+    view.live[account] = run;
+    rememberRun(view.runs, run, MAX_RUNS);
+    if (account === picked()) renderStages();
     renderEvents(true);
     if (t.run.ended_ts != null) refetchSoon();
   }
-  if (t.stage && view.run) {
-    view.run.stages = view.run.stages.map((s) => (s.id === t.stage.id ? { ...s, ...t.stage } : s));
-    renderStages();
-    renderLiveRow();
+  const run = t.stage && view.live[t.stage.account];
+  if (run) {
+    run.stages = run.stages.map((s) => (s.id === t.stage.id ? { ...s, ...t.stage } : s));
+    if (t.stage.account === picked()) {
+      renderStages();
+      renderLiveRow();
+    }
   }
   if (t.job) {
     const job = view.data.jobs.find((j) => j.name === t.job.name);
@@ -585,6 +683,8 @@ function onTrace(t) {
 function onMessage({ type, data }) {
   if (type === "open") {
     view.connected = true;
+    view.both = true;
+    view.busy = { AI: null, AIP: null };  // pesan "selesai" bisa terlewat selagi terputus
     renderConnection();
     refetch();
     return;
@@ -595,7 +695,8 @@ function onMessage({ type, data }) {
     renderJobNext();
     return;
   }
-  if (type === "trace" && (data.run || data.stage)) traced.note();
+  const message = type === "trace" && (data.run || data.stage);
+  if (message && (!view.account || message.account === view.account)) traced.note();
   if (!view.data) return;
   view.lastData = serverNow();
   if (type === "tick") {
@@ -608,9 +709,15 @@ function onMessage({ type, data }) {
   } else if (type === "trace") {
     onTrace(data);
   } else if (type === "process") {
-    view.ai = data.ai;
-    view.scene?.setBusy(!!data.ai);  // judul keadaan menyusul lewat ambil ulang
+    view.busy[data.account] = data.ai;
+    view.scene?.setBusy(aiBusy());  // judul keadaan menyusul lewat ambil ulang
     renderLiveRow();
+    refetchSoon();
+  } else if (type === "plan") {
+    if (data.account === "AIP" && view.data.planner) {
+      view.data.planner.scenarios = data.scenarios;
+      renderPlan();
+    }
     refetchSoon();
   } else if (type === "position" || type === "status") {
     refetchSoon();
@@ -618,6 +725,11 @@ function onMessage({ type, data }) {
 }
 
 // ---- wiring ------------------------------------------------------------------------------
+$("acct").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button[data-account]");
+  if (btn && btn.dataset.account !== view.account) pick(btn.dataset.account);
+});
+renderPicker();
 $("events-pause").addEventListener("click", (ev) => {
   view.paused = !view.paused;
   ev.currentTarget.setAttribute("aria-pressed", String(view.paused));

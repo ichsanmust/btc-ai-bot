@@ -143,7 +143,10 @@ function tickClock() {
 
   const { bad, warn } = problems(d, age);
   $("status").className = `status ${bad.length ? "bad" : warn.length ? "warn" : "ok"}`;
-  setText($("st-line"), [...bad, ...warn].join(". ") || (busyText ? `Semua normal. ${busyText}` : line));
+  // Posisi AI Perencana ikut disebut di baris yang selalu terlihat.
+  const held = plan?.note.startsWith("menjaga posisi ") ? `AI Perencana ${plan.note.replace("posisi ", "")}` : "";
+  const main = [...bad, ...warn].join(". ") || (busyText ? `Semua normal. ${busyText}` : line);
+  setText($("st-line"), [main, held].filter(Boolean).join(". "));
 }
 
 async function load() {
