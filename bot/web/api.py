@@ -19,11 +19,12 @@ from bot import auth, diagnostics, env_settings, llm_connections
 from bot.auth import LoginFailed, LoginLocked, check_origin, require_user
 from bot.broker import ACTIVE
 from bot.daily_brake import load_day_state, reset_brakes
-from bot.guard_text import GUARD_REASON_ID, explain_guard_reason
+from bot.guard_text import GUARD_REASON_ID, explain_guard_reason, format_number
 from bot.exits import CLOSE_KINDS
 from bot.events import activity
 from bot.ai.agents import TREND_FILTER_MODEL
-from bot.engine.planner import STOP_TOTAL_R
+from bot.engine import scenario
+from bot.engine.planner import NAME as PLANNER, STOP_TOTAL_R, describe
 from bot.market.feed import STEP, TF
 from bot.models import (Account, AIDecision, Counterfactual, EquitySnapshot, PaperPeriod, PlanScenario, Trade,
                         TradeEvent)
@@ -115,6 +116,38 @@ def _decision_activity(d: AIDecision) -> dict:
         detail = _loads(d.guard_detail)
         if detail:
             out["guard_detail"] = detail
+    return out
+
+
+def _scenario_activity(s, limit: int) -> list[dict]:
+    """Kejadian skenario yang tidak punya baris keputusan sendiri: zona tersentuh, batal, habis, ditolak, dihapus."""
+    row = PlanScenario
+    touched = s.query(row).filter(row.touched_ts.isnot(None)).order_by(row.touched_ts.desc(), row.id.desc())
+    ended = (s.query(row, AIDecision.status).join(AIDecision, AIDecision.id == row.decision_id)
+             .filter(row.state.in_((scenario.INVALID, scenario.EXPIRED, scenario.REJECTED, scenario.DROPPED)))
+             .order_by(row.ended_ts.desc(), row.id.desc()))
+
+    def item(ts: int, text_: str, **extra) -> dict:
+        return {"actor": PLANNER, "text": text_, "ts": ts, "level": "info", "trade_id": None, "account": "AIP"} | extra
+
+    out = [item(x.touched_ts, f"{describe(x)}: harga masuk zona, menunggu konfirmasi 15 menit")
+           for x in touched.limit(limit)]
+    dropped = set()
+    for x, plan_status in ended.limit(limit):
+        if x.state == scenario.INVALID:
+            out.append(item(x.ended_ts, f"{describe(x)}: batal, harga menembus {format_number(x.invalid_price)}"))
+        elif x.state == scenario.EXPIRED:
+            out.append(item(x.ended_ts, f"{describe(x)}: kedaluwarsa"))
+        elif x.state == scenario.REJECTED:
+            at_entry = x.touched_ts is not None
+            if at_entry or plan_status == "ACCEPTED":  # rencana yang ditolak seluruhnya sudah punya baris keputusan
+                text_ = (f"{PLANNER} {x.side}: entry skenario ditolak" if at_entry
+                         else f"{PLANNER}: skenario {describe(x)} ditolak")
+                out.append(item(x.ended_ts, text_, actor="Risk Guard", level="warn", guard_reason=x.end_reason,
+                                guard_text=explain_guard_reason(x.end_reason)))
+        elif x.end_reason != "AI tidak melihat peluang" and (x.ended_ts, x.end_reason) not in dropped:
+            dropped.add((x.ended_ts, x.end_reason))  # semua skenario dihapus bersama: satu baris
+            out.append(item(x.ended_ts, f"Skenario dihapus: {x.end_reason}"))
     return out
 
 
@@ -316,7 +349,9 @@ async def get_markers(request: Request, start: int, end: int, account: Literal["
 @router.get("/activity", dependencies=authed)
 async def get_activity(request: Request, limit: int = Query(50, ge=1, le=200)):
     with request.app.state.session_factory() as s:
-        decisions = s.query(AIDecision).order_by(AIDecision.ts.desc(), AIDecision.id.desc()).limit(limit).all()
+        # rencana yang diteruskan (KEEP) hanya tampil di Aktivitas live
+        decisions = (s.query(AIDecision).filter(~((AIDecision.role == "PLAN") & (AIDecision.action == "KEEP")))
+                     .order_by(AIDecision.ts.desc(), AIDecision.id.desc()).limit(limit).all())
         events = (s.query(TradeEvent, Trade.account).join(Trade, Trade.id == TradeEvent.trade_id)
                   .order_by(TradeEvent.ts.desc(), TradeEvent.id.desc()).limit(limit).all())
         decision_ts = {d.id: d.ts for d in decisions}
@@ -327,6 +362,7 @@ async def get_activity(request: Request, limit: int = Query(50, ge=1, le=200)):
             ranked.append(((sort_ts, 1),
                            {"actor": e.actor, "text": _event_text(e), "ts": e.ts, "level": "info",
                             "trade_id": e.trade_id, "account": account}))
+        ranked += [((item["ts"], 0), item) for item in _scenario_activity(s, limit)]
     ranked.sort(key=lambda x: x[0], reverse=True)
     return [item for _, item in ranked[:limit]]
 

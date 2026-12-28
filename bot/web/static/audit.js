@@ -419,6 +419,7 @@ function renderTrace(detail) {
 function renderHead(t) {
   const { start, end } = span(t);
   const closed = t.status === "CLOSED";
+  $("leg-entry").textContent = t.account === "AIP" ? accountLabel(t.account) : "Entry Agent";
   $("detail-title").replaceChildren(
     el("span", { class: "pos-badge num", text: `#${t.id}` }), " ",
     sideSpan(t.side), ` ${accountLabel(t.account)} `, closed ? fmtR(t.r_multiple) : "",

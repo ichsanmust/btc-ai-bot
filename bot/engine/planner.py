@@ -45,7 +45,7 @@ CATEGORY = "PLAN"
 _LEVELS = ("zone_low", "zone_high", "confirm_price", "stop_loss", "take_profit", "invalid_price")
 
 
-def _describe(sc: Scenario) -> str:
+def describe(sc: Scenario | PlanScenario) -> str:
     return (f"{sc.side} zona {format_number(sc.zone_low)} sampai {format_number(sc.zone_high)}, "
             f"konfirmasi {format_number(sc.confirm_price)}")
 
@@ -183,7 +183,7 @@ class PlannerRunner(AIRunner):
             EXPIRED: ("kedaluwarsa", "waktunya habis"),
         }[new]
         self._save(sc, now, reason)
-        self._activity(NAME, f"{_describe(sc)}: {text}", now)
+        self._activity(NAME, f"{describe(sc)}: {text}", now)
 
     def drop_scenarios(self, reason: str, now: int) -> None:
         """Forget every live scenario, also those a previous run left in the database, and ask for a new plan at the
@@ -384,9 +384,9 @@ class PlannerRunner(AIRunner):
         self._trace("stage", "guard", "pass" if kept else "stop",
                     f"{len(kept)} skenario dipantau" if kept else _guard_text(*first), now)
         if kept:
-            self._activity(NAME, "\n".join(["Rencana baru: " + "; ".join(_describe(sc) for sc in kept), d.reason]), now)
+            self._activity(NAME, "\n".join(["Rencana baru: " + "; ".join(describe(sc) for sc in kept), d.reason]), now)
         for sc, reason, detail in rejected:
-            self._activity("Risk Guard", "\n".join([f"{NAME}: skenario {_describe(sc)} ditolak",
+            self._activity("Risk Guard", "\n".join([f"{NAME}: skenario {describe(sc)} ditolak",
                                                    *guard_lines(reason, detail)]), now, "warn",
                            guard_reason=reason, guard_detail=detail)
 

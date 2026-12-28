@@ -899,3 +899,32 @@ def test_pages_offer_the_planner_account(rig):
     assert '<option value="AIP">AI Perencana</option>' in audit and '<option value="PLAN">Skenario</option>' in audit
     assert "AI Perencana" in rig.client.get("/performance").text
     assert "keempat akun" in rig.client.get("/settings").text
+
+
+def test_activity_shows_scenario_events_but_not_kept_plans(rig, sf):
+    login(rig.client)
+    levels = dict(side="LONG", zone_low=99_400.0, zone_high=99_800.0, confirm_price=100_000.0, stop_loss=99_300.0,
+                  take_profit=101_700.0, invalid_price=99_350.0, reason="pullback")
+    with sf() as s:
+        for ts, action, status in ((NOW, "REPLACE", "ACCEPTED"), (NOW + 10, "KEEP", "ACCEPTED"),
+                                   (NOW + 20, "REPLACE", "REJECTED")):
+            s.add(AIDecision(ts=ts, role="PLAN", agent="AI Perencana", trigger="HOUR_CLOSE", model="m", prompt="",
+                             raw_response="", action=action, status=status, account="AIP"))
+        s.commit()
+        ids = [d.id for d in s.query(AIDecision).filter(AIDecision.role == "PLAN").order_by(AIDecision.ts)]
+
+        def add(ts, state, reason, touched=None, did=ids[0]):
+            s.add(PlanScenario(decision_id=did, ts=NOW, renewed_ts=NOW, state=state, touched_ts=touched, ended_ts=ts,
+                               end_reason=reason, **levels))
+        add(NOW + 5, "INVALID", "harga batal tertembus", touched=NOW + 3)
+        add(NOW + 6, "REJECTED", "net_rr_too_low", touched=NOW + 4)
+        add(NOW + 7, "DROPPED", "harga sempat putus")
+        add(NOW + 7, "DROPPED", "harga sempat putus")
+        add(NOW + 8, "REPLACED", "rencana baru")
+        add(NOW + 20, "REJECTED", "zone_too_wide", did=ids[2])
+        s.commit()
+    rows = [a for a in rig.client.get("/api/activity").json() if a["account"] == "AIP"]
+    assert [a["ts"] - NOW for a in rows] == [20, 7, 6, 5, 4, 3, 0]
+    assert not any(a["text"].startswith("KEEP") for a in rows)
+    assert (rows[2]["actor"], rows[2]["guard_reason"]) == ("Risk Guard", "net_rr_too_low") and rows[2]["guard_text"]
+    assert "batal, harga menembus 99,350" in rows[3]["text"] and "masuk zona" in rows[4]["text"]
