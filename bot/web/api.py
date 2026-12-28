@@ -96,6 +96,19 @@ def scenario_dict(row: PlanScenario) -> dict:
         "end_text": explain_guard_reason(end) if end in GUARD_REASON_ID else end}
 
 
+def plan_outcomes(s, ids: list[int]) -> dict[int, dict]:
+    """Nasib rencana per keputusan: jadi posisi, lalu masih menunggu, lalu yang terakhir berakhir. Skenario yang ditolak
+    Risk Guard tidak ikut: bila semuanya ditolak, status keputusannya sudah REJECTED."""
+    def rank(row: PlanScenario) -> tuple:
+        return row.state == scenario.ENTERED, row.state in scenario.LIVE, row.ended_ts or 0, row.id
+
+    best: dict[int, PlanScenario] = {}
+    for row in s.query(PlanScenario).filter(PlanScenario.decision_id.in_(ids), PlanScenario.state != scenario.REJECTED):
+        if row.decision_id not in best or rank(row) > rank(best[row.decision_id]):
+            best[row.decision_id] = row
+    return {k: {f: scenario_dict(row)[f] for f in ("state", "end_text", "trade_id")} for k, row in best.items()}
+
+
 def event_dict(e: TradeEvent) -> dict:
     return {"id": e.id, "trade_id": e.trade_id, "ts": e.ts, "kind": e.kind, "actor": e.actor, "price": e.price,
             "detail": _loads(e.detail) or {}, "decision_id": e.decision_id}
@@ -446,7 +459,9 @@ async def get_decisions(request: Request, agent: str | None = None, status: str 
             if last is None:
                 raise HTTPException(404, "keputusan tidak ditemukan")
             q = q.filter(or_(AIDecision.ts < last.ts, and_(AIDecision.ts == last.ts, AIDecision.id < last.id)))
-        return [decision_dict(d) for d in q.order_by(AIDecision.ts.desc(), AIDecision.id.desc()).limit(limit)]
+        rows = q.order_by(AIDecision.ts.desc(), AIDecision.id.desc()).limit(limit).all()
+        outcomes = plan_outcomes(s, [d.id for d in rows if d.role == "PLAN"])
+        return [decision_dict(d) | ({"outcome": outcomes.get(d.id)} if d.role == "PLAN" else {}) for d in rows]
 
 
 @router.get("/decisions/{decision_id}", dependencies=authed)

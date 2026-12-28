@@ -1,7 +1,7 @@
 // Audit (spec 6.10): trade list + filters, trade chart with decision markers and stepped SL, decision trail,
 // actual vs held, and the separate "Keputusan tanpa trade" list.
 import { bindDotsToggle, createCandleChart } from "/static/chart.js";
-import { CLOSE_KINDS, accountLabel, actionLabel, categoryLabel, exitLabel, roleLabel, scenarioLabel, tradeStatusLabel, triggerLabel } from "/static/labels.js";
+import { CLOSE_KINDS, accountLabel, actionLabel, categoryLabel, exitLabel, planStatus, roleLabel, scenarioLabel, tradeStatusLabel, triggerLabel } from "/static/labels.js";
 import { api, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, marginUsdt, PALETTE } from "/static/shell.js";
 
 const WIB_OFFSET = 7 * 3600;
@@ -464,6 +464,7 @@ async function selectTrade(id, scroll = true) {
 
 // ---- decisions without a trade -------------------------------------------------------------
 function ndRows(d) {
+  const plan = planStatus(d);
   const raw = el("tr", { class: "raw-row", hidden: true },
     el("td", { colspan: 7 }, decisionDetails(d)));
   const toggle = () => { raw.hidden = !raw.hidden; raw.querySelector("details").open = !raw.hidden; };
@@ -472,8 +473,8 @@ function ndRows(d) {
     el("td", { class: "c-role", text: d.role === "PLAN" ? d.agent : roleLabel(d.role) }),
     el("td", { class: "c-trig muted", text: triggerLabel(d.trigger) }),
     el("td", { class: "c-act", text: d.action === "FAILED" ? "Gagal menjawab" : actionLabel(d.action) }),
-    el("td", { class: "c-status" }, statusBadge(d.status, ND_STATUS[d.status] || d.status)),
-    el("td", { class: "c-reason txt" }, reasonOf(d) || "", d.guard_reason
+    el("td", { class: "c-status" }, plan ? statusBadge(plan.badge, plan.label) : statusBadge(d.status, ND_STATUS[d.status] || d.status)),
+    el("td", { class: "c-reason txt" }, reasonOf(d) || "", plan?.note ? el("div", { class: "muted", text: plan.note }) : null, d.guard_reason
       ? el("div", { class: "feed-guard" }, el("span", { class: "guard-tag", text: "Risk Guard: " }), fmtGuardReason(d.guard_reason, d.guard_text))
       : null),
     el("td", { class: "r c-tok num muted", ...(d.prompt_tokens == null ? {} : { "data-label": "token" }), text: d.prompt_tokens == null ? "—" : String((d.prompt_tokens || 0) + (d.completion_tokens || 0)) }));
