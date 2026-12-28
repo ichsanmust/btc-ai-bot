@@ -1,17 +1,22 @@
 """Status card (Dashboard): what the bot is doing now and what it checks next. Read-only, no secrets."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from bot.daily_brake import brakes_block, load_day_state
+from bot.daily_brake import DayState, brakes_block, load_day_state
 from bot.ai.agents import NO_DATA_MODEL, NOT_LLM
+from bot.engine import planner as plan
+from bot.engine import scenario
 from bot.models import AIDecision
-from bot.settings_store import load_settings
+from bot.settings_store import BotSettings, load_settings
 from bot.timeutil import fmt_wib, next_boundary, wib_day_start
 
 H = 3600
 STEP_DELAY = 5  # BotRunner runs the 1h and 4h steps 5 s after the boundary
+PLAN_DELAY = 8  # job "15m" (AI Perencana)
 AGENTS = ("Entry Agent", "Position Manager")
 BRAKE_LABEL = {
     "max_entries": "batas entry harian tercapai",
@@ -35,12 +40,74 @@ def _last_decision(s: Session, agent: str, account: str = "AI") -> dict | None:
 
 def _llm_today(s: Session, now: int) -> dict:
     day0 = wib_day_start(now)
-    q = s.query(AIDecision).filter(AIDecision.ts >= day0, AIDecision.model.notin_(NOT_LLM))
+    mine = (AIDecision.ts >= day0, AIDecision.account == "AI")
+    q = s.query(AIDecision).filter(*mine, AIDecision.model.notin_(NOT_LLM))
     calls = q.count()
     failed = q.filter(AIDecision.status == "FAILED").count()
-    avg = s.query(func.avg(AIDecision.latency_ms)).filter(AIDecision.ts >= day0,
-                                                          AIDecision.latency_ms.isnot(None)).scalar()
+    avg = s.query(func.avg(AIDecision.latency_ms)).filter(*mine, AIDecision.latency_ms.isnot(None)).scalar()
     return {"calls": calls, "failed": failed, "avg_latency_ms": int(round(avg)) if avg is not None else None}
+
+
+# ---- AI Perencana (akun AIP); `planner` None bila bot jalan tanpanya ---------------------------
+def planner_info(s: Session, planner, now: int) -> dict:
+    settings = load_settings(s)
+    return {"enabled": planner is not None and settings.bot_enabled and settings.planner_enabled,
+            "switched_on": settings.planner_enabled,
+            "scenarios": [] if planner is None else planner.scenario_list(now)}
+
+
+def planner_day(s: Session, planner, now: int) -> tuple[BotSettings, DayState]:
+    """Batas dan hitungan hari ini untuk akun AIP. Tanpa PlannerRunner._brake, yang menulis bot_state."""
+    if planner is None:
+        settings = replace(load_settings(s), max_entries_per_day=plan.PLAN_MAX_ENTRIES,
+                           max_losing_streak=plan.PLAN_MAX_LOSING_STREAK)
+    else:
+        settings = planner._settings(s)
+    return settings, load_day_state(s, "AIP", now)
+
+
+def planner_total(planner) -> float:
+    return 0.0 if planner is None else planner._results()[1]
+
+
+def planner_blocked(s: Session, planner, now: int) -> str | None:
+    """Kenapa AI Perencana tidak boleh membuka posisi baru, atau None."""
+    if planner_total(planner) <= plan.STOP_TOTAL_R:
+        return f"Berhenti total: total hasil sudah mencapai {plan.STOP_TOTAL_R:g}R"
+    settings, day = planner_day(s, planner, now)
+    brake = brakes_block(day, settings, now, plan.CATEGORY)
+    return None if brake is None else f"Daily Brake: {BRAKE_LABEL.get(brake[0], brake[0])}"
+
+
+def planner_next_ts(planner, trade, now: int) -> int:
+    """Posisi dan rencana pertama dicek di batas 15 menit; selain itu rencana ditulis tiap pergantian jam."""
+    soon = trade is not None or planner._fresh
+    return next_boundary(now, scenario.CANDLE_S if soon else H, PLAN_DELAY)
+
+
+def _planner_status(s: Session, runner, now: int) -> dict:
+    planner = getattr(runner, "planner", None)
+    info = planner_info(s, planner, now)
+    trade = None if planner is None else runner.planner_broker.active_trade()
+    next_ts = None
+    if planner is not None and (info["enabled"] or trade is not None):
+        next_ts = planner_next_ts(planner, trade, now)
+    if trade is not None:
+        note = f"menjaga posisi {trade.side} #{trade.id}"
+    elif not info["switched_on"]:
+        note = "belum dinyalakan"
+    elif planner is None:
+        note = "tidak tersedia"
+    elif not info["enabled"]:
+        note = "bot nonaktif"
+    elif (blocked := planner_blocked(s, planner, now)) is not None:
+        note = f"entry ditahan. {blocked}"
+    elif info["scenarios"]:
+        note = f"memantau {len(info['scenarios'])} skenario"
+    else:
+        note = "menunggu rencana berikutnya"
+    return {"enabled": info["enabled"], "switched_on": info["switched_on"], "next_ts": next_ts, "note": note,
+            "ai_busy": None if planner is None else planner.current}
 
 
 def build_status(s: Session, runner, now: int) -> dict:
@@ -102,4 +169,5 @@ def build_status(s: Session, runner, now: int) -> dict:
         "t1l": t1l,
         "last": {agent: _last_decision(s, agent) for agent in AGENTS},
         "llm_today": _llm_today(s, now),
+        "planner": _planner_status(s, runner, now),
     }

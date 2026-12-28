@@ -1,12 +1,19 @@
 import asyncio
 from types import SimpleNamespace
 
+from bot.broker import FeeConfig, PaperBroker
+from bot.config import Env
+from bot.engine.planner import PlannerRunner
+from bot.engine.scenario import Scenario
 from bot.models import AIDecision
 from bot.settings_store import save_settings, set_state
 from bot.timeutil import next_boundary
 from bot.web.status import build_status
 from tests.conftest import NOW
-from tests.test_ai_runner import PRICE, T0, long_entry, open_long, rig, until  # noqa: F401  (fixture)
+from tests.test_ai_runner import (PRICE, T0, FakeAgent, FakePM, RecHub, RecNotifier, long_entry, open_long, rig,  # noqa: F401
+                                  until)
+from tests.test_planner import LONG, PlanMarket
+from tests.test_runner import order
 
 H = 3600
 
@@ -174,3 +181,61 @@ def test_planner_decisions_are_not_the_ai_accounts_last_ones(session_factory):
         assert _last_decision(s, "Position Manager")["action"] == "HOLD"
         assert _last_decision(s, "Position Manager", "AIP")["action"] == "CLOSE_NOW"
         assert _run(s, None)["started_ts"] == T0
+
+
+# ---- AI Perencana -----------------------------------------------------------------------------
+def with_planner(sf, runner, on=True, **settings):
+    with sf() as s:
+        save_settings(s, {"planner_enabled": on, "llm_model": "m", **settings})
+    broker = PaperBroker("AIP", sf, FeeConfig(0.02, 0.0, 0.02))
+    runner.planner = PlannerRunner(sf, broker, FakeAgent(), FakePM(), RecNotifier(), RecHub(), PlanMarket(),
+                                   Env(_env_file=None, liq_buffer_pct=0.2))
+    runner.planner_broker = broker
+    return runner.planner, broker
+
+
+def planner_status(sf, runner, now):
+    with sf() as s:
+        return build_status(s, runner, now)["planner"]
+
+
+def test_status_planner_without_one(session_factory):
+    with session_factory() as s:
+        st = build_status(s, fake_runner(), T0)["planner"]
+    assert st["enabled"] is False and st["switched_on"] is False and st["next_ts"] is None and st["ai_busy"] is None
+
+
+def test_status_planner_next_check_and_note(session_factory):
+    r = fake_runner()
+    planner, broker = with_planner(session_factory, r)
+    st = planner_status(session_factory, r, T0)
+    assert st["enabled"] is True and st["next_ts"] == next_boundary(T0, 900, 8)  # baru mulai: rencana segera
+    planner._fresh = False
+    st = planner_status(session_factory, r, T0)
+    assert st["next_ts"] == next_boundary(T0, H, 8) and "rencana" in st["note"]
+    planner.scenarios = [Scenario(**LONG, ts=T0, renewed_ts=T0)]
+    assert planner_status(session_factory, r, T0)["note"] == "memantau 1 skenario"
+    broker.open(order(), "PLAN", 24, T0, price=PRICE)
+    st = planner_status(session_factory, r, T0)
+    assert st["next_ts"] == next_boundary(T0, 900, 8) and "posisi LONG" in st["note"]
+
+
+def test_status_planner_off(session_factory):
+    r = fake_runner()
+    with_planner(session_factory, r, on=False)
+    st = planner_status(session_factory, r, T0)
+    assert (st["enabled"], st["switched_on"], st["next_ts"], st["note"]) == (False, False, None, "belum dinyalakan")
+    with session_factory() as s:
+        save_settings(s, {"planner_enabled": True, "bot_enabled": False})
+    st = planner_status(session_factory, r, T0)
+    assert (st["enabled"], st["switched_on"], st["note"]) == (False, True, "bot nonaktif")
+
+
+def test_status_llm_today_counts_the_ai_account_only(session_factory):
+    with session_factory() as s:
+        decision(s, T0 - 100, "Entry Agent", "LONG", "ACCEPTED", 1000)
+        s.add(AIDecision(ts=T0 - 50, role="PLAN", agent="AI Perencana", trigger="HOUR_CLOSE", model="m", prompt="",
+                         raw_response="", action="FAILED", status="FAILED", latency_ms=9000, account="AIP"))
+        s.commit()
+        st = build_status(s, fake_runner(), T0)
+    assert st["llm_today"] == {"calls": 1, "failed": 0, "avg_latency_ms": 1000}
