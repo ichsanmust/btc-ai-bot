@@ -29,8 +29,8 @@ git log --oneline -- bot/risk_guard.py
 
 ### Perbaikan bug
 
-- `3b16f7c` Bot tidak lagi bisa macet saat dihentikan bila tugas latar selesai tepat di saat itu. Detail: [cek-jam-setelah-restart](superpowers/fixes/2026-12-28-cek-jam-setelah-restart.md). Deploy: belum
-- `ebaae59`, `3b16f7c` Cek per jam yang terlewat karena bot dimulai ulang tepat di pergantian jam sekarang disusulkan begitu harga live datang, paling lama 15 menit setelah jamnya: Trailing Stop, penilaian posisi, dan pencarian entry akun AI. Detail: [cek-jam-setelah-restart](superpowers/fixes/2026-12-28-cek-jam-setelah-restart.md). Deploy: belum
+- `3b16f7c` Bot tidak lagi bisa macet saat dihentikan bila tugas latar selesai tepat di saat itu. Detail: [cek-jam-setelah-restart](superpowers/fixes/2026-12-28-cek-jam-setelah-restart.md). Deploy: VPS 28 Des 18:39
+- `ebaae59`, `3b16f7c` Cek per jam yang terlewat karena bot dimulai ulang tepat di pergantian jam sekarang disusulkan begitu harga live datang, paling lama 15 menit setelah jamnya: Trailing Stop, penilaian posisi, dan pencarian entry akun AI. Detail: [cek-jam-setelah-restart](superpowers/fixes/2026-12-28-cek-jam-setelah-restart.md). Deploy: VPS 28 Des 18:39
 - `f50234c`..`01ff505` SL dan TP yang tersentuh saat harga putus tidak terlewat lagi: candle 1 menit di jeda itu diputar ulang begitu harga kembali, juga bila pemeriksaan saat start gagal. Telegram yang lambat tidak lagi menahan cek SL, `CLOSE_NOW` tidak gugur karena isian `reverse`, dan cek AI yang gagal karena data tercatat di Audit dan dikabarkan. Entry yang ditanyakan sebelum harga putus dibatalkan. Strategi dan prompt tidak berubah. Detail: [celah-harga-dan-cek-ai](superpowers/fixes/2026-12-28-celah-harga-dan-cek-ai.md). Deploy: VPS sejak 28 Des 05:46
 - `bb8fc21` Entry Agent tidak lagi menolak karena menilai tren harian berbeda dari kode: prompt kini membandingkan candle harian terakhir dengan 2 hari sebelumnya, sama seperti filter tren. Sebelumnya Haiku menjawab "tidak masuk" 18 dari 18 kali. AI kemungkinan lebih sering masuk; tidak diuji replay (keputusan pemilik). Detail: [tren-harian-prompt](superpowers/fixes/2026-12-28-tren-harian-prompt.md). Deploy: VPS sejak 28 Des 05:04
 - `26aacbd`..`0e1907e` Login dikunci per alamat IP, bukan per akun, sehingga orang lain tidak bisa mengunci pemilik dan jawabannya tidak membocorkan username. Data live berhenti paling lama 5 detik setelah logout, ganti password, atau sesi habis. Tidak memengaruhi trading. Detail: [login-dan-websocket](superpowers/fixes/2026-12-28-login-dan-websocket.md). Deploy: VPS sejak 28 Des 05:46
@@ -40,7 +40,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
-- `3b16f7c` Audit: peninjauan yang mempertahankan rencana AI Perencana kini berstatus "Diteruskan", dengan jam rencana yang dipakai, bukan "Tanpa trade". Deploy: belum
+- `3b16f7c` Audit: peninjauan yang mempertahankan rencana AI Perencana kini berstatus "Diteruskan", dengan jam rencana yang dipakai, bukan "Tanpa trade". Deploy: VPS 28 Des 18:39
 - `2dd41d7`, `5cc9bb7` Skenario AI Perencana tetap berlaku setelah bot dimulai ulang atau harga putus. Menit yang terlewat diperiksa dari candle 1 menit, dan candle 15 menit yang tutup saat restart langsung disusulkan begitu ada harga live. Skenario dihapus hanya bila konfirmasinya sudah lama terlewat, candle-nya tidak lengkap, atau rencananya sudah dipakai entry. Tidak diuji replay. Detail: [spec](superpowers/specs/2026-12-28-ai-perencana-design.md). Deploy: VPS 28 Des 18:22
 - `f9f4c85` Performa: Position Manager vs tahan, progres evaluasi, dan biaya LLM bisa dilihat untuk AI atau AI Perencana. "R jika ditahan" menghitung posisi awal saja, tanpa tambahan. Deploy: VPS 28 Des 18:22
 - `8964daa` Semua halaman lebih cepat dimuat: data utama diambil tanpa menunggu menu, candle untuk perubahan 24 jam cukup 25, data Proses tidak diambil dua kali, dan pilihan Jeda gambar diingat sehingga pustaka 3D tidak diunduh. Deploy: VPS 28 Des 18:22
