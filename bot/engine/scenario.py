@@ -1,0 +1,79 @@
+"""Skenario AI Perencana: aturan murni dari rencana sampai entry, tanpa AI dan tanpa database.
+WAITING -> ARMED (harga menyentuh zona) -> candle 15m tutup melewati confirm_price -> entry oleh PlannerRunner."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from bot.market.types import Candle
+
+SCENARIO_TTL_S = 2 * 3600  # sejak ditulis atau di-KEEP
+MAX_SCENARIOS = 2
+CANDLE_S = 900
+
+WAITING, ARMED = "WAITING", "ARMED"
+INVALID, EXPIRED = "INVALID", "EXPIRED"  # selesai tanpa entry
+LIVE = (WAITING, ARMED)
+
+
+@dataclass
+class Scenario:
+    side: str
+    zone_low: float
+    zone_high: float
+    confirm_price: float
+    stop_loss: float
+    take_profit: float
+    invalid_price: float
+    reason: str = ""
+    ts: int = 0  # ditulis
+    renewed_ts: int = 0  # ditulis atau terakhir di-KEEP
+    state: str = WAITING
+    touched_ts: int | None = None
+    last_price: float | None = None
+    row_id: int | None = None  # plan_scenarios.id
+
+
+def beyond(side: str, price: float, level: float) -> bool:
+    """`price` is past `level` in the direction of the trade."""
+    return price > level if side == "LONG" else price < level
+
+
+def broken(side: str, price: float, invalid_price: float) -> bool:
+    return not beyond(side, price, invalid_price)
+
+
+def _touch(sc: Scenario, now: int) -> None:
+    sc.state, sc.touched_ts = ARMED, now
+
+
+def on_price(sc: Scenario, price: float, now: int) -> str | None:
+    """New state when this price changed it, else None. A jump over the zone counts as a touch, from either side."""
+    if sc.state not in LIVE:
+        return None
+    last, sc.last_price = sc.last_price, price
+    if now - sc.renewed_ts >= SCENARIO_TTL_S:
+        sc.state = EXPIRED
+        return EXPIRED
+    if broken(sc.side, price, sc.invalid_price):
+        sc.state = INVALID
+        return INVALID
+    low, high = (price, price) if last is None else (min(last, price), max(last, price))
+    if sc.state == WAITING and low <= sc.zone_high and high >= sc.zone_low:
+        _touch(sc, now)
+        return ARMED
+    return None
+
+
+def confirmed(sc: Scenario, c15: Candle) -> bool:
+    """A closed 15m candle confirms: closed beyond confirm_price, and the zone was touched before that close.
+    High and low only count when the whole candle came after the plan was written."""
+    if sc.state not in LIVE:
+        return False
+    end = c15.time + CANDLE_S
+    if c15.time >= sc.ts:
+        if broken(sc.side, c15.low if sc.side == "LONG" else c15.high, sc.invalid_price):
+            sc.state = INVALID
+            return False
+        if sc.state == WAITING and c15.low <= sc.zone_high and c15.high >= sc.zone_low:
+            _touch(sc, end - 1)
+    return sc.state == ARMED and sc.touched_ts < end and beyond(sc.side, c15.close, sc.confirm_price)
