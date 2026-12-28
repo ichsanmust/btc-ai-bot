@@ -1,16 +1,19 @@
-// Dashboard (spec 6.10): price and AI position first, then status line, chart, account comparison, Daily Brake, activity.
+// Dashboard (spec 6.10): price and position of the picked AI account first, then status line, chart, account comparison, Daily Brake, activity.
 import { bindDotsToggle, createCandleChart } from "/static/chart.js";
-import { CLOSE_KINDS, accountLabel, activityText, categoryLabel } from "/static/labels.js";
+import { CLOSE_KINDS, accountLabel, activityText, categoryLabel, scenarioLabel, triggerLabel } from "/static/labels.js";
 import { onStatusMessage, startStatusCard } from "/static/status-card.js";
 import { api, confirmDialog, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, marginUsdt, PALETTE } from "/static/shell.js";
 
 const STEP = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
 const TF_KEY = "btcbot.tf";
+const ACCOUNT_KEY = "btcbot.account";
+const PICKABLE = ["AI", "AIP"];  // akun yang bisa ditampilkan di chart
 const MAX_ACTIVITY = 50;
 const STATE_POLL_MS = 30000;
 const ACTION_LABEL = {
   HOLD: "TAHAN", TIGHTEN_SL: "PERKETAT SL", PARTIAL_CLOSE: "TUTUP 50%", RELEASE_TP: "LEPAS TP",
   CLOSE_NOW: "TUTUP", SL_MOVED: "SL", TP_RELEASED: "LEPAS TP", PARTIAL: "TUTUP 50%", AI_CLOSE: "TUTUP", MANUAL: "TUTUP",
+  ADD: "Tambah posisi",
 };
 const STATUS_LABEL = { PENDING: "menunggu Risk Guard", ACCEPTED: "diterima", REJECTED: "ditolak Risk Guard", FAILED: "gagal", NO_ACTION: "tanpa aksi" };
 
@@ -24,14 +27,18 @@ const view = {
   chartToken: 0,
   state: null,
   price: null,
-  rBase: { AI: null, T1: null, T1L: null },  // {r0, p0, dir, qty, risk}: R is linear in price
-  posId: { AI: null, T1: null, T1L: null },  // last seen active trade id per account
+  // Akun yang ditampilkan. null sampai pemilik pernah memilih atau posisi pertama kali dimuat.
+  account: PICKABLE.includes(localStorage.getItem(ACCOUNT_KEY)) ? localStorage.getItem(ACCOUNT_KEY) : null,
+  rBase: { AI: null, AIP: null, T1: null, T1L: null },  // {r0, p0, dir, qty, risk}: R is linear in price
+  posId: { AI: null, AIP: null, T1: null, T1L: null },  // last seen active trade id per account
   perf: null,          // /api/performance of the current period (comparison table)
   openAccounts: new Set(),  // account rows whose details are open
   base24: null,        // close of the 1h candle 24 candles back (for the 24h change)
 };
-const ACCOUNTS = [{ key: "AI", name: "AI" }, { key: "T1", name: "T1 Baseline" }, { key: "T1L", name: "T1-LONG" }];
+const ACCOUNTS = [{ key: "AI", name: "AI" }, { key: "AIP", name: "AI Perencana" },
+  { key: "T1", name: "T1 Baseline" }, { key: "T1L", name: "T1-LONG" }];
 const chart = createCandleChart($("chart"), { step: STEP[view.tf] });
+const picked = () => view.account || "AI";
 
 function debounce(fn, ms) {
   let t = null;
@@ -101,7 +108,7 @@ function decisionDot(d) {
   return {
     time: d.ts, price, kind: "manage",
     who: d.agent, timeText: `${fmtWib(d.ts, true, true)} WIB`,
-    title: `${text}, ${st} (${d.trigger})`,
+    title: `${text}, ${st} (${picked() === "AIP" ? triggerLabel(d.trigger) : d.trigger})`,
     tone: d.status === "REJECTED" || d.status === "FAILED" ? "down" : "",
     body: reason || (d.guard_reason ? `Risk Guard: ${fmtGuardReason(d.guard_reason, d.guard_text)}` : ""),
   };
@@ -128,6 +135,13 @@ function eventDot(e, t) {
       tone: r == null ? "" : r > 0 ? "up" : r < 0 ? "down" : "", body: "",
     };
   }
+  if (e.kind === "ADDED") {
+    const d = e.detail || {};
+    return {
+      time: e.ts, price: e.price, kind: "action", who: e.actor, timeText, tone: "", body: "",
+      title: `Tambah ${fmtNum(d.qty, 4)} BTC @ ${fmtPrice(e.price)}, SL ${fmtPrice(d.old_sl)} ke ${fmtPrice(d.new_sl)}`,
+    };
+  }
   if (e.kind === "PARTIAL" || e.kind === "SL_MOVED" || e.kind === "TP_RELEASED") {
     const d = e.detail || {};
     const title = e.kind === "SL_MOVED" ? `SL ${fmtPrice(d.old)} → ${fmtPrice(d.new)}`
@@ -142,7 +156,7 @@ function eventDot(e, t) {
 }
 
 async function loadMarkers() {
-  const activeId = view.posId.AI;
+  const activeId = view.posId[picked()];
   if (view.firstTime == null || activeId == null) {
     chart.setMarkers([]);
     chart.setDots([]);
@@ -150,6 +164,7 @@ async function loadMarkers() {
   }
   try {
     const detail = await api(`/api/trades/${activeId}`);
+    if (activeId !== view.posId[picked()]) return;  // akun diganti atau posisi berubah selagi memuat
     const t = detail.trade;
     const dots = [
       ...detail.events.map((e) => eventDot(e, t)),
@@ -233,7 +248,7 @@ function renderLiveR() {
       slot.replaceChildren(resultSpan(resultAt(t, account, view.price)));
     }
   }
-  if (positions.AI) moveTrack(positions.AI);
+  if (positions[picked()]) moveTrack(positions[picked()]);
 }
 
 /** Perkiraan hasil USDT kalau posisi ditutup di `price`: sudah termasuk bagian yang ditutup, fee, dan funding
@@ -253,6 +268,16 @@ function resultSpan(v) {
 function ageText(t) {
   const limit = t.deadline_ts && t.filled_ts ? t.deadline_ts - t.filled_ts : null;
   return `${fmtDuration(now() - t.filled_ts)}${limit ? ` dari maks ${fmtDuration(limit)}` : ""}`;
+}
+
+/** Harga masuk; posisi yang sudah ditambah menampilkan rata-rata, harga pertama, dan waktu tambahnya. */
+function entryRows(t) {
+  const pending = t.status === "PENDING";
+  if (t.added_ts == null) {
+    return [[pending ? `Entry (${t.order_type.toLowerCase()})` : "Entry", fmtPrice(pending ? t.entry_price : t.fill_price)]];
+  }
+  return [["Entry rata-rata", fmtPrice(t.fill_price)], ["Entry pertama", fmtPrice(t.base_price)],
+    ["Ditambah", fmtWib(t.added_ts, true)]];
 }
 
 /** Ukuran dan waktu posisi, sama untuk semua akun. */
@@ -286,27 +311,51 @@ function moveTrack(t) {
   if (at != null) mark.style.left = `${(100 * at).toFixed(2)}%`;
 }
 
+/** Isi headline AI Perencana tanpa posisi: belum dinyalakan, menunggu rencana, atau skenario yang dipantau. */
+function planStatus() {
+  const p = view.state.planner;
+  if (!p.switched_on) {
+    return [el("div", { class: "muted" }, "AI Perencana belum dinyalakan ",
+      el("a", { class: "pos-badge", href: "/settings", text: "Buka Setting" }))];
+  }
+  const halted = view.state.brakes.AIP.stopped ? "Berhenti total, tidak membuka posisi baru"
+    : p.enabled ? null : "Bot nonaktif, tidak ada entry";
+  const note = halted ? el("div", { class: "muted", text: halted }) : null;
+  if (!p.scenarios.length) return [note || el("div", { class: "muted", text: "Menunggu rencana berikutnya" })];
+  return [note, el("div", { class: "hl-plan" }, p.scenarios.map((sc) => el("div", {},
+    el("div", {}, sideSpan(sc.side), " zona ", el("span", { class: "num", text: fmtPrice(sc.zone_low) }),
+      " sampai ", el("span", { class: "num", text: fmtPrice(sc.zone_high) }),
+      ", konfirmasi ", el("span", { class: "num", text: fmtPrice(sc.confirm_price) })),
+    el("div", { class: "muted", text: scenarioLabel(sc.state) }))))];
+}
+
 function renderHeadline(t) {
+  const account = picked();
+  const name = accountLabel(account);
   const pos = $("hl-pos");
   const track = $("hl-track");
+  $("headline").setAttribute("aria-label", `Harga dan posisi ${name}`);
   if (!t) {
-    pos.replaceChildren(el("div", { class: "label", text: "Posisi AI" }),
-      el("div", { class: "hl-none", text: "Tanpa posisi" }), el("div", { class: "muted", text: "Entry Agent menunggu setup." }));
+    pos.replaceChildren(el("div", { class: "label", text: `Posisi ${name}` }),
+      el("div", { class: "hl-none", text: "Tanpa posisi" }),
+      ...(account === "AIP" ? planStatus().filter(Boolean)
+        : [el("div", { class: "muted", text: "Entry Agent menunggu setup." })]));
     track.hidden = true;
     return;
   }
   const pending = t.status === "PENDING";
   const entry = pending ? t.entry_price : t.fill_price;
   pos.replaceChildren(
-    el("div", { class: "label" }, "Posisi AI ", sideSpan(t.side), " ",
+    el("div", { class: "label" }, `Posisi ${name} `, sideSpan(t.side), " ",
       el("a", { class: "pos-badge num", href: `/audit#trade=${t.id}`, title: "Lihat di Audit", text: `#${t.id}` })),
     pending
       ? el("div", { class: "hl-none" }, "Menunggu terisi di ", el("span", { class: "num", text: fmtPrice(entry) }))
-      : el("div", { class: "price-row" }, el("span", { class: "hl-r", "data-live-r": "AI" }), el("span", { class: "hl-usdt num", "data-live-usdt": "AI" })));
+      : el("div", { class: "price-row" }, el("span", { class: "hl-r", "data-live-r": account }),
+        el("span", { class: "hl-usdt num", "data-live-usdt": account })));
   const split = 100 * (trackPos(t, entry) ?? 0);
   const end = (label, price, cls) => el("div", { class: `track-end ${cls}` },
     el("span", { class: "num" }, `${label} `, el("b", { text: fmtPrice(price) })),
-    el("span", { class: "num" }, resultSpan(resultAt(t, "AI", price))));
+    el("span", { class: "num" }, resultSpan(resultAt(t, account, price))));
   track.hidden = false;
   track.replaceChildren(
     el("div", { class: "track", role: "img",
@@ -327,9 +376,12 @@ function manualActions(t, pending) {
   return el("div", { class: "ai-actions" },
     el("button", { class: "btn", type: "button", text: label, onclick: async (ev) => {
       const btn = ev.currentTarget;
-      const again = "Bot tetap aktif dan bisa masuk lagi pada pengecekan jam berikutnya. Untuk menghentikan entry baru, matikan bot di Setting.";
-      if (!await confirmDialog(`${label} #${t.id}?`, pending ? `Order limit ${t.side} di ${fmtPrice(t.entry_price)} ditarik. ${again}`
-        : `Posisi ${t.side} ditutup di harga pasar sekarang. ${again}`, label)) return;
+      const name = accountLabel(t.account);
+      const again = t.account === "AIP" ? "AI Perencana tetap aktif dan bisa menulis rencana baru; matikan lewat Setting."
+        : "Bot tetap aktif dan bisa masuk lagi pada pengecekan jam berikutnya. Untuk menghentikan entry baru, matikan bot di Setting.";
+      if (!await confirmDialog(`${label} ${name} ${t.side} #${t.id}?`,
+        pending ? `Order limit ${t.side} akun ${name} di ${fmtPrice(t.entry_price)} ditarik. ${again}`
+          : `Posisi ${t.side} akun ${name} ditutup di harga pasar sekarang. ${again}`, label)) return;
       btn.disabled = true;
       msg.textContent = "";
       try {
@@ -344,6 +396,9 @@ function manualActions(t, pending) {
 
 function renderAI(t) {
   renderHeadline(t);
+  const name = accountLabel(picked());
+  const agent = picked() === "AIP" ? name : "Entry Agent";
+  $("leg-entry").textContent = agent;
   $("ai-card").hidden = !t;
   if (!t) {
     chart.setPriceLines({});
@@ -351,11 +406,12 @@ function renderAI(t) {
     return;
   }
   const pending = t.status === "PENDING";
+  $("ai-title").textContent = `Rincian posisi ${name}`;
   $("ai-head").textContent = categoryLabel(t.category);
   const reason = t.ai_reason
-    ? el("div", { class: "reason" }, el("span", { class: "who", text: "Alasan Entry Agent" }), el("div", { text: t.ai_reason })) : null;
+    ? el("div", { class: "reason" }, el("span", { class: "who", text: `Alasan ${agent}` }), el("div", { text: t.ai_reason })) : null;
   $("ai-body").replaceChildren(...[kv([
-    [pending ? `Entry (${t.order_type.toLowerCase()})` : "Entry", fmtPrice(pending ? t.entry_price : t.fill_price)],
+    ...entryRows(t),
     ["SL awal", fmtPrice(t.sl_initial)],
     ["TP awal", fmtPrice(t.tp_initial)],
     ...sizeRows(t),
@@ -364,8 +420,9 @@ function renderAI(t) {
   const trailing = t.trail_active || t.tp == null;
   const slLocked = t.sl_current != null && (t.side === "LONG" ? t.sl_current >= entryPrice : t.sl_current <= entryPrice);
   const slRef = t.sl_initial ?? t.sl_current;
-  const risk = slRef != null ? Math.abs(entryPrice - slRef) : 0;
-  const rr = risk > 0 && t.tp != null ? Math.abs(t.tp - entryPrice) / risk : null;
+  const first = t.base_price ?? entryPrice;  // jarak R selalu dari harga masuk pertama
+  const risk = slRef != null ? Math.abs(first - slRef) : 0;
+  const rr = risk > 0 && t.tp != null ? Math.abs(t.tp - first) / risk : null;
   chart.setSetupBox({
     start: t.filled_ts || t.created_ts, end: now(), entry: entryPrice, sl: t.sl_current, tp: t.tp, slLocked,
   });
@@ -373,6 +430,32 @@ function renderAI(t) {
     entry: entryPrice, sl: t.sl_current, tp: t.tp, trailing,
     tpTitle: rr != null ? `TP (${fmtNum(rr, 2)}R)` : "TP",
   });
+}
+
+/** Zona skenario di chart: hanya saat AI Perencana dipilih, menyala, dan belum punya posisi. */
+function renderZones() {
+  const p = view.state.planner;
+  const show = picked() === "AIP" && !view.state.positions.AIP && p.switched_on;
+  chart.setZones(show ? p.scenarios.map((sc) => ({
+    low: sc.zone_low, high: sc.zone_high, confirm: sc.confirm_price, side: sc.side, label: `Zona ${sc.side}`,
+  })) : []);
+}
+
+/** Semua bagian yang mengikuti pilihan akun. */
+function renderPicked() {
+  for (const b of $("acct").querySelectorAll("button")) {
+    const key = b.dataset.account;
+    const active = key === picked();
+    const open = Boolean(view.state.positions[key]);
+    b.classList.toggle("on", active);
+    b.setAttribute("aria-pressed", String(active));
+    b.classList.toggle("has-pos", open);
+    if (open) b.setAttribute("aria-label", `${accountLabel(key)}, ada posisi`);
+    else b.removeAttribute("aria-label");
+  }
+  renderAI(view.state.positions[picked()]);
+  renderZones();
+  renderBrake();
 }
 
 function usd(v, sign = false) {
@@ -413,10 +496,18 @@ function accountDetail({ key }) {
   const arm = key === "T1" ? view.state.t1_arm : key === "T1L" ? view.state.t1l_arm : null;
   const rows = [];
   if (t && key !== "AI") {  // posisi AI sudah dirinci di atas dan di kartunya sendiri
-    rows.push(["Entry", fmtPrice(t.fill_price ?? t.entry_price)],
+    rows.push(...entryRows(t),
       ["SL", el("span", {}, `${fmtPrice(t.sl_current)} `, resultSpan(resultAt(t, key, t.sl_current)))],
       ["TP", t.tp == null ? "dilepas, trailing stop aktif" : el("span", {}, `${fmtPrice(t.tp)} `, resultSpan(resultAt(t, key, t.tp)))],
       ...sizeRows(t));
+  } else if (!t && key === "AIP") {
+    const p = view.state.planner;
+    if (!p.switched_on) rows.push(["Skenario", "belum dinyalakan"]);
+    else if (!p.scenarios.length) rows.push(["Skenario", "menunggu rencana berikutnya"]);
+    else {
+      rows.push(...p.scenarios.map((sc) => [`Skenario ${sc.side}`,
+        `zona ${fmtPrice(sc.zone_low)} sampai ${fmtPrice(sc.zone_high)}, konfirmasi ${fmtPrice(sc.confirm_price)}. ${scenarioLabel(sc.state)}`]));
+    }
   } else if (!t && key !== "AI") {
     if (!arm) rows.push(["Level stop", "menunggu candle 4h tutup"]);
     else {
@@ -449,7 +540,9 @@ function renderAccounts() {
   renderLiveR();
 }
 
-function renderBrake(b) {
+function renderBrake() {
+  const b = view.state.brakes[picked()];
+  $("brake-title").textContent = `Daily Brake ${accountLabel(picked())}`;
   $("brake-head").textContent = `reset ${fmtWib(b.reset_ts)} WIB`;
   const pnl = b.realized_today_pct;
   const body = $("brake-body");
@@ -460,18 +553,24 @@ function renderBrake(b) {
     ["PnL hari ini", el("span", {},
       el("span", { class: pnl > 0 ? "up" : pnl < 0 ? "down" : "", text: `${pnl > 0 ? "+" : ""}${fmtNum(pnl, 2)}%` }),
       ` / ${fmtNum(-b.max_daily_loss_pct, 0)}%`)],
-  ]), el("div", { class: "brake-actions" },
+    ...(b.total_r == null ? [] : [["Total hasil", el("span", {}, fmtR(b.total_r), ` / ${fmtNum(b.stop_total_r, 0)}R`)]]),
+  ]), ...(b.stopped ? [el("p", { class: "error brake-stop", text: `Berhenti total: total hasil sudah mencapai ${fmtNum(b.stop_total_r, 0)}R. `
+    + "AI Perencana tidak membuka posisi baru, juga setelah Daily Brake di-reset." })] : []),
+  el("div", { class: "brake-actions" },
     el("button", { class: "btn", type: "button", text: "Reset Daily Brake", onclick: resetBrake }),
     el("span", { id: "brake-msg", class: "error", role: "alert" })));
 }
 
 async function resetBrake(ev) {
   const btn = ev.currentTarget;
-  if (!await confirmDialog("Reset Daily Brake?", "Entry, rugi berturut, rugi harian, dan cooldown SL dihitung ulang dari sekarang. "
-    + "Setting dan riwayat trade tidak berubah.", "Reset")) return;
+  if (!await confirmDialog("Reset Daily Brake?", "Berlaku untuk kedua akun AI, yaitu AI dan AI Perencana. "
+    + "Entry, rugi berturut, rugi harian, dan cooldown SL dihitung ulang dari sekarang. "
+    + "Berhenti total -10R milik AI Perencana tidak ikut di-reset. Setting dan riwayat trade tidak berubah.", "Reset")) return;
   btn.disabled = true;
   try {
-    renderBrake(await api("/api/brakes/reset", { body: {} }));
+    view.state.brakes = await api("/api/brakes/reset", { body: {} });
+    renderBrake();
+    renderHeadline(view.state.positions[picked()]);
   } catch (e) {
     btn.disabled = false;
     const msg = $("brake-msg");
@@ -485,14 +584,15 @@ function applyState(state) {
   view.state = state;
   if (state.price != null) view.price = state.price;
   renderPrice();
-  const { AI, T1, T1L } = state.positions;
-  view.posId = { AI: AI ? AI.id : null, T1: T1 ? T1.id : null, T1L: T1L ? T1L.id : null };
-  setBase("AI", AI, AI && AI.unrealized_r, state.price);
-  setBase("T1", T1, T1 && T1.unrealized_r, state.price);
-  setBase("T1L", T1L, T1L && T1L.unrealized_r, state.price);
-  renderAI(AI);
+  for (const { key } of ACCOUNTS) {
+    const t = state.positions[key];
+    view.posId[key] = t ? t.id : null;
+    setBase(key, t, t && t.unrealized_r, state.price);
+  }
+  // Pilihan awal: akun yang punya posisi (AI Perencana didahulukan), tanpa posisi AI.
+  if (!view.account) view.account = state.positions.AIP ? "AIP" : "AI";
+  renderPicked();
   renderAccounts();
-  renderBrake(state.brakes);
   renderLiveR();
 }
 
@@ -529,16 +629,19 @@ async function loadState() {
 const refreshState = throttle(loadState, 2000);
 
 // ---- activity and period stats -----------------------------------------------------------
-const AI_AGENTS = new Set(["Entry Agent", "Position Manager"]);
+const AI_AGENTS = new Set(["Entry Agent", "Position Manager", "AI Perencana"]);
 function activityRow(a) {
   const guarded = Boolean(a.guard_reason);
   const failed = !guarded && a.level === "warn";
   // Warn tanpa guard_reason: AI gagal menjawab (Entry Agent / Position Manager) atau peringatan lain (mis. Daily Brake).
   const failTag = AI_AGENTS.has(a.actor) ? "Gagal" : "Peringatan";
   const cls = guarded ? " warn" : failed ? " fail" : "";
+  const account = a.account ? accountLabel(a.account) : null;
+  const agent = AI_AGENTS.has(a.actor);  // selain AI, nama akun menggantikan nama pelaku
   return el("div", { class: `feed-row${cls}` },
     el("div", { class: "feed-top" },
-      el("span", { class: "who", text: a.account && !AI_AGENTS.has(a.actor) ? accountLabel(a.account) : a.actor }),
+      el("span", { class: "who", text: account && !agent ? account : a.actor }),
+      account && agent && account !== a.actor ? el("span", { class: "muted", text: account }) : null,
       a.trade_id != null ? el("a", { class: "pos-badge num", href: `/audit#trade=${a.trade_id}`,
         title: `Lihat trade #${a.trade_id} di Audit`, text: `#${a.trade_id}` }) : null,
       el("span", { class: "num muted", title: `${fmtWib(a.ts, true, true)} WIB`,
@@ -605,6 +708,27 @@ function onPosition({ account, trade }) {
 }
 
 // ---- wiring -------------------------------------------------------------------------
+$("acct").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button[data-account]");
+  if (!btn || !view.state) return;
+  view.account = btn.dataset.account;
+  localStorage.setItem(ACCOUNT_KEY, view.account);
+  renderPicked();
+  renderLiveR();
+  chart.setDots([]);
+  loadMarkers();
+});
+
+function onPlan({ account, scenarios }) {
+  if (account !== "AIP" || !view.state) return;
+  view.state.planner.scenarios = scenarios;
+  if (scenarios.length && !view.state.planner.switched_on) refreshState();  // baru dinyalakan
+  renderHeadline(view.state.positions[picked()]);
+  renderZones();
+  renderAccounts();
+  renderLiveR();
+}
+
 $("tf").addEventListener("click", (ev) => {
   const tf = ev.target.dataset && ev.target.dataset.tf;
   if (!tf || tf === view.tf) return;
@@ -639,6 +763,9 @@ function onMessage({ type, data }) {
       break;
     case "position":
       onPosition(data);
+      break;
+    case "plan":
+      onPlan(data);
       break;
     default:
       break;

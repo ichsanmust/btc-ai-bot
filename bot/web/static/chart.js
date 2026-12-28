@@ -16,7 +16,7 @@ function toVol(c) {
 
 /**
  * createCandleChart(el, {step}) -> {setCandles(candles, step), updateCandle(candle),
- *   setPriceLines({entry, sl, tp, trailing}), setMarkers(markers), setLines(defs), destroy()}
+ *   setPriceLines({entry, sl, tp, trailing}), setMarkers(markers), setZones(zones), setLines(defs), destroy()}
  * candles: [{time, open, high, low, close, volume}]; markers: [{time, position, shape, color, text}].
  */
 export function createCandleChart(el, opts = {}) {
@@ -52,6 +52,8 @@ export function createCandleChart(el, opts = {}) {
   let rawDots = [];
   let dotNodes = [];
   let rawSetup = null;
+  let rawZones = [];
+  let zoneHost = null;
   let setupHost = null;
   let slBox = null;
   let tpBox = null;
@@ -70,7 +72,8 @@ export function createCandleChart(el, opts = {}) {
     tpBox = document.createElement("div");
     tpBox.className = "setup-zone setup-tp";
     tpBox.hidden = true;
-    setupHost.append(slBox, tpBox);
+    zoneHost = document.createElement("div");
+    setupHost.append(zoneHost, slBox, tpBox);
     dotsHost = document.createElement("div");
     dotsHost.className = "chart-dots";
     tipNode = document.createElement("div");
@@ -181,12 +184,70 @@ export function createCandleChart(el, opts = {}) {
     placeZone(tpBox, s.tp != null ? candles.priceToCoordinate(s.tp) : null, s.tpEnd ?? s.end, false);
   }
 
+  /** Zona skenario selebar area plot; hanya posisi vertikalnya yang mengikuti skala harga. */
+  function positionZones() {
+    if (!zoneHost) return;
+    const width = el.clientWidth - chart.priceScale("right").width();
+    zoneHost.style.cssText = `position:absolute;left:0;top:0;width:${width}px;height:${el.clientHeight - 26}px;overflow:hidden`;
+    for (const { zone, box, line } of zoneHost.items || []) {
+      const top = candles.priceToCoordinate(zone.high);
+      const bottom = candles.priceToCoordinate(zone.low);
+      const confirm = candles.priceToCoordinate(zone.confirm);
+      box.hidden = top == null || bottom == null;
+      line.hidden = confirm == null;
+      if (!box.hidden) {
+        box.style.top = `${top.toFixed(1)}px`;
+        box.style.height = `${Math.max(2, bottom - top).toFixed(1)}px`;
+      }
+      if (!line.hidden) line.style.top = `${confirm.toFixed(1)}px`;
+    }
+  }
+
+  function renderZoneNodes() {
+    if (!zoneHost) return;
+    const tag = (text, place, left) => {
+      const node = document.createElement("span");
+      node.textContent = text;
+      node.style.cssText = `position:absolute;left:${left}px;${place};padding:0 4px;border-radius:4px;white-space:nowrap;`
+        + `background:${C.card};color:${C.soft};font-size:12px;line-height:16px`;
+      return node;
+    };
+    zoneHost.items = rawZones.map((zone) => {
+      const color = zone.side === "LONG" ? C.up : C.down;
+      // Label zona dan konfirmasi di sisi yang berlawanan, dan LONG di kolom lain dari SHORT, supaya tidak bertumpuk.
+      const above = zone.side !== "LONG";
+      const left = above ? 124 : 6;
+      const box = document.createElement("div");
+      box.className = "chart-zone";
+      box.style.cssText = `position:absolute;left:0;right:0;background:${color}21;border-block:1px solid ${color}66`;
+      box.append(tag(zone.label, above ? "bottom:100%" : "top:100%", left));
+      const line = document.createElement("div");
+      line.className = "chart-confirm";
+      line.style.cssText = `position:absolute;left:0;right:0;border-top:1px dotted ${color}`;
+      line.append(tag(`Konfirmasi ${zone.side}`, above ? "top:1px" : "bottom:1px", left));
+      return { zone, box, line };
+    });
+    zoneHost.replaceChildren(...zoneHost.items.flatMap((i) => [i.box, i.line]));
+  }
+
+  /** Rentang harga ikut memuat zona, asal jaraknya tidak lebih dari satu kali rentang candle yang terlihat. */
+  function withZones(original) {
+    const res = original();
+    if (!res || !rawZones.length) return res;
+    const { minValue, maxValue } = res.priceRange;
+    const span = maxValue - minValue;
+    const near = rawZones.flatMap((z) => [z.low, z.high, z.confirm])
+      .filter((v) => v >= minValue - span && v <= maxValue + span);
+    return { ...res, priceRange: { minValue: Math.min(minValue, ...near), maxValue: Math.max(maxValue, ...near) } };
+  }
+
   function positionDots() {
     rafId = 0;
     if (firstTime == null) return;
     const w = el.clientWidth - 62;  // leave room for right price axis
     const h = el.clientHeight - 26; // leave room for bottom time axis
     positionSetup(w, h);
+    positionZones();
     if (!dotsHost || !dotNodes.length) return;
     const placed = [];
     for (const item of dotNodes) {
@@ -272,6 +333,11 @@ export function createCandleChart(el, opts = {}) {
   document.addEventListener("pointerdown", onDocPointerDown);
 
   chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleDots);
+  // Menggeser atau mencubit skala harga tidak punya event sendiri: ikuti gerak penunjuknya.
+  const onScaleInput = () => { if (rawZones.length) scheduleDots(); };
+  for (const type of ["pointermove", "pointerup", "wheel", "touchmove", "dblclick"]) {
+    el.addEventListener(type, onScaleInput, { passive: true, capture: true });
+  }
   const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleDots) : null;
   if (ro) ro.observe(el);
 
@@ -313,7 +379,7 @@ export function createCandleChart(el, opts = {}) {
       lastTime = c.time;
       barMap.set(c.time, c);
       if (grew && rawMarkers.length) applyMarkers();
-      if (dotNodes.length || rawSetup) scheduleDots();
+      if (dotNodes.length || rawSetup || rawZones.length) scheduleDots();
     },
     setPriceLines({ entry = null, sl = null, tp = null, trailing = false, tpTitle = "TP" } = {}) {
       for (const l of lines) candles.removePriceLine(l);
@@ -340,6 +406,14 @@ export function createCandleChart(el, opts = {}) {
     setSetupBox(box) {
       ensureOverlay();
       rawSetup = box || null;
+      scheduleDots();
+    },
+    /** Skenario AI Perencana: [{low, high, confirm, side, label}]; [] membersihkannya. */
+    setZones(zones) {
+      ensureOverlay();
+      rawZones = zones || [];
+      renderZoneNodes();
+      candles.applyOptions({ autoscaleInfoProvider: withZones });  // memicu hitung ulang rentang harga
       scheduleDots();
     },
     /** Step lines over the candles: [{points: [[time, value]], color, dashed}]; times snap onto bars. */

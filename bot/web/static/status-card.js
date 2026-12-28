@@ -85,6 +85,7 @@ function render() {
       ...row("Cek AI berikutnya", "", "st-next"),
       ...row("Entry Agent terakhir", lastText(d.last["Entry Agent"])),
       ...row("Position Manager terakhir", lastText(d.last["Position Manager"])),
+      ...(d.planner ? row("AI Perencana", "", "st-plan") : []),
       ...row("T1 Baseline", `${d.t1.note}, cek 4h ${fmtWib(d.t1.next_ts)} WIB`),
       ...(d.t1l ? row("T1-LONG", `${d.t1l.note}, cek 4h ${fmtWib(d.t1l.next_ts)} WIB`) : []),
       ...row("LLM hari ini", `${llm.calls} panggilan, ${llm.failed} gagal, rata-rata ${secs(llm.avg_latency_ms)}`),
@@ -116,9 +117,18 @@ function tickClock() {
   setText($("st-feed"), `${d.feed.source}, harga terakhir ${age != null ? `${age} dtk lalu` : "belum ada"}`);
 
   const busy = d.ai_busy;
-  const busyText = busy
-    ? `${busy.agent} memanggil AI… ${Math.max(0, Math.round(now - busy.started_ts))} dtk (${triggerLabel(busy.trigger).toLowerCase()})` : "";
+  const calling = (b, who) => `${who} memanggil AI… ${Math.max(0, Math.round(now - b.started_ts))} dtk (${triggerLabel(b.trigger).toLowerCase()})`;
+  const plan = d.planner;
+  const planBusy = plan?.ai_busy;
+  const planText = planBusy
+    ? calling(planBusy, planBusy.agent === "AI Perencana" ? planBusy.agent : `${planBusy.agent} AI Perencana`) : "";
+  const busyText = [busy ? calling(busy, busy.agent) : "", planText].filter(Boolean).join(". ");
   setText($("st-busy"), busyText || (d.bot_enabled ? "menunggu jadwal" : "bot nonaktif"));
+  if (plan) {
+    const check = plan.next_ts != null ? `, cek ${fmtWib(plan.next_ts)} WIB` : "";
+    setText($("st-plan"), `${plan.note}${check}${planBusy ? ", sedang memanggil AI" : ""}`);
+    if (plan.next_ts != null && now > plan.next_ts + 8 && !planBusy) scheduleLoad(5000);
+  }
 
   const n = d.next_ai;
   let next = n.note;
@@ -133,7 +143,7 @@ function tickClock() {
 
   const { bad, warn } = problems(d, age);
   $("status").className = `status ${bad.length ? "bad" : warn.length ? "warn" : "ok"}`;
-  setText($("st-line"), [...bad, ...warn].join(". ") || (busy ? `Semua normal. ${busyText}` : line));
+  setText($("st-line"), [...bad, ...warn].join(". ") || (busyText ? `Semua normal. ${busyText}` : line));
 }
 
 async function load() {
@@ -171,7 +181,8 @@ export function onStatusMessage(type, data) {
       break;
     case "process":
       if (view.data) {
-        view.data.ai_busy = data.ai;
+        if (data.account !== "AIP") view.data.ai_busy = data.ai;
+        else if (view.data.planner) view.data.planner.ai_busy = data.ai;
         tickClock();
       }
       if (!data.ai) scheduleLoad(1000);  // a call finished: refresh "terakhir" and counters

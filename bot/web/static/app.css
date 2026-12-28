@@ -363,6 +363,7 @@ th.r, td.r { text-align: right; }
 .pill:active { transform: scale(0.97); }
 .pill.on { background: var(--text); border-color: var(--text); color: var(--bg); font-weight: 700; }
 .pills .pill-reset { margin-left: auto; }
+.pill.has-pos::after { content: ""; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: currentColor; }
 
 /* Custom styled native dropdown & date picker */
 select, .filters input {
@@ -628,6 +629,11 @@ tr.sel td.muted, tr.sel td .muted, tr.pick:hover td.muted, tr.pick:hover td .mut
 .track-end { display: flex; flex-wrap: wrap; gap: 0 10px; }
 .track-end b { color: var(--text); font-weight: 600; }
 .track-end.right { justify-content: flex-end; text-align: right; }
+
+/* Skenario AI Perencana di headline: memakai juga kolom jalur SL ke TP yang sedang kosong */
+.hl-plan { display: flex; flex-wrap: wrap; gap: 8px 32px; margin-top: 6px; font-size: var(--fs-sm); }
+@media (min-width: 768px) { .hl-pos:has(.hl-plan) { grid-column: 2 / -1; } }
+.brake-stop { margin-top: 10px; }
 
 /* Status: satu baris tenang selama normal, kotak berwarna saat ada masalah */
 .status { border-radius: var(--radius); }

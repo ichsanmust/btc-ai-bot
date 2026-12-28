@@ -175,3 +175,13 @@ def test_exit_labels_match_the_bot():
     for path in STATIC.glob("*.js"):
         if path.name != "labels.js":
             assert "const CLOSE_KINDS" not in path.read_text(), path.name
+
+
+def test_dashboard_has_planner_account_picker():
+    """Dashboard: pilihan akun AI / AI Perencana di atas chart, zona skenario lewat chart.setZones."""
+    html = (STATIC / "index.html").read_text()
+    picker = html[html.index('id="acct"'):html.index('id="tf"')]
+    assert re.findall(r'data-account="(\w+)" aria-pressed=', picker) == ["AI", "AIP"]
+    js = (STATIC / "dashboard.js").read_text()
+    assert '"btcbot.account"' in js and "chart.setZones(" in js
+    assert "setZones(zones)" in (STATIC / "chart.js").read_text()
