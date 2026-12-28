@@ -38,19 +38,25 @@
     <div class="section-head"><h3>Statistik</h3><span class="aside">hanya trade yang selesai</span></div>
     <div id="stats" class="sec-body flush"><div class="empty">Memuat&hellip;</div></div>
   </section>
-  <h2 class="group-title">Khusus akun AI <span class="aside">AI Perencana, T1, dan T1-LONG tidak masuk hitungan ini</span></h2>
+  <div class="acct-head">
+    <h2 class="group-title">Rincian akun</h2>
+    <div class="acct-pick" id="acct" role="group" aria-label="Akun yang dirinci">
+      <button type="button" class="pill on" data-account="AI" aria-pressed="true">AI</button>
+      <button type="button" class="pill" data-account="AIP" aria-pressed="false">AI Perencana</button>
+    </div>
+  </div>
   <div class="grid-two">
     <section class="section">
-      <div class="section-head"><h3>Position Manager vs tahan</h3><span class="aside">AI, per tindakan pertama</span></div>
+      <div class="section-head"><h3>Position Manager vs tahan</h3><span class="aside">per tindakan pertama</span></div>
       <div id="mvh" class="sec-body flush"><div class="empty">Memuat&hellip;</div></div>
     </section>
     <div class="stack">
       <section class="section">
-        <div class="section-head"><h3>Progres kriteria evaluasi akun AI</h3></div>
+        <div class="section-head"><h3>Progres kriteria evaluasi</h3><span class="aside" id="progress-note" hidden>sejak akun dibuat</span></div>
         <div id="progress" class="empty">Memuat&hellip;</div>
       </section>
       <section class="section">
-        <div class="section-head"><h3>Biaya LLM</h3><span class="aside">token akun AI</span></div>
+        <div class="section-head"><h3>Biaya LLM</h3><span class="aside">token</span></div>
         <div id="llm" class="empty">Memuat&hellip;</div>
       </section>
     </div>

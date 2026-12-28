@@ -3,11 +3,13 @@
 import { createLineChart } from "/static/chart.js";
 import { api, connectWs, el, fmtNum, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
 
-const ACTION_LABEL = { CLOSE_NOW: "Tutup sekarang", PARTIAL_CLOSE: "Tutup 50%", TIGHTEN_SL: "Perketat SL", RELEASE_TP: "Lepas TP" };
+const ACTION_LABEL = { CLOSE_NOW: "Tutup sekarang", PARTIAL_CLOSE: "Tutup 50%", TIGHTEN_SL: "Perketat SL", RELEASE_TP: "Lepas TP", ADD: "Tambah posisi" };
+const ACCOUNT_KEY = "btcbot.account";  // sama dengan Dashboard dan Proses
 
 const $ = (id) => document.getElementById(id);
 const curve = createLineChart($("curve"));
-const view = { periods: [], token: 0, mode: "r", perf: null, equity: null, key: "current" };
+const view = { periods: [], token: 0, mode: "r", perf: null, equity: null, key: "current",
+  account: localStorage.getItem(ACCOUNT_KEY) === "AIP" ? "AIP" : "AI" };
 
 function kv(rows) {
   return el("div", { class: "kv" }, rows.flatMap(([k, v]) => [
@@ -141,7 +143,7 @@ function renderMvh(m) {
     el("thead", {}, el("tr", {}, ["Tindakan", "Jumlah", "R aktual", "R jika ditahan", "Selisih"].map((h, i) =>
       el("th", { class: i ? "r" : "", text: h })))),
     el("tbody", {},
-      Object.entries(ACTION_LABEL).map(([k, label]) => mvhRow(label, m.by_action[k], true)),
+      Object.entries(ACTION_LABEL).filter(([k]) => m.by_action[k]).map(([k, label]) => mvhRow(label, m.by_action[k], true)),
       mvhRow("Total", m.total))));
 }
 
@@ -165,6 +167,18 @@ function renderProgress(p) {
     progressBar(p.ai_trades, p.target_trades));
 }
 
+function renderPlannerProgress(p) {
+  const box = $("progress");
+  box.className = "sec-body";
+  box.replaceChildren(
+    kv([
+      [`Trade (≥ ${p.target_trades})`, `${p.trades} / ${p.target_trades}`],
+      [`PF R (> ${fmtNum(p.target_pf, 1)})`, pf(p.pf)],
+      [`Total R (berhenti di ${fmtNum(p.stop_r, 0)}R)`, p.trades ? fmtR(p.total_r, "") : "—"],
+    ]),
+    progressBar(p.trades, p.target_trades));
+}
+
 function renderLlm(l) {
   const box = $("llm");
   box.className = "sec-body";
@@ -172,9 +186,34 @@ function renderLlm(l) {
     ["Panggilan", fmtNum(l.calls, 0)],
     ["Token prompt", fmtNum(l.prompt_tokens, 0)],
     ["Token jawaban", fmtNum(l.completion_tokens, 0)],
-    ["Token per trade AI selesai", l.tokens_per_closed_trade == null ? "—" : fmtNum(l.tokens_per_closed_trade, 0)],
+    ["Token per trade selesai", l.tokens_per_closed_trade == null ? "—" : fmtNum(l.tokens_per_closed_trade, 0)],
   ]));
 }
+
+/** Tiga kartu rincian untuk akun yang dipilih. */
+function renderAccount() {
+  const planner = view.account === "AIP";
+  for (const b of $("acct").children) {
+    b.classList.toggle("on", b.dataset.account === view.account);
+    b.setAttribute("aria-pressed", String(b.dataset.account === view.account));
+  }
+  $("progress-note").hidden = !planner;
+  if (!view.perf) return;
+  const d = planner ? view.perf.planner : view.perf;
+  renderMvh(d.manage_vs_hold);
+  if (planner) renderPlannerProgress(d.progress);
+  else renderProgress(d.progress);
+  renderLlm(d.llm);
+}
+
+$("acct").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button[data-account]");
+  if (!btn || btn.dataset.account === view.account) return;
+  view.account = btn.dataset.account;
+  localStorage.setItem(ACCOUNT_KEY, view.account);
+  renderAccount();
+});
+renderAccount();
 
 // ---- loading ---------------------------------------------------------------------------
 async function loadPeriods() {
@@ -209,9 +248,7 @@ async function loadPerformance() {
   if (token !== view.token) return;
   renderCurve();
   renderStats(perf);
-  renderMvh(perf.manage_vs_hold);
-  renderProgress(perf.progress);
-  renderLlm(perf.llm);
+  renderAccount();
   if (loader) loader.hidden = true;
 }
 

@@ -469,9 +469,6 @@ class PlannerRunner(AIRunner):
         return check_add(t, price, self.market.atr1h(), balance, settings, self.market.mmr, self.env.liq_buffer_pct,
                          self.broker.fees)
 
-    def _counterfactual(self, trade_id: int, action: str, now: int) -> None:
-        """"Position Manager vs hold" is measured on the AI account only."""
-
     def _set_pending(self, value: dict) -> None:
         """No re-entry after a stop hunt: a new position always needs a new plan."""
 

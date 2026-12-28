@@ -277,3 +277,39 @@ def test_summary_has_planner_account_and_mexc_average(session):
     assert st["AI"]["trades"] == 1 and out["progress"]["ai_trades"] == 1
     assert len(out["equity_curve"]["AIP"]) == 2 and len(out["equity_curve"]["AI"]) == 1
     assert "avg_r_mexc" not in st["T1"]
+
+
+async def test_hold_of_an_added_position_leaves_the_addition_out(session, session_factory):
+    session.add(PaperPeriod(started_ts=NOW))
+    session.commit()
+    broker = PaperBroker("AIP", session_factory, FEES)
+    t = broker.open(SizedOrder("LONG", "MARKET", 100_000.0, 99_000.0, 102_000.0, 0.01, 2, 50_000.0, 10.0), "PLAN",
+                    24, NOW)
+    broker.add(t.id, 101_000.0, 100_500.0, 3, 60_000.0, NOW + 600)
+    broker.close(t.id, 101_500.0, NOW + 1200)
+    session.add(Counterfactual(trade_id=t.id, first_action="ADD", first_action_ts=NOW + 600))
+    session.commit()
+
+    async def fetch(start, end):
+        return [c(start, 101_000, 102_500, 100_900, 102_000)]
+
+    assert await resolve_counterfactuals(session, fetch, FEES, NOW + 7200) == 1
+    cf = session.get(Counterfactual, t.id)
+    assert cf.hold_r == pytest.approx(simulate_hold("LONG", t.fill_price, t.qty, t.risk_usdt, 99_000.0, 102_000.0,
+                                                   NOW + 600, t.deadline_ts, [c(NOW + 600, 101_000, 102_500, 100_900,
+                                                                                102_000)], FEES, "MARKET"))
+    out = performance_summary(session, None)
+    assert out["manage_vs_hold"]["total"]["trades"] == 0  # akun AI tidak ikut berubah
+    assert out["planner"]["manage_vs_hold"]["by_action"]["ADD"]["trades"] == 1
+
+
+def test_planner_progress_counts_since_the_account_exists(session):
+    session.add(PaperPeriod(started_ts=NOW))
+    session.commit()
+    add_trade(session, -1.0, account="AIP", category="PLAN", period_id=1)
+    add_trade(session, 3.0, account="AIP", category="PLAN", period_id=2)
+    add_trade(session, 5.0)
+    p = performance_summary(session, 2)["planner"]
+    assert p["progress"] == {"trades": 2, "target_trades": 30, "pf": 3.0, "target_pf": 1.2, "total_r": 2.0,
+                             "stop_r": -10.0}
+    assert p["llm"]["calls"] == 0 and p["manage_vs_hold"]["total"]["trades"] == 0

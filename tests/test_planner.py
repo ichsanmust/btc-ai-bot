@@ -292,7 +292,8 @@ async def test_position_is_managed_every_15_minutes_and_added_once(rig, sc, sess
     assert len(notifier.sent) == sent + 2  # penolakan tidak ke Telegram
     assert pm.calls[2]["position"]["r_now"] == pytest.approx(1.05, abs=0.01)  # dari harga masuk pertama
     with session_factory() as s:
-        assert s.query(Counterfactual).count() == 0
+        cf = s.query(Counterfactual).one()
+        assert (cf.trade_id, cf.first_action, cf.resolved) == (t.id, "ADD", False)
 
 
 async def test_sl_hit_while_the_ai_answers_add(rig):
