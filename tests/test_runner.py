@@ -908,3 +908,19 @@ async def test_only_recent_holes_are_asked_again(monkeypatch, missing, requests)
             return [Candle(t, 1, 1, 1, 1, 1) for t in range(last - 799 * step, last, step) if t != last - missing * step]
     await runner_mod.fetch_closed(Feed(), "Hour4", 800, now, 2)
     assert len(calls) == requests
+
+
+async def test_stop_does_not_spin_on_a_task_that_just_finished(session_factory):
+    r, *_ = make_runner(session_factory)
+
+    async def nothing():
+        return None
+
+    task = asyncio.create_task(nothing())
+    await asyncio.sleep(0)
+    assert task.done()
+    r._tasks.add(task)
+    asyncio.get_running_loop().call_soon(r._tasks.discard, task)  # seperti done callback yang belum sempat jalan
+    drain = r._drain_tasks()
+    drain.send(None)  # memberi giliran ke event loop, bukan berputar terus
+    drain.close()

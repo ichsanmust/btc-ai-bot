@@ -373,3 +373,66 @@ async def test_hour_check_cut_off_by_a_stop_counts_as_missed(rig):
         await rig.r._hour_close(T0 + 5)
     with rig.sf() as s:
         assert get_state(s, runner_mod.HOUR_CHECKED) is None
+
+
+async def spin():
+    for _ in range(40):
+        await asyncio.sleep(0)
+
+
+def hours(ai):
+    return [c for c in ai.calls if c[0] == "hour"]
+
+
+async def test_checks_wait_for_the_first_price_after_a_start(rig):
+    rig.r._price_ts = rig.r._price_at = T0 - 3  # start selesai, harga pertama belum datang
+    rig.t = T0 + 5
+    hour = asyncio.create_task(rig.r._hour_step(T0 + 5))
+    planner = asyncio.create_task(rig.r._planner_step(T0 + 8))
+    await spin()
+    assert not hour.done() and not planner.done()
+    rig.ag.answers.append(plan(LONG))
+    for i in range(9, 13):
+        await rig.price(PRICE, T0 + i)
+        await spin()
+    assert await hour is not False and await planner is not False
+    assert len(hours(rig.r.ai)) == 1 and len(rig.ag.calls) == 1
+
+
+async def test_catch_up_held_by_a_price_gap_leaves_the_next_hour_to_its_own_check(rig):
+    with rig.sf() as s:
+        set_state(s, runner_mod.HOUR_CHECKED, T0 - 3600)
+    await rig.price(PRICE, T0 + 20)
+    catch_up = asyncio.create_task(rig.r._catch_up_hour(T0 + 20))
+    await spin()
+    await rig.price(PRICE, T0 + 21)
+    await spin()
+    rig.t = T0 + 3605
+    regular = asyncio.create_task(rig.r._hour_step(rig.t))
+    await spin()
+    rig.feed.candles["Min1"] = flat("Min1", T0, T0 + 3620, PRICE)
+    for i in range(6, 14):
+        await rig.price(PRICE, T0 + 3600 + i)
+        await spin()
+    await asyncio.gather(catch_up, regular)
+    await spin()
+    assert len(hours(rig.r.ai)) == 1
+    with rig.sf() as s:
+        assert get_state(s, runner_mod.HOUR_CHECKED) == T0 + 3600
+
+
+@pytest.mark.parametrize("filled,asked", [(15, 0), (-600, 1)])
+async def test_catch_up_does_not_judge_a_position_opened_in_this_hour(rig, filled, asked):
+    with rig.sf() as s:
+        set_state(s, runner_mod.HOUR_CHECKED, T0 - 3600)
+    rig.r.ai_broker.open(order(sl=99_000.0, tp=103_000.0), "FIRST", 24, T0 + filled)
+    await rig.price(PRICE, T0 + 25)
+    catch_up = asyncio.create_task(rig.r._catch_up_hour(T0 + 25))
+    await spin()
+    for i in range(26, 32):
+        await rig.price(PRICE, T0 + i)
+        await spin()
+    await catch_up
+    assert len(hours(rig.r.ai)) == asked
+    with rig.sf() as s:
+        assert get_state(s, runner_mod.HOUR_CHECKED) == T0

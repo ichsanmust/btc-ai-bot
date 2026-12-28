@@ -13,7 +13,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from sqlalchemy import and_, or_, text
+from sqlalchemy import and_, func, or_, text
 from sqlalchemy.orm import defer
 
 from bot import auth, diagnostics, env_settings, llm_connections
@@ -32,7 +32,7 @@ from bot.models import (Account, AIDecision, Counterfactual, EquitySnapshot, Pap
 from bot.performance import account_flows, performance_summary, period_bounds
 from bot.settings_store import (PeriodBlocked, current_period, get_state, load_settings, save_settings,
                                 start_new_period)
-from bot.timeutil import wib_day_start
+from bot.timeutil import fmt_wib, wib_day_start
 from bot.web.process import build_process
 from bot.web.status import NO_AI_TEXT, build_status, planner_day, planner_info, planner_total
 
@@ -108,6 +108,23 @@ def plan_outcomes(s, ids: list[int]) -> dict[int, dict]:
         if row.decision_id not in best or rank(row) > rank(best[row.decision_id]):
             best[row.decision_id] = row
     return {k: {f: scenario_dict(row)[f] for f in ("state", "end_text", "trade_id")} for k, row in best.items()}
+
+
+def kept_plans(s, keeps: list[AIDecision]) -> dict[int, dict]:
+    """KEEP yang meneruskan rencana: jam rencana itu ditulis. Tanpa isi bila skenarionya sudah berakhir saat AI
+    menjawab, jadi tidak ada yang diteruskan."""
+    if not keeps:
+        return {}
+    plans = (s.query(AIDecision.id, AIDecision.ts, func.max(PlanScenario.renewed_ts))
+             .join(PlanScenario, PlanScenario.decision_id == AIDecision.id)
+             .filter(AIDecision.id < max(d.id for d in keeps), AIDecision.status == "ACCEPTED")
+             .group_by(AIDecision.id, AIDecision.ts).order_by(AIDecision.id).all())
+    out = {}
+    for d in keeps:
+        plan = next((p for p in reversed(plans) if p[0] < d.id), None)
+        if plan is not None and plan[2] >= d.ts:  # KEEP memperpanjang skenarionya
+            out[d.id] = {"state": "KEPT", "plan_at": fmt_wib(plan[1])[11:16]}
+    return out
 
 
 def event_dict(e: TradeEvent) -> dict:
@@ -464,6 +481,7 @@ async def get_decisions(request: Request, agent: str | None = None, status: str 
             q = q.filter(or_(AIDecision.ts < last.ts, and_(AIDecision.ts == last.ts, AIDecision.id < last.id)))
         rows = q.order_by(AIDecision.ts.desc(), AIDecision.id.desc()).limit(limit).all()
         outcomes = plan_outcomes(s, [d.id for d in rows if d.role == "PLAN"])
+        outcomes |= kept_plans(s, [d for d in rows if d.role == "PLAN" and d.action == "KEEP"])
         return [decision_dict(d) | ({"outcome": outcomes.get(d.id)} if d.role == "PLAN" else {}) for d in rows]
 
 

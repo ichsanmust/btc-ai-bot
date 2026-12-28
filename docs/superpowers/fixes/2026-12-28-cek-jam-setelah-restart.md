@@ -13,6 +13,9 @@ Jadwal per jam dihitung dari waktu bot selesai menyala (`next_boundary`), jadi p
 ## Perbaikan
 
 - `bot/engine/runner.py`: `_catch_up_hour` dijalankan saat start. Pergantian jam yang terakhir selesai diperiksa disimpan di `bot_state` (`hour_check_ts`), ditulis setelah ceknya selesai.
+- `_hour_step` dan `_planner_step` menunggu harga pertama setelah start. Sebelumnya cek dilewati bila harga itu datang beberapa detik setelah jadwalnya.
+- Susulan dihentikan bila harga putus sampai lewat 15 menit, dan tidak menilai posisi yang baru dibuka di jam yang sama.
+- `_drain_tasks` (`runner.py`) dan `drain` (`ai_runner.py`) memberi giliran ke event loop. Sebelumnya `stop()` bisa berputar tanpa henti bila tugas latar selesai tepat saat bot dihentikan, dan batas 10 detiknya tidak sempat jalan. Ditemukan dari test yang menggantung; belum diketahui pernah terjadi di VPS.
 - `bot/engine/trigger_watcher.py`: batas susulan `HOUR_CATCH_UP_S` 15 menit, terdaftar di `bot/rules.py`.
 
 ## Dampak ke trading
@@ -22,7 +25,7 @@ Jadwal per jam dihitung dari waktu bot selesai menyala (`next_boundary`), jadi p
 
 ## Verifikasi
 
-`tests/test_planner_runner.py`: susulan saat start tepat setelah, 20 detik, dan 10 menit setelah jamnya; tidak diulang bila sudah diperiksa; tidak dijalankan bila lebih dari 15 menit; cek yang terputus dianggap terlewat.
+`tests/test_planner_runner.py`: susulan saat start tepat setelah, 20 detik, dan 10 menit setelah jamnya; tidak diulang bila sudah diperiksa; tidak dijalankan bila lebih dari 15 menit; cek yang terputus dianggap terlewat; harga pertama yang terlambat; harga putus saat susulan; posisi yang baru dibuka tidak dinilai. Review terpisah menemukan 4 hal kecil, semuanya diperbaiki.
 
 ## Rollback
 

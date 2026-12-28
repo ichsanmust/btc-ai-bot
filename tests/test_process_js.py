@@ -245,8 +245,10 @@ def test_plan_status_says_what_became_of_the_scenario(js):
       const of = (outcome, status = "ACCEPTED") => { const p = planStatus({status, outcome}); return p && [p.badge, p.label, p.note]; };
       return [of({state: "ENTERED", trade_id: 18}), of({state: "WAITING"}), of({state: "ARMED"}),
         of({state: "DROPPED", end_text: "bot dimulai ulang"}), of({state: "EXPIRED", end_text: null}),
-        of(null), of(null, "REJECTED"), of(undefined, "NO_ACTION")];
+        of(null), of(null, "REJECTED"), of(undefined, "NO_ACTION"),
+        of({state: "KEPT", plan_at: "17:00"}, "NO_ACTION")];
     """)
     assert out == [["ACCEPTED", "Jadi posisi #18", ""], ["OPEN", "Menunggu", ""], ["OPEN", "Menunggu", ""],
                    ["NO_ACTION", "Berakhir", "Berakhir tanpa posisi: bot dimulai ulang"],
-                   ["NO_ACTION", "Berakhir", "Berakhir tanpa posisi: kedaluwarsa"], None, None, None]
+                   ["NO_ACTION", "Berakhir", "Berakhir tanpa posisi: kedaluwarsa"], None, None, None,
+                   ["NO_ACTION", "Diteruskan", "Rencana pukul 17:00 tetap dipakai"]]
