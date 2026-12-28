@@ -20,19 +20,25 @@ class DayState:
 
 
 RESET_KEY = "brake_reset_ts"
-NOTIFIED_KEYS = ("brakes_notified", "brakes_notified_AIP")  # per akun AI (AIRunner._key)
+NOTIFIED_KEY = "brakes_notified"
+AI_ACCOUNTS = ("AI", "AIP")
 
 
-def reset_brakes(session: Session, now: int) -> None:
-    """Manual reset (paper test): only trades after `now` count toward the brakes and the SL cooldown.
-    Applies to every AI account. Clears the once-per-day brake notices so a brake hit again today is announced again."""
-    set_state(session, RESET_KEY, now)
-    for key in NOTIFIED_KEYS:
-        set_state(session, key, None)
+def _key(name: str, account: str) -> str:
+    """Kunci bot_state per akun; akun AI memakai nama lama. Harus sama dengan AIRunner._key."""
+    return name if account == "AI" else f"{name}_{account}"
+
+
+def reset_brakes(session: Session, now: int, accounts: tuple[str, ...] = AI_ACCOUNTS) -> None:
+    """Manual reset (paper test): only trades after `now` count toward the brakes and the SL cooldown of `accounts`.
+    Clears their once-per-day brake notices so a brake hit again today is announced again."""
+    for account in accounts:
+        set_state(session, _key(RESET_KEY, account), now)
+        set_state(session, _key(NOTIFIED_KEY, account), None)
 
 
 def load_day_state(session: Session, account: str, now: int) -> DayState:
-    reset_ts = get_state(session, RESET_KEY)
+    reset_ts = get_state(session, _key(RESET_KEY, account))
     day0 = max(wib_day_start(now), reset_ts or 0)
     entries = (
         session.query(Trade).filter(Trade.account == account, Trade.created_ts >= day0).count()

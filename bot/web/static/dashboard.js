@@ -455,7 +455,7 @@ function renderPicked() {
   }
   renderAI(view.state.positions[picked()]);
   renderZones();
-  renderBrake();
+  renderBrakes();
 }
 
 function usd(v, sign = false) {
@@ -540,42 +540,56 @@ function renderAccounts() {
   renderLiveR();
 }
 
-function renderBrake() {
-  const b = view.state.brakes[picked()];
-  $("brake-title").textContent = `Daily Brake ${accountLabel(picked())}`;
-  $("brake-head").textContent = `reset ${fmtWib(b.reset_ts)} WIB`;
+/** Kedua kartu selalu tampil, tidak mengikuti pilihan akun. */
+function renderBrakes() {
+  for (const account of Object.keys(view.state.brakes)) renderBrake(account);
+}
+
+function brakeNote(b, account) {
+  if (b.stopped) {
+    return el("p", { class: "error brake-stop", text: `Berhenti total: total hasil sudah mencapai ${fmtNum(b.stop_total_r, 0)}R. `
+      + "AI Perencana tidak membuka posisi baru, juga setelah Daily Brake di-reset." });
+  }
+  if (account === "AIP" && !view.state.planner.switched_on) {
+    return el("p", { class: "muted brake-stop", text: "AI Perencana belum dinyalakan di Setting." });
+  }
+  return null;
+}
+
+function renderBrake(account) {
+  const b = view.state.brakes[account];
+  $(`brake-head-${account}`).textContent = `reset ${fmtWib(b.reset_ts)} WIB`;
   const pnl = b.realized_today_pct;
-  const body = $("brake-body");
+  const body = $(`brake-body-${account}`);
   body.className = "sec-body";
-  body.replaceChildren(kv([
+  body.replaceChildren(...[kv([
     ["Entry hari ini", `${b.entries} / ${b.max_entries}`],
     ["Rugi berturut", `${b.losing_streak} / ${b.max_losing_streak}`],
     ["PnL hari ini", el("span", {},
       el("span", { class: pnl > 0 ? "up" : pnl < 0 ? "down" : "", text: `${pnl > 0 ? "+" : ""}${fmtNum(pnl, 2)}%` }),
       ` / ${fmtNum(-b.max_daily_loss_pct, 0)}%`)],
     ...(b.total_r == null ? [] : [["Total hasil", el("span", {}, fmtR(b.total_r), ` / ${fmtNum(b.stop_total_r, 0)}R`)]]),
-  ]), ...(b.stopped ? [el("p", { class: "error brake-stop", text: `Berhenti total: total hasil sudah mencapai ${fmtNum(b.stop_total_r, 0)}R. `
-    + "AI Perencana tidak membuka posisi baru, juga setelah Daily Brake di-reset." })] : []),
+  ]), brakeNote(b, account),
   el("div", { class: "brake-actions" },
-    el("button", { class: "btn", type: "button", text: "Reset Daily Brake", onclick: resetBrake }),
-    el("span", { id: "brake-msg", class: "error", role: "alert" })));
+    el("button", { class: "btn", type: "button", text: "Reset Daily Brake",
+      "aria-label": `Reset Daily Brake ${accountLabel(account)}`, onclick: (ev) => resetBrake(ev, account) }),
+    el("span", { id: `brake-msg-${account}`, class: "error", role: "alert" }))].filter(Boolean));
 }
 
-async function resetBrake(ev) {
+async function resetBrake(ev, account) {
   const btn = ev.currentTarget;
-  if (!await confirmDialog("Reset Daily Brake?", "Berlaku untuk kedua akun AI, yaitu AI dan AI Perencana. "
-    + "Entry, rugi berturut, rugi harian, dan cooldown SL dihitung ulang dari sekarang. "
-    + "Berhenti total -10R milik AI Perencana tidak ikut di-reset. Setting dan riwayat trade tidak berubah.", "Reset")) return;
+  const text = account === "AIP"
+    ? "Entry, rugi berturut, dan rugi harian AI Perencana dihitung ulang dari sekarang. Berhenti total -10R tidak ikut di-reset. Akun AI tidak berubah."
+    : "Entry, rugi berturut, rugi harian, dan cooldown SL akun AI dihitung ulang dari sekarang. AI Perencana tidak berubah.";
+  if (!await confirmDialog(`Reset Daily Brake ${accountLabel(account)}?`, `${text} Setting dan riwayat trade tidak berubah.`, "Reset")) return;
   btn.disabled = true;
   try {
-    view.state.brakes = await api("/api/brakes/reset", { body: {} });
-    renderBrake();
+    view.state.brakes = await api(`/api/brakes/reset?account=${account}`, { body: {} });
+    renderBrakes();
     renderHeadline(view.state.positions[picked()]);
   } catch (e) {
     btn.disabled = false;
-    const msg = $("brake-msg");
-    msg.className = "error";
-    msg.textContent = `Gagal: ${e.message}`;
+    $(`brake-msg-${account}`).textContent = `Gagal: ${e.message}`;
   }
 }
 

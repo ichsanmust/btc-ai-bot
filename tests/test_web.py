@@ -671,9 +671,9 @@ def test_guard_text_uses_stored_detail(rig, sf, monkeypatch):
 
 
 def test_brake_reset_needs_login_and_origin(rig):
-    assert rig.client.post("/api/brakes/reset", headers=ORIGIN).status_code == 401
+    assert rig.client.post("/api/brakes/reset?account=AI", headers=ORIGIN).status_code == 401
     login(rig.client)
-    assert rig.client.post("/api/brakes/reset", headers={"Origin": "http://evil.example"}).status_code == 403
+    assert rig.client.post("/api/brakes/reset?account=AI", headers={"Origin": "http://evil.example"}).status_code == 403
 
 
 def test_brake_reset_clears_counters_and_announces(rig, monkeypatch):
@@ -683,14 +683,26 @@ def test_brake_reset_clears_counters_and_announces(rig, monkeypatch):
     rig.ai_broker.close(a.id, 99_700.0, NOW + 200)  # loss today
     before = rig.client.get("/api/state").json()["brakes"]["AI"]
     assert before["entries"] == 1 and before["losing_streak"] == 1
-    r = rig.client.post("/api/brakes/reset", headers=ORIGIN)
+    r = rig.client.post("/api/brakes/reset?account=AI", headers=ORIGIN)
     assert r.status_code == 200
     ai = r.json()["AI"]
     assert set(r.json()) == {"AI", "AIP"}
     assert ai["entries"] == 0 and ai["losing_streak"] == 0 and ai["realized_today_pct"] == 0
     after = rig.client.get("/api/state").json()["brakes"]
     assert after == r.json()
-    assert len(rig.runner.notifier.sent) == 1 and rig.runner.notifier.sent[0].startswith("Daily Brake di-reset dari web\n")
+    assert len(rig.runner.notifier.sent) == 1 and rig.runner.notifier.sent[0].startswith("Daily Brake AI di-reset dari web\n")
+
+
+def test_brake_reset_of_the_planner_only(rig, monkeypatch):
+    login(rig.client)
+    monkeypatch.setattr(api, "_now", lambda: NOW + 1000)
+    a = rig.ai_broker.open(order(), "FIRST", 24, NOW + 100, price=100_000.0)
+    rig.ai_broker.close(a.id, 99_700.0, NOW + 200)
+    got = rig.client.post("/api/brakes/reset?account=AIP", headers=ORIGIN).json()
+    assert got["AI"]["entries"] == 1 and got["AIP"]["entries"] == 0
+    assert rig.runner.notifier.sent[0].startswith("Daily Brake AI Perencana di-reset dari web\n")
+    for query in ("?account=T1", ""):
+        assert rig.client.post(f"/api/brakes/reset{query}", headers=ORIGIN).status_code == 422
 
 
 def test_static_files_are_revalidated(rig):

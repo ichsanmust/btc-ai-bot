@@ -760,9 +760,9 @@ body:has(.price-chg.down) .nav-pricewrap::before {
   .dash .col-main, .dash .col-side { display: contents; }
   .dash > .col-main > *, .dash > .col-side > * { grid-column: 1 / -1; }
   .dash .chart-sec { order: 1; }
-  .dash > .col-side > .area-ai { order: 2; grid-column: 1; }
-  .dash > .col-side > .area-brake { order: 3; grid-column: 2; }
-  .dash > .col-side > .area-ai[hidden] + .area-brake { grid-column: 1 / -1; }
+  .dash > .col-side > .area-ai { order: 2; }
+  .dash > .col-side > .area-brake { order: 3; grid-column: 1; }
+  .dash > .col-side > .brake-plan { grid-column: 2; }
   .dash .area-accounts { order: 4; }
   .dash .area-activity { order: 5; }
   .headline { grid-template-columns: 1fr 1fr; }

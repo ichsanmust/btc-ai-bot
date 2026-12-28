@@ -18,7 +18,7 @@ from sqlalchemy import and_, or_, text
 from bot import auth, diagnostics, env_settings, llm_connections
 from bot.auth import LoginFailed, LoginLocked, check_origin, require_user
 from bot.broker import ACTIVE
-from bot.daily_brake import load_day_state, reset_brakes
+from bot.daily_brake import AI_ACCOUNTS, load_day_state, reset_brakes
 from bot.guard_text import GUARD_REASON_ID, explain_guard_reason, format_number
 from bot.exits import CLOSE_KINDS
 from bot.events import activity
@@ -562,20 +562,27 @@ async def post_trade_cancel(request: Request, trade_id: int):
     return {"ok": True}
 
 
-BRAKE_RESET_TEXT = ("Daily Brake di-reset dari web\nEntry, rugi berturut, rugi harian, "
-                    "dan cooldown SL dihitung ulang dari sekarang.")
+BRAKE_RESET_TEXT = {
+    "AI": "Daily Brake AI di-reset dari web\nEntry, rugi berturut, rugi harian, dan cooldown SL dihitung ulang dari "
+          "sekarang.",
+    "AIP": f"Daily Brake {PLANNER} di-reset dari web\nEntry, rugi berturut, dan rugi harian dihitung ulang dari "
+           f"sekarang. Berhenti total {STOP_TOTAL_R:g}R tidak ikut di-reset.",
+}
 
 
 @router.post("/brakes/reset", dependencies=mutating)
-async def post_brakes_reset(request: Request):
+async def post_brakes_reset(request: Request, account: str):
+    """Satu akun saja; akun AI yang lain tidak berubah."""
+    if account not in AI_ACCOUNTS:
+        raise HTTPException(422, "account: harus AI atau AIP")
     st = request.app.state
     now = _now()
     with st.session_factory() as s:
-        reset_brakes(s, now)
+        reset_brakes(s, now, (account,))
         brakes = _all_brakes(s, st.runner, now)
-    st.hub.publish("activity", activity("Daily Brake", BRAKE_RESET_TEXT, now, "warn"))
+    st.hub.publish("activity", activity("Daily Brake", BRAKE_RESET_TEXT[account], now, "warn", account=account))
     try:
-        await st.runner.notifier.send(BRAKE_RESET_TEXT)
+        await st.runner.notifier.send(BRAKE_RESET_TEXT[account])
     except Exception:  # Telegram trouble must not fail the reset
         log.warning("brake reset notice failed", exc_info=True)
     return brakes
