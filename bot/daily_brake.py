@@ -20,13 +20,15 @@ class DayState:
 
 
 RESET_KEY = "brake_reset_ts"
+NOTIFIED_KEYS = ("brakes_notified", "brakes_notified_AIP")  # per akun AI (AIRunner._key)
 
 
 def reset_brakes(session: Session, now: int) -> None:
     """Manual reset (paper test): only trades after `now` count toward the brakes and the SL cooldown.
-    Clears the once-per-day brake notices so a brake hit again today is announced again."""
+    Applies to every AI account. Clears the once-per-day brake notices so a brake hit again today is announced again."""
     set_state(session, RESET_KEY, now)
-    set_state(session, "brakes_notified", None)
+    for key in NOTIFIED_KEYS:
+        set_state(session, key, None)
 
 
 def load_day_state(session: Session, account: str, now: int) -> DayState:

@@ -1,0 +1,235 @@
+"""BotRunner dengan AI Perencana: jadwal 15 menit, celah harga, pemulihan, dan akun lain yang tidak terganggu."""
+import asyncio
+
+import pytest
+
+from bot.broker import PaperBroker
+from bot.config import Env
+from bot.engine import runner as runner_mod
+from bot.engine.planner import PlannerRunner
+from bot.market.types import Candle, Funding
+from bot.models import Account, EquitySnapshot, PlanScenario, Trade
+from bot.settings_store import save_settings
+from tests.test_ai_runner import FakeAgent, FakePM, RecHub, RecNotifier, manage, until
+from tests.test_planner import LONG, PlanMarket, plan
+from tests.test_runner import FEES, PRICE, RecAI, STEP, flat, make_runner, order, reload, set_last_tick, wait_synced
+
+T0 = 1_797_008_400  # pergantian jam
+Q = 900
+
+
+class Rig:
+    def __init__(self, sf, monkeypatch, ai=None):
+        self.sf, self.t = sf, T0
+        monkeypatch.setattr(runner_mod, "_now", lambda: self.t)
+
+        async def sleep(s):
+            self.t += s
+            await asyncio.sleep(0)
+
+        monkeypatch.setattr(runner_mod, "_sleep", sleep)
+        with sf() as s:
+            save_settings(s, {"planner_enabled": True, "llm_model": "m"})
+        self.broker, self.ag, self.pm = PaperBroker("AIP", sf, FEES), FakeAgent(), FakePM()
+        self.notifier, self.hub = RecNotifier(), RecHub()
+        self.planner = PlannerRunner(sf, self.broker, self.ag, self.pm, self.notifier, self.hub, PlanMarket(),
+                                     Env(_env_file=None, liq_buffer_pct=0.2, mmr_fallback=0.004))
+        self.r, self.feed, *_ = make_runner(sf, ai=ai, planner=self.planner, planner_broker=self.broker)
+        self.planner.trace = self.r.trace
+
+    async def price(self, price, t):
+        self.t = max(self.t, t)
+        await self.r.on_price(price, t)
+
+    async def step(self, t, price=None):
+        """Langkah 15 menit, dengan harga live berikutnya yang ditunggunya."""
+        self.t = max(self.t, t)
+        task = asyncio.create_task(self.r._planner_step(t))
+        for _ in range(20):
+            await asyncio.sleep(0)
+        if not task.done():
+            await self.price(price or self.r.price, t + 1)
+        out = await asyncio.wait_for(task, 1)
+        for _ in range(20):
+            await asyncio.sleep(0)
+            if self.r._tasks:  # jawaban AI menunggu harga live berikutnya
+                await self.price(self.r.price, self.t + 1)
+        return out
+
+    def states(self):
+        with self.sf() as s:
+            return [(x.state, x.end_reason) for x in s.query(PlanScenario).order_by(PlanScenario.id)]
+
+
+@pytest.fixture
+def rig(session_factory, monkeypatch):
+    return Rig(session_factory, monkeypatch)
+
+
+async def test_plan_and_entry_through_the_15m_job(rig):
+    rig.ag.answers.append(plan(LONG))
+    await rig.price(PRICE + 100, T0 + 1)
+    assert await rig.step(T0 + 8) is runner_mod.PENDING
+    assert len(rig.planner.scenarios) == 1
+    for t, p in ((T0 + 40, 99_700.0), (T0 + 90, 99_900.0)):
+        await rig.price(p, t)
+    for t in range(T0 + 140, T0 + Q, 50):
+        await rig.price(100_050.0, t)
+    rig.feed.candles["Min15"] = [Candle(T0 - Q, PRICE, PRICE, PRICE, PRICE, 1.0),
+                                 Candle(T0, 100_100, 100_100, 99_700, 100_050, 1.0),
+                                 Candle(T0 + Q, 100_050, 100_050, 100_050, 100_050, 1.0)]
+    await rig.step(T0 + Q + 8)
+    t = rig.broker.active_trade()
+    assert t is not None and (t.account, t.category) == ("AIP", "PLAN") and len(rig.ag.calls) == 1
+    assert rig.r.trace.snapshot()["jobs"]["15m"]["ok"] is True
+
+
+async def test_switched_off_is_idle(rig):
+    with rig.sf() as s:
+        save_settings(s, {"planner_enabled": False})
+    await rig.price(PRICE, T0 + 1)
+    assert await rig.r._planner_step(T0 + 8) is runner_mod.IDLE and rig.ag.calls == []
+    rig.r._job_done("15m", True, quiet=True)
+    snap = rig.r.trace.snapshot()
+    assert snap["jobs"]["15m"]["ok"] is True and snap["events"] == []
+
+
+async def test_without_a_planner(session_factory):
+    r, *_ = make_runner(session_factory)
+    assert list(r.ai_engines()) == ["AI"] and await r._planner_step(T0) is runner_mod.IDLE
+
+
+async def test_price_gap_drops_scenarios_and_asks_again(rig):
+    rig.ag.answers.append(plan(LONG))
+    await rig.price(PRICE + 100, T0 + 1)
+    await rig.step(T0 + 8)
+    assert len(rig.planner.scenarios) == 1
+    rig.feed.candles["Min1"] = flat("Min1", T0, T0 + 400, PRICE + 100)
+    await rig.price(PRICE + 100, T0 + 300)
+    await wait_synced(rig.r)
+    assert rig.planner.scenarios == [] and rig.states() == [("DROPPED", "data harga putus")]
+    assert rig.planner.gaps == 1 and rig.r.ai.gaps == 1
+    rig.ag.answers.append(plan(LONG))
+    for t in range(T0 + 340, T0 + Q + 1, 50):
+        await rig.price(PRICE + 100, t)
+    await rig.step(T0 + Q + 8)
+    assert [c["trigger"] for c in rig.ag.calls] == ["HOUR_CLOSE", "PLAN_START"]
+
+
+async def test_start_forgets_old_scenarios(rig):
+    rig.ag.answers.append(plan(LONG))
+    await rig.price(PRICE + 100, T0 + 1)
+    await rig.step(T0 + 8)
+    rig.r._drop_scenarios("bot dimulai ulang")
+    assert rig.states() == [("DROPPED", "bot dimulai ulang")]
+
+
+async def test_added_position_hit_by_sl_while_the_bot_was_down(rig):
+    t = rig.broker.open(order(sl=99_000.0, tp=110_000.0), "PLAN", 24, T0 - 7200)
+    first = t.fill_price
+    rig.broker.add(t.id, 101_000.0, 100_500.0, 5, 80_000.0, T0 - 3600)
+    set_last_tick(rig.sf, T0)
+    rig.feed.candles["Min1"] = flat("Min1", T0, T0 + 300, 101_000.0) + [
+        Candle(T0 + 300, 101_000, 101_000, 100_400, 100_600, 1.0)]
+    await rig.r.recover(T0 + 400)
+    x = reload(rig.sf, t.id)
+    assert (x.status, x.exit_reason, x.qty_open) == ("CLOSED", "SL", 0.0)
+    gross = (x.exit_price - first) * t.qty + (x.exit_price - 101_000 * (1 + FEES.slippage_pct / 100)) * t.qty / 2
+    assert x.r_multiple == pytest.approx((gross - x.fees_usdt) / t.risk_usdt, abs=1e-6)
+    note = [d for ty, d in rig.r.hub.msgs if ty == "activity"]
+    assert note[-1]["account"] == "AIP" and "saat bot mati" in note[-1]["text"]
+
+
+async def test_funding_equity_and_fees_cover_the_account(rig):
+    t = rig.broker.open(order(sl=99_000.0, tp=110_000.0), "PLAN", 24, T0)
+    rig.r.price = PRICE
+    rig.r._settle(Funding(0.001, T0 + 10), PRICE, T0 + 10)
+    assert reload(rig.sf, t.id).funding_usdt == pytest.approx(0.001 * PRICE * t.qty)
+    await rig.r._equity_step(T0 + 20)
+    with rig.sf() as s:
+        assert {x.account for x in s.query(EquitySnapshot)} == {"AI", "AIP", "T1"}
+    rig.r.apply_env_settings({"taker_fee_pct": 0.5})
+    assert rig.broker.fees.taker_pct == 0.5
+
+
+async def test_planner_errors_do_not_reach_other_accounts(rig):
+    async def boom(*a):
+        raise RuntimeError("x")
+
+    def bang(*a):
+        raise RuntimeError("x")
+
+    rig.planner.on_tick = rig.planner.on_hour_trail = boom
+    rig.planner.drop_scenarios = bang
+    await rig.price(PRICE, T0 + 1)
+    rig.feed.candles["Min1"] = flat("Min1", T0, T0 + 400)
+    await rig.price(PRICE, T0 + 300)
+    await wait_synced(rig.r)
+    assert [c[0] for c in rig.r.ai.calls].count("tick") == 2
+    task = asyncio.create_task(rig.r._hour_close(T0 + 305))
+    for _ in range(20):
+        await asyncio.sleep(0)
+    await rig.price(PRICE, T0 + 310)
+    await asyncio.wait_for(task, 1)
+    assert rig.r.ai.calls[-1][0] == "hour"
+
+
+async def test_a_stuck_ai_account_does_not_hold_the_planner(session_factory, monkeypatch):
+    gate = asyncio.Event()
+
+    class Stuck(RecAI):
+        async def on_hour_close(self, now, price):
+            await gate.wait()
+
+    rig = Rig(session_factory, monkeypatch, ai=Stuck())
+    await rig.price(PRICE + 100, T0 + 1)
+    hour = asyncio.create_task(rig.r.ai.on_hour_close(T0 + 5, PRICE))
+    rig.ag.answers.append(plan(LONG))
+    await rig.step(T0 + 8)
+    assert len(rig.planner.scenarios) == 1 and not hour.done()
+    gate.set()
+    await hour
+
+
+async def test_position_is_still_managed_when_candles_fail(rig):
+    rig.broker.open(order(sl=99_000.0, tp=110_000.0), "PLAN", 24, T0)
+    await rig.price(PRICE, T0 + 1)
+    rig.pm.answers.append(manage("HOLD"))
+    await rig.step(T0 + 8)
+    assert [c["trigger"] for c in rig.pm.calls] == ["M15_CLOSE"]
+
+
+async def test_ai_and_planner_may_hold_opposite_positions(rig):
+    rig.broker.open(order(sl=99_000.0, tp=110_000.0), "PLAN", 24, T0)
+    rig.r.ai_broker.open(order(side="SHORT", sl=101_000.0, tp=97_000.0), "FIRST", 24, T0)
+    with rig.sf() as s:
+        assert s.query(Trade).filter(Trade.status == "OPEN").count() == 2
+        assert s.get(Account, "AIP").balance == s.get(Account, "AI").balance == 1000
+
+
+@pytest.mark.parametrize("part", ["replay_candle", "changed_ts"])
+async def test_broken_planner_recovery_does_not_stop_other_accounts(rig, monkeypatch, part):
+    rig.broker.open(order(), "PLAN", 24, T0 - 60)
+    ids = [b.open(order(), "FIRST", 24, T0 - 60).id for b in (rig.r.ai_broker, rig.r.t1_broker)]
+    set_last_tick(rig.sf, T0)
+
+    def boom(*a):
+        raise RuntimeError("x")
+    monkeypatch.setattr(rig.broker, part, boom)
+    monkeypatch.setattr(rig.planner, "publish_position", boom)
+    rig.feed.candles["Min1"] = flat("Min1", T0, T0 + 120) + [Candle(T0 + 120, PRICE, PRICE, 99_400, PRICE, 1.0)]
+    await rig.r.recover(T0 + 200)
+    assert [reload(rig.sf, i).exit_reason for i in ids] == ["SL", "SL"]
+    assert sum("AI Perencana gagal" in m for m in rig.r.notifier.sent) == 1
+
+
+async def test_late_context_does_not_undo_a_newer_atr(session_factory):
+    view = runner_mod.LiveMarketView(None, session_factory)
+
+    def bars(end, size):
+        return [Candle(end - (20 - i) * 3600, PRICE, PRICE + size, PRICE, PRICE, 1.0) for i in range(20)]
+    view._cache_atr(bars(T0, 700))
+    view._cache_atr(bars(T0 - 3600, 20))
+    assert view.atr1h() == pytest.approx(700)
+    view._cache_atr(bars(T0 + 3600, 300))
+    assert view.atr1h() == pytest.approx(300)

@@ -1,8 +1,9 @@
 // Kalimat biasa untuk kode aksi AI dan kejadian trade (dipakai di Dashboard dan Audit).
 const LABEL = {
   LONG: "Buka LONG", SHORT: "Buka SHORT", NO_TRADE: "Tidak masuk posisi",
-  HOLD: "Tahan posisi", TIGHTEN_SL: "Perketat SL", PARTIAL_CLOSE: "Tutup 50%", RELEASE_TP: "Lepas TP", CLOSE_NOW: "Tutup posisi",
-  PENDING: "Order dipasang", FILLED: "Posisi terisi", EXPIRED: "Order kedaluwarsa", CANCELLED: "Order dibatalkan",
+  HOLD: "Tahan posisi", TIGHTEN_SL: "Perketat SL", PARTIAL_CLOSE: "Tutup 50%", RELEASE_TP: "Lepas TP", CLOSE_NOW: "Tutup posisi", FAILED: "Gagal menjawab",
+  ADD: "Tambah posisi", REPLACE: "Rencana baru", KEEP: "Rencana dipertahankan", NONE: "Tidak ada peluang",
+  PENDING: "Order dipasang", FILLED: "Posisi terisi", ADDED: "Posisi ditambah", EXPIRED: "Order kedaluwarsa", CANCELLED: "Order dibatalkan",
   SL_MOVED: "SL dipindah", TP_RELEASED: "TP dilepas, trailing stop aktif", PARTIAL: "Sebagian posisi ditutup",
   SL: "Keluar, kena SL", TP: "Keluar, kena TP", TRAIL: "Keluar, kena trailing stop", LIQUIDATION: "Terlikuidasi",
   TIME: "Keluar, batas waktu habis", AI_CLOSE: "Ditutup AI", MANUAL: "Ditutup manual",
@@ -11,16 +12,21 @@ const LABEL = {
 const TRIGGER = {
   HOUR_CLOSE: "Cek per jam", EMERGENCY_MOVE: "Darurat: harga melawan", EMERGENCY_VOLUME: "Darurat: volume melonjak",
   EMERGENCY_NEAR_SL: "Darurat: dekat SL", STOP_HUNT: "Harga pulih setelah kena SL",
+  M15_CLOSE: "Cek tiap 15 menit", PLAN_MOVE: "Harga menjauh dari rencana", PLAN_START: "Rencana pertama",
 };
-const ROLE = { ENTRY: "Entry", REENTRY: "Entry ulang", MANAGE: "Jaga posisi" };
-const CATEGORY = { FIRST: "Entry pertama", REENTRY: "Entry ulang", FLIP: "Balik arah", T1: "T1", T1L: "T1-LONG" };
+const ROLE = { ENTRY: "Entry", REENTRY: "Entry ulang", MANAGE: "Jaga posisi", PLAN: "Rencana" };
+const CATEGORY = { FIRST: "Entry pertama", REENTRY: "Entry ulang", FLIP: "Balik arah", PLAN: "Skenario", T1: "T1", T1L: "T1-LONG" };
 const TRADE_STATUS = { PENDING: "Menunggu terisi", OPEN: "Terbuka", CLOSED: "Selesai", EXPIRED: "Kedaluwarsa", CANCELLED: "Dibatalkan" };
-const ACCOUNT = { AI: "AI", T1: "T1", T1L: "T1-LONG" };
+const ACCOUNT = { AI: "AI", AIP: "AI Perencana", T1: "T1", T1L: "T1-LONG" };
 
 export const triggerLabel = (code) => TRIGGER[code] || code;
 export const roleLabel = (code) => ROLE[code] || code;
 export const categoryLabel = (code) => CATEGORY[code] || code;
 export const tradeStatusLabel = (code) => TRADE_STATUS[code] || code;
+// Keadaan skenario AI Perencana (plan_scenarios.state).
+const SCENARIO = { WAITING: "Menunggu harga masuk zona", ARMED: "Menunggu konfirmasi 15 menit", ENTERED: "Jadi posisi",
+  REJECTED: "Ditolak Risk Guard", INVALID: "Batal", EXPIRED: "Kedaluwarsa", REPLACED: "Diganti", DROPPED: "Dihapus" };
+export const scenarioLabel = (code) => SCENARIO[code] || code;
 export const accountLabel = (code) => ACCOUNT[code] || code;
 
 // Versi pendek untuk badge "Keluar" di tabel Audit.
@@ -39,7 +45,7 @@ export function actionLabel(code) {
 /** "TIGHTEN_SL - alasan" atau "FILLED @ 95110.3" dari server jadi kalimat; teks lain (pesan Telegram) apa adanya. */
 export function activityText(text) {
   const m = /^([A-Z][A-Z_]*)(?: - ([\s\S]+)| @ ([\d.]+))?$/.exec(text || "");
-  if (!m || !LABEL[m[1]]) return text;
+  if (!m || !LABEL[m[1]]) return (text || "").replace(/\(([A-Z0-9_]+)\)/, (all, code) => (TRIGGER[code] ? `(${TRIGGER[code].toLowerCase()})` : all));
   if (m[3]) return `${LABEL[m[1]]} di ${Number(m[3]).toLocaleString("en-US", { minimumFractionDigits: 1 })}`;
   return m[2] ? `${LABEL[m[1]]}. ${m[2]}` : LABEL[m[1]];
 }

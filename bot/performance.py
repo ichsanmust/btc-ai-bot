@@ -1,4 +1,5 @@
 """Performance Tracker: R statistics and the "AI managed vs held" counterfactual."""
+import json
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass
 
@@ -6,9 +7,10 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from bot.broker import FeeConfig
+from bot.exits import CLOSE_KINDS
 from bot.market.types import Candle
 from bot.ai.agents import NOT_LLM
-from bot.models import Account, AIDecision, Counterfactual, PaperPeriod, Trade
+from bot.models import Account, AIDecision, Counterfactual, PaperPeriod, Trade, TradeEvent
 
 T1_EXPECTED = {"pf": 1.24, "win_rate": 32.2, "trades_per_month": 4.6, "avg_r": 0.165}
 # T1-LONG: backtest resmi 2020-01..2025-11, 174 trade (docs/superpowers/specs/2026-12-21-backtest-t1-long-design.md)
@@ -17,6 +19,9 @@ TARGET_TRADES = 50
 TARGET_PF = 1.2
 COMPARE_MIN_TRADES = 20  # AI dan T1 baru dibandingkan setelah masing-masing punya sebanyak ini
 ACTIONS = ("CLOSE_NOW", "PARTIAL_CLOSE", "TIGHTEN_SL", "RELEASE_TP")
+# Fee API futures MEXC, untuk melihat hasil paper bila order dikirim lewat API
+MEXC_TAKER_PCT = 0.08
+MEXC_MAKER_PCT = 0.06
 
 
 def account_flows(session: Session, account: str, period_id: int) -> dict:
@@ -60,6 +65,56 @@ def compute_stats(rs: list[float]) -> Stats:
         max_dd = min(max_dd, cum - peak)
     return Stats(n, 100.0 * sum(1 for r in rs if r > 0) / n, cum, cum / n,
                  gain / loss if loss > 0 else None, max_dd)
+
+
+def mexc_r(trade: Trade, events: Sequence[TradeEvent]) -> float | None:
+    """R of a closed trade with its fees replaced by MEXC's, rebuilt from its events (prices already carry slippage).
+    Maker: a filled LIMIT entry and a TP exit; everything else is taker. None when the events are incomplete."""
+    d = 1 if trade.side == "LONG" else -1
+    by_kind: dict[str, list[tuple[float, float]]] = {"FILLED": [], "ADDED": [], "PARTIAL": [], "CLOSE": []}
+    close_kind = None
+    for e in events:
+        kind = "CLOSE" if e.kind in CLOSE_KINDS else e.kind
+        if kind not in by_kind:
+            continue
+        if e.price is None:
+            return None
+        qty = 0.0  # entry pertama dan penutupan: dihitung dari ukuran posisi
+        if kind in ("ADDED", "PARTIAL"):
+            try:
+                qty = float(json.loads(e.detail)["qty"])
+            except (TypeError, ValueError, KeyError):
+                return None
+        if kind == "CLOSE":
+            close_kind = e.kind
+        by_kind[kind].append((e.price, qty))
+    if len(by_kind["FILLED"]) != 1 or len(by_kind["CLOSE"]) != 1 or not trade.risk_usdt:
+        return None
+    added, partial = by_kind["ADDED"], by_kind["PARTIAL"]
+    first_qty = trade.qty - sum(q for _, q in added)  # trade.qty sudah termasuk tambahan
+    entry_pct = MEXC_MAKER_PCT if trade.order_type == "LIMIT" else MEXC_TAKER_PCT
+    entries = [(by_kind["FILLED"][0][0], first_qty, entry_pct), *((p, q, MEXC_TAKER_PCT) for p, q in added)]
+    exit_pct = MEXC_MAKER_PCT if close_kind == "TP" else MEXC_TAKER_PCT
+    exits = [(p, q, MEXC_TAKER_PCT) for p, q in partial]
+    exits.append((by_kind["CLOSE"][0][0], trade.qty - sum(q for _, q in partial), exit_pct))
+    gross = d * (sum(p * q for p, q, _ in exits) - sum(p * q for p, q, _ in entries))
+    fees = sum(p * q * pct / 100 for p, q, pct in entries + exits)
+    return (gross - fees - trade.funding_usdt) / trade.risk_usdt
+
+
+def _avg_mexc_r(session: Session, trades: list[Trade]) -> dict[str, float | None]:
+    """Average mexc_r per AI account, from one query for all their events."""
+    mine = [t for t in trades if t.account in ("AI", "AIP")]
+    events: dict[int, list[TradeEvent]] = {}
+    q = session.query(TradeEvent).filter(TradeEvent.trade_id.in_([t.id for t in mine]))
+    for e in q.order_by(TradeEvent.ts, TradeEvent.id):
+        events.setdefault(e.trade_id, []).append(e)
+    rs: dict[str, list[float]] = {"AI": [], "AIP": []}
+    for t in mine:
+        r = mexc_r(t, events.get(t.id, []))
+        if r is not None:
+            rs[t.account].append(r)
+    return {account: sum(v) / len(v) if v else None for account, v in rs.items()}
 
 
 def simulate_hold(side: str, fill_price: float, qty: float, risk_usdt: float, sl: float, tp: float,
@@ -162,7 +217,7 @@ def period_bounds(session: Session, period_id: int | None) -> tuple[int | None, 
 
 def _llm(session: Session, period_id: int | None, ai_closed: int) -> dict:
     q = session.query(func.count(), func.sum(AIDecision.prompt_tokens), func.sum(AIDecision.completion_tokens)
-                      ).filter(AIDecision.model.notin_(NOT_LLM))  # tanpa memuat prompt
+                      ).filter(AIDecision.account == "AI", AIDecision.model.notin_(NOT_LLM))  # tanpa memuat prompt
     start, end = period_bounds(session, period_id)
     if start is not None:
         q = q.filter(AIDecision.ts >= start)
@@ -177,6 +232,7 @@ def _llm(session: Session, period_id: int | None, ai_closed: int) -> dict:
 def performance_summary(session: Session, period_id: int | None) -> dict:
     trades = _closed(session, period_id)
     ai = [t for t in trades if t.account == "AI"]
+    aip = [t for t in trades if t.account == "AIP"]
     t1 = [t for t in trades if t.account == "T1"]
     t1l = [t for t in trades if t.account == "T1L"]
 
@@ -185,11 +241,13 @@ def performance_summary(session: Session, period_id: int | None) -> dict:
 
     st = {"AI": stats(ai),
           **{f"AI_{c}": stats([t for t in ai if t.category == c]) for c in ("FIRST", "REENTRY")},
-          "T1": stats(t1), "T1L": stats(t1l)}
+          "AIP": stats(aip), "T1": stats(t1), "T1L": stats(t1l)}
+    for account, avg in _avg_mexc_r(session, trades).items():
+        st[account]["avg_r_mexc"] = avg
     ai_pf, t1_pf = st["AI"]["pf"], st["T1"]["pf"]
     return {
         "stats": st,
-        "equity_curve": {"AI": _curve(ai), "T1": _curve(t1), "T1L": _curve(t1l)},
+        "equity_curve": {"AI": _curve(ai), "AIP": _curve(aip), "T1": _curve(t1), "T1L": _curve(t1l)},
         "manage_vs_hold": _manage_vs_hold(session, period_id),
         "llm": _llm(session, period_id, len(ai)),
         "progress": {"ai_trades": len(ai), "target_trades": TARGET_TRADES, "ai_pf": ai_pf,

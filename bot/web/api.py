@@ -19,18 +19,21 @@ from bot import auth, diagnostics, env_settings, llm_connections
 from bot.auth import LoginFailed, LoginLocked, check_origin, require_user
 from bot.broker import ACTIVE
 from bot.daily_brake import load_day_state, reset_brakes
-from bot.guard_text import explain_guard_reason
+from bot.guard_text import GUARD_REASON_ID, explain_guard_reason, format_number
 from bot.exits import CLOSE_KINDS
 from bot.events import activity
 from bot.ai.agents import TREND_FILTER_MODEL
+from bot.engine import scenario
+from bot.engine.planner import NAME as PLANNER, STOP_TOTAL_R, describe
 from bot.market.feed import STEP, TF
-from bot.models import Account, AIDecision, Counterfactual, EquitySnapshot, PaperPeriod, Trade, TradeEvent
+from bot.models import (Account, AIDecision, Counterfactual, EquitySnapshot, PaperPeriod, PlanScenario, Trade,
+                        TradeEvent)
 from bot.performance import account_flows, performance_summary, period_bounds
 from bot.settings_store import (PeriodBlocked, current_period, get_state, load_settings, save_settings,
                                 start_new_period)
 from bot.timeutil import wib_day_start
 from bot.web.process import build_process
-from bot.web.status import build_status
+from bot.web.status import build_status, planner_day, planner_info, planner_total
 
 log = logging.getLogger(__name__)
 
@@ -77,7 +80,20 @@ def decision_dict(d: AIDecision) -> dict:
             "guard_detail": _loads(d.guard_detail),
             "guard_text": _guard_text(d), "parsed": _loads(d.parsed),
             "raw_response": (d.raw_response or "")[:RAW_MAX], "prompt_tokens": d.prompt_tokens,
-            "completion_tokens": d.completion_tokens, "latency_ms": d.latency_ms, "trade_id": d.trade_id}
+            "completion_tokens": d.completion_tokens, "latency_ms": d.latency_ms, "trade_id": d.trade_id,
+            "account": d.account}
+
+
+_SCENARIO_FIELDS = ("id", "ts", "renewed_ts", "side", "zone_low", "zone_high", "confirm_price", "stop_loss",
+                    "take_profit", "invalid_price", "reason", "state", "touched_ts", "ended_ts", "end_reason",
+                    "trade_id")
+
+
+def scenario_dict(row: PlanScenario) -> dict:
+    """end_reason berupa kode penolakan, atau sudah berupa kalimat."""
+    end = row.end_reason
+    return {k: getattr(row, k) for k in _SCENARIO_FIELDS} | {
+        "end_text": explain_guard_reason(end) if end in GUARD_REASON_ID else end}
 
 
 def event_dict(e: TradeEvent) -> dict:
@@ -93,13 +109,45 @@ def _decision_activity(d: AIDecision) -> dict:
     reason = (_loads(d.parsed) or {}).get("reason") or d.guard_reason or ""
     text_ = f"{d.action} - {reason}" if reason else d.action
     level = "warn" if d.status in ("REJECTED", "FAILED") else "info"
-    out = {"actor": d.agent, "text": text_, "ts": d.ts, "level": level, "trade_id": d.trade_id, "account": "AI"}
+    out = {"actor": d.agent, "text": text_, "ts": d.ts, "level": level, "trade_id": d.trade_id, "account": d.account}
     if d.guard_reason:
         out["guard_reason"] = d.guard_reason
         out["guard_text"] = _guard_text(d)
         detail = _loads(d.guard_detail)
         if detail:
             out["guard_detail"] = detail
+    return out
+
+
+def _scenario_activity(s, limit: int) -> list[dict]:
+    """Kejadian skenario yang tidak punya baris keputusan sendiri: zona tersentuh, batal, habis, ditolak, dihapus."""
+    row = PlanScenario
+    touched = s.query(row).filter(row.touched_ts.isnot(None)).order_by(row.touched_ts.desc(), row.id.desc())
+    ended = (s.query(row, AIDecision.status).join(AIDecision, AIDecision.id == row.decision_id)
+             .filter(row.state.in_((scenario.INVALID, scenario.EXPIRED, scenario.REJECTED, scenario.DROPPED)))
+             .order_by(row.ended_ts.desc(), row.id.desc()))
+
+    def item(ts: int, text_: str, **extra) -> dict:
+        return {"actor": PLANNER, "text": text_, "ts": ts, "level": "info", "trade_id": None, "account": "AIP"} | extra
+
+    out = [item(x.touched_ts, f"{describe(x)}: harga masuk zona, menunggu konfirmasi 15 menit")
+           for x in touched.limit(limit)]
+    dropped = set()
+    for x, plan_status in ended.limit(limit):
+        if x.state == scenario.INVALID:
+            out.append(item(x.ended_ts, f"{describe(x)}: batal, harga menembus {format_number(x.invalid_price)}"))
+        elif x.state == scenario.EXPIRED:
+            out.append(item(x.ended_ts, f"{describe(x)}: kedaluwarsa"))
+        elif x.state == scenario.REJECTED:
+            at_entry = x.touched_ts is not None
+            if at_entry or plan_status == "ACCEPTED":  # rencana yang ditolak seluruhnya sudah punya baris keputusan
+                text_ = (f"{PLANNER} {x.side}: entry skenario ditolak" if at_entry
+                         else f"{PLANNER}: skenario {describe(x)} ditolak")
+                out.append(item(x.ended_ts, text_, actor="Risk Guard", level="warn", guard_reason=x.end_reason,
+                                guard_text=explain_guard_reason(x.end_reason)))
+        elif x.end_reason != "AI tidak melihat peluang" and (x.ended_ts, x.end_reason) not in dropped:
+            dropped.add((x.ended_ts, x.end_reason))  # semua skenario dihapus bersama: satu baris
+            out.append(item(x.ended_ts, f"Skenario dihapus: {x.end_reason}"))
     return out
 
 
@@ -179,7 +227,7 @@ async def get_health(request: Request):
 
 
 # ---- dashboard -----------------------------------------------------------------
-ACCOUNTS = ("AI", "T1", "T1L")  # T1L = T1-LONG (T1 tanpa short)
+ACCOUNTS = ("AI", "AIP", "T1", "T1L")  # AIP = AI Perencana, T1L = T1-LONG (T1 tanpa short)
 
 def _position(s, runner, account: str, price: float | None) -> dict | None:
     t = (s.query(Trade).filter(Trade.account == account, Trade.status.in_(ACTIVE))
@@ -189,7 +237,7 @@ def _position(s, runner, account: str, price: float | None) -> dict | None:
     d = trade_dict(t)
     d["unrealized_r"] = None
     if runner is not None and price is not None and t.status == "OPEN":
-        broker = {"AI": runner.ai_broker, "T1": runner.t1_broker,
+        broker = {"AI": runner.ai_broker, "AIP": getattr(runner, "planner_broker", None), "T1": runner.t1_broker,
                   "T1L": getattr(runner, "t1l_broker", None)}.get(account)
         if broker is not None:
             d["unrealized_r"] = broker.unrealized_r(t, price)
@@ -206,6 +254,17 @@ def _brakes(settings, day, now: int) -> dict:
     }
 
 
+def _all_brakes(s, runner, now: int) -> dict:
+    """Daily Brake per akun AI; AI Perencana punya batas sendiri dan berhenti total."""
+    planner = getattr(runner, "planner", None)
+    total = planner_total(planner)
+    return {
+        "AI": _brakes(load_settings(s), load_day_state(s, "AI", now), now),
+        "AIP": _brakes(*planner_day(s, planner, now), now) | {
+            "stopped": total <= STOP_TOTAL_R, "total_r": total, "stop_total_r": STOP_TOTAL_R},
+    }
+
+
 @router.get("/state", dependencies=authed)
 async def get_state_(request: Request):
     st = request.app.state
@@ -215,7 +274,6 @@ async def get_state_(request: Request):
     with st.session_factory() as s:
         settings = load_settings(s)
         period = current_period(s)
-        day = load_day_state(s, "AI", now)
         return {
             "bot_enabled": settings.bot_enabled,
             "price": price,
@@ -225,7 +283,8 @@ async def get_state_(request: Request):
             "positions": {name: _position(s, runner, name, price) for name in ACCOUNTS},
             "t1_arm": get_state(s, "t1_arm"),
             "t1l_arm": get_state(s, "t1l_arm"),
-            "brakes": _brakes(settings, day, now),
+            "brakes": _all_brakes(s, runner, now),
+            "planner": planner_info(s, getattr(runner, "planner", None), now),
         }
 
 
@@ -237,10 +296,10 @@ async def get_status(request: Request):
 
 
 @router.get("/process", dependencies=authed)
-async def get_process(request: Request):
+async def get_process(request: Request, account: Literal["AI", "AIP"] = "AI"):
     st = request.app.state
     with st.session_factory() as s:
-        return build_process(s, st.runner, _now())
+        return build_process(s, st.runner, _now(), account)
 
 
 @router.get("/candles", dependencies=authed)
@@ -278,7 +337,7 @@ def _marker_kind(kind: str) -> str:
 
 
 @router.get("/markers", dependencies=authed)
-async def get_markers(request: Request, start: int, end: int, account: Literal["AI", "T1", "T1L"] = "AI"):
+async def get_markers(request: Request, start: int, end: int, account: Literal["AI", "AIP", "T1", "T1L"] = "AI"):
     with request.app.state.session_factory() as s:
         rows = (s.query(TradeEvent, Trade).join(Trade, Trade.id == TradeEvent.trade_id)
                 .filter(Trade.account == account, TradeEvent.ts >= start, TradeEvent.ts <= end)
@@ -290,7 +349,9 @@ async def get_markers(request: Request, start: int, end: int, account: Literal["
 @router.get("/activity", dependencies=authed)
 async def get_activity(request: Request, limit: int = Query(50, ge=1, le=200)):
     with request.app.state.session_factory() as s:
-        decisions = s.query(AIDecision).order_by(AIDecision.ts.desc(), AIDecision.id.desc()).limit(limit).all()
+        # rencana yang diteruskan (KEEP) hanya tampil di Aktivitas live
+        decisions = (s.query(AIDecision).filter(~((AIDecision.role == "PLAN") & (AIDecision.action == "KEEP")))
+                     .order_by(AIDecision.ts.desc(), AIDecision.id.desc()).limit(limit).all())
         events = (s.query(TradeEvent, Trade.account).join(Trade, Trade.id == TradeEvent.trade_id)
                   .order_by(TradeEvent.ts.desc(), TradeEvent.id.desc()).limit(limit).all())
         decision_ts = {d.id: d.ts for d in decisions}
@@ -301,13 +362,15 @@ async def get_activity(request: Request, limit: int = Query(50, ge=1, le=200)):
             ranked.append(((sort_ts, 1),
                            {"actor": e.actor, "text": _event_text(e), "ts": e.ts, "level": "info",
                             "trade_id": e.trade_id, "account": account}))
+        ranked += [((item["ts"], 0), item) for item in _scenario_activity(s, limit)]
     ranked.sort(key=lambda x: x[0], reverse=True)
     return [item for _, item in ranked[:limit]]
 
 
 # ---- audit -------------------------------------------------------------------
 @router.get("/trades", dependencies=authed)
-async def get_trades(request: Request, account: Literal["AI", "T1", "T1L"] | None = None, category: str | None = None,
+async def get_trades(request: Request, account: Literal["AI", "AIP", "T1", "T1L"] | None = None,
+                     category: str | None = None,
                      outcome: Literal["win", "loss"] | None = None, start: int | None = None,
                      end: int | None = None, period: int | None = None, before: int | None = None,
                      limit: int = Query(100, ge=1, le=500)):
@@ -358,7 +421,8 @@ async def get_trade(request: Request, trade_id: int):
 @router.get("/decisions", dependencies=authed)
 async def get_decisions(request: Request, agent: str | None = None, status: str | None = None,
                         role: str | None = None, no_trade: bool = False, skipped: bool = True,
-                        before: int | None = None, limit: int = Query(100, ge=1, le=500)):
+                        before: int | None = None, limit: int = Query(100, ge=1, le=500),
+                        account: Literal["AI", "AIP"] | None = None):
     """Newest first. no_trade=true: Entry Agent calls that produced no trade (NO_ACTION / REJECTED / FAILED).
     skipped=false: without the hours the trend filter skipped (the AI was not called). before = the last
     decision id already shown."""
@@ -367,6 +431,8 @@ async def get_decisions(request: Request, agent: str | None = None, status: str 
         if no_trade:
             q = q.filter(AIDecision.agent == "Entry Agent",
                          AIDecision.status.in_(("NO_ACTION", "REJECTED", "FAILED")))
+        if account:
+            q = q.filter(AIDecision.account == account)
         if agent:
             q = q.filter(AIDecision.agent == agent)
         if status:
@@ -389,7 +455,11 @@ async def get_decision(request: Request, decision_id: int):
         d = s.get(AIDecision, decision_id)
         if d is None:
             raise HTTPException(404, "keputusan tidak ditemukan")
-        return decision_dict(d) | {"raw_response": d.raw_response or "", "prompt": d.prompt or ""}
+        out = decision_dict(d) | {"raw_response": d.raw_response or "", "prompt": d.prompt or ""}
+        if d.role == "PLAN":
+            rows = s.query(PlanScenario).filter(PlanScenario.decision_id == d.id).order_by(PlanScenario.id)
+            out["scenarios"] = [scenario_dict(x) for x in rows]
+        return out
 
 
 # ---- performance and periods -------------------------------------------------
@@ -422,7 +492,7 @@ async def get_equity(request: Request, period: str = "current"):
             q = q.filter(EquitySnapshot.ts >= start)
         if end is not None:
             q = q.filter(EquitySnapshot.ts < end)
-        out: dict[str, list] = {"AI": [], "T1": [], "T1L": []}
+        out: dict[str, list] = {name: [] for name in ACCOUNTS}
         for account, ts, balance, unrealized in q.order_by(EquitySnapshot.ts, EquitySnapshot.id):
             if account in out:
                 out[account].append([ts, round(balance + unrealized, 2)])
@@ -453,28 +523,30 @@ LIVE_PRICE_TIMEOUT_S = 8  # tutup manual menunggu harga live berikutnya paling l
 
 
 async def _ai_trade(request: Request, trade_id: int):
-    """BotRunner, once the AI account's trade may be changed by hand. The baselines run on fixed rules only."""
+    """(BotRunner, engine of the trade's account), once an AI account's trade may be changed by hand. The baselines run
+    on fixed rules only."""
     runner = request.app.state.runner
     with request.app.state.session_factory() as s:
         t = s.get(Trade, trade_id)
         if t is None:
             raise HTTPException(404, "trade tidak ditemukan")
-        if t.account != "AI":
-            raise HTTPException(409, "hanya posisi AI yang bisa diubah manual")
+        account = t.account
+    if account not in ("AI", "AIP") or (runner is not None and account not in runner.ai_engines()):
+        raise HTTPException(409, "hanya posisi AI yang bisa diubah manual")
     if runner is None or runner.price is None or not runner.synced():
         raise HTTPException(409, "harga live belum tersedia, coba lagi sebentar")
     try:  # harga terakhir bisa berumur sampai 60 detik; SL dan TP di harga baru diperiksa lebih dulu
         await asyncio.wait_for(runner.wait_price(), LIVE_PRICE_TIMEOUT_S)
     except TimeoutError:
         raise HTTPException(409, "harga live sedang tidak masuk, coba lagi sebentar") from None
-    return runner
+    return runner, runner.ai_engines()[account]
 
 
 @router.post("/trades/{trade_id}/close", dependencies=mutating)
 async def post_trade_close(request: Request, trade_id: int):
-    runner = await _ai_trade(request, trade_id)
+    runner, engine = await _ai_trade(request, trade_id)
     try:
-        await runner.ai.close_manual(trade_id, runner.price, _now())
+        await engine.close_manual(trade_id, runner.price, _now())
     except ValueError:
         raise HTTPException(409, "posisi sudah tidak terbuka") from None
     return {"ok": True}
@@ -482,9 +554,9 @@ async def post_trade_close(request: Request, trade_id: int):
 
 @router.post("/trades/{trade_id}/cancel", dependencies=mutating)
 async def post_trade_cancel(request: Request, trade_id: int):
-    runner = await _ai_trade(request, trade_id)
+    _, engine = await _ai_trade(request, trade_id)
     try:
-        await runner.ai.cancel_manual(trade_id, _now())
+        await engine.cancel_manual(trade_id, _now())
     except ValueError:
         raise HTTPException(409, "order sudah terisi atau selesai") from None
     return {"ok": True}
@@ -500,7 +572,7 @@ async def post_brakes_reset(request: Request):
     now = _now()
     with st.session_factory() as s:
         reset_brakes(s, now)
-        brakes = _brakes(load_settings(s), load_day_state(s, "AI", now), now)
+        brakes = _all_brakes(s, st.runner, now)
     st.hub.publish("activity", activity("Daily Brake", BRAKE_RESET_TEXT, now, "warn"))
     try:
         await st.runner.notifier.send(BRAKE_RESET_TEXT)

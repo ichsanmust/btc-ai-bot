@@ -6,7 +6,7 @@ import pytest
 from bot import broker, env_settings, risk_guard, rules, trailing
 from bot.ai import agents
 from bot.config import Env
-from bot.engine import spike, t1_baseline, trigger_watcher
+from bot.engine import planner, scenario, spike, t1_baseline, trigger_watcher
 from bot.engine.runner import JOBS
 from bot.market import context
 from bot.guard_text import GUARD_REASON_ID
@@ -16,7 +16,7 @@ from tests.conftest import NOW
 from tests.test_runner import make_runner
 from tests.test_web import ORIGIN, SECRETS, login, rig, sf  # noqa: F401 (fixtures)
 
-MODULES = (agents, risk_guard, trigger_watcher, trailing, spike, broker, t1_baseline, context)
+MODULES = (agents, risk_guard, trigger_watcher, trailing, spike, broker, t1_baseline, context, scenario, planner)
 
 
 def test_every_numeric_constant_is_registered():
@@ -195,6 +195,19 @@ def test_settings_save_logs_change_with_live_env(rig, sf):  # noqa: F811
         [c] = get_state(s, "rules_log")
     assert c["id"] == "taker_fee_pct" and c["new"] == "0,05%"
     assert [e["text"] for e in rig.runner.trace.snapshot()["events"]] == [rules.event_text(c)]
+
+
+def test_planner_limits_show_up_in_the_live_activity(rig, sf):  # noqa: F811
+    with sf() as s:
+        sync_rules(s, rig.env, NOW)
+    login(rig.client)
+    body = {"planner_risk_pct": 1.5, "planner_max_entries": 6, "planner_max_losing_streak": 2}
+    assert rig.client.post("/api/settings", json=body, headers=ORIGIN).status_code == 200
+    want = {"Risiko per trade AI Perencana: 1% menjadi 1,5%", "Maks entry per hari AI Perencana: 4 menjadi 6",
+            "Maks rugi berturut AI Perencana: 3 menjadi 2"}
+    for account in ("AI", "AIP"):
+        events = rig.client.get(f"/api/process?account={account}").json()["events"]
+        assert {e["text"] for e in events if e["kind"] == "setting"} == want
 
 
 def test_llm_changes_are_logged(rig, sf):  # noqa: F811

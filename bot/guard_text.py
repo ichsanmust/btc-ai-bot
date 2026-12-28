@@ -26,6 +26,17 @@ GUARD_REASON_ID = {
     "atr_unavailable": "data ATR 1h belum tersedia",
     "trade_active": "masih ada posisi atau order aktif",
     "trend_mismatch": "arah entry tidak sesuai filter tren 4h+1d",
+    "zone_invalid": "batas bawah zona entry tidak di bawah batas atasnya",
+    "zone_too_wide": "zona entry terlalu lebar (> 1x ATR 1h)",
+    "confirm_wrong_side": "harga konfirmasi harus di antara zona dan TP",
+    "invalid_level_wrong": "harga batal harus di antara SL dan zona, dan belum dilewati harga sekarang",
+    "net_rr_too_low": "rasio R:R setelah biaya di bawah batas minimum setting",
+    "add_not_enough_profit": "posisi baru boleh ditambah setelah untung minimal +1.0R",
+    "add_done": "posisi hanya boleh ditambah sekali",
+    "add_after_partial": "posisi yang sudah ditutup sebagian tidak boleh ditambah",
+    "planner_stop": "total hasil AI Perencana sudah mencapai batas berhenti",
+    "planner_disabled": "AI Perencana sedang dimatikan di Setting",
+    "scenario_armed": "harga sudah masuk zona saat AI menjawab, jadi skenario lama tetap menunggu konfirmasi",
     "price_gap": "data harga sempat putus saat AI menjawab, jadi jawabannya sudah basi",
 }
 
@@ -157,6 +168,32 @@ def _profit(d):
             f"{float(d['need_r']):+.2f}R untuk melepas TP"), None, None
 
 
+def _net_rr(d):
+    if not _need(d, "rr", "min_rr", "entry", "sl", "tp"):
+        return None
+    return (f"R:R setelah biaya {_x(d['rr'])} di bawah minimum {_x(d['min_rr'])}",
+            f"masuk {format_number(d['entry'])}, SL {format_number(d['sl'])}, TP {format_number(d['tp'])}", None)
+
+
+def _zone_wide(d):
+    if not _need(d, "width", "atr_mult", "limit_mult", "limit_dist"):
+        return None
+    return (f"lebar zona {format_number(d['width'])} = {_x(d['atr_mult'])}\u00d7 ATR 1h, maksimal "
+            f"{_g(d['limit_mult'])}\u00d7 (\u2264 {format_number(d['limit_dist'])})"), None, None
+
+
+def _planner_stop(d):
+    if not _need(d, "total_r", "limit_r"):
+        return None
+    return f"total hasil {_minus(_signed(d['total_r']))}R, batas berhenti {_minus(_g(d['limit_r']))}R", None, None
+
+
+def _add_profit(d):
+    if not _need(d, "r_now", "min_r"):
+        return None
+    return f"posisi baru {_signed(d['r_now'])}R, minimal {float(d['min_r']):+.2f}R untuk ditambah", None, None
+
+
 def _entries(d):
     return (f"entry hari ini {d['entries']}/{d['max']}", None, None) if _need(d, "entries", "max") else None
 
@@ -196,6 +233,10 @@ _BUILDERS = {
     "r_too_low": _r_low,
     "trend_mismatch": _trend,
     "not_enough_profit": _profit,
+    "net_rr_too_low": _net_rr,
+    "zone_too_wide": _zone_wide,
+    "planner_stop": _planner_stop,
+    "add_not_enough_profit": _add_profit,
     "max_entries": _entries,
     "losing_streak": _streak,
     "daily_loss": _daily,

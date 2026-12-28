@@ -6,11 +6,12 @@ from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
 from bot import env_settings, llm_connections
-from bot.ai.agents import EntryAgent, PositionManager
+from bot.ai.agents import EntryAgent, PlannerAgent, PlannerPositionManager, PositionManager
 from bot.broker import FeeConfig, PaperBroker
 from bot.config import Env, get_env, require_mysql
 from bot.db import make_engine, make_session_factory, run_migrations
 from bot.engine.ai_runner import AIRunner
+from bot.engine.planner import PlannerRunner
 from bot.engine.runner import BotRunner, LiveMarketView
 from bot.engine.t1_baseline import T1L_ACCOUNT, T1Baseline
 from bot.events import EventHub
@@ -54,10 +55,13 @@ def build_app(env: Env) -> FastAPI:
     llm = llm_connections.ActiveLLM(sf)
     ai = AIRunner(sf, ai_broker, EntryAgent(llm, sf), PositionManager(llm, sf), notifier, hub, market, env,
                   trace)
+    planner_broker = PaperBroker(PlannerRunner.account, sf, fees)
+    planner = PlannerRunner(sf, planner_broker, PlannerAgent(llm, sf), PlannerPositionManager(llm, sf), notifier, hub,
+                            market, env, trace)
     t1 = T1Baseline(sf, t1_broker, notifier, hub, lambda: market.mmr, env)
     t1l = T1Baseline(sf, t1l_broker, notifier, hub, lambda: market.mmr, env, long_only=True)
     runner = BotRunner(env, sf, feed, market, ai, t1, ai_broker, t1_broker, notifier, hub, t1l, t1l_broker,
-                       trace)
+                       trace, planner, planner_broker)
     return create_app(sf, runner, hub, feed, env)
 
 

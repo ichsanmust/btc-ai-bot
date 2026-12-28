@@ -4,7 +4,11 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from bot.position_sizer import SizedOrder, size_order
+from bot import broker
+from bot.broker import FeeConfig, entry_ref
+from bot.engine.scenario import Scenario, beyond, broken
+from bot.models import Trade
+from bot.position_sizer import SizedOrder, choose_leverage, size_order
 from bot.settings_store import BotSettings
 
 # Slack under min_rr so float error and TP rounding at the limit don't reject a valid setup.
@@ -17,6 +21,11 @@ BEP_MIN_R = 0.5           # routine tighten must lock more than this many R
 ROUTINE_TIGHTEN_MIN_R = 1.0  # routine tighten needs at least this much open profit, in R
 RELEASE_MIN_R = 1.5       # RELEASE_TP needs at least this much open profit, in R
 RELEASE_LOCK_R = 1.0  # untung yang dikunci SL saat TP dilepas
+# AI Perencana
+ZONE_MAX_ATR = 1.0        # lebar zona entry, dalam ATR 1h
+ADD_MIN_R = 1.0           # untung berjalan minimal untuk menambah posisi
+ADD_LOCK_R = 0.5          # SL seluruh posisi mengunci minimal ini setelah menambah
+ADD_SL_GAP_R = 0.5        # dan paling jauh ini dari harga, supaya bagian tambahan tidak menghabiskan untung
 
 # A rejection: (reason code, numbers behind it or None). None as a whole = allowed.
 Rejection = tuple[str, dict | None]
@@ -165,3 +174,101 @@ def release_lock_sl(side: str, entry: float, sl_initial: float, sl_current: floa
     if side == "LONG":
         return max(sl_current, entry + RELEASE_LOCK_R * risk)
     return min(sl_current, entry - RELEASE_LOCK_R * risk)
+
+
+# ---- AI Perencana --------------------------------------------------------------------
+@dataclass
+class AddOrder:
+    new_sl: float
+    leverage: int
+    liq_price: float
+
+
+def net_rr(side: str, entry: float, sl: float, tp: float, fees: FeeConfig) -> float:
+    """R:R after costs: entry and SL are taker fills with slippage, TP is a maker fill."""
+    taker = (fees.taker_pct + fees.slippage_pct) / 100
+    d = 1 if side == "LONG" else -1
+    gain = d * (tp - entry) - entry * taker - tp * fees.maker_pct / 100
+    loss = d * (entry - sl) + (entry + sl) * taker
+    return gain / loss
+
+
+def _net_rr_rejection(side: str, entry: float, sl: float, tp: float, s: BotSettings, fees: FeeConfig) -> Rejection | None:
+    rr = net_rr(side, entry, sl, tp, fees)
+    if rr < s.min_rr - RR_TOLERANCE:
+        return "net_rr_too_low", {"rr": rr, "min_rr": s.min_rr, "entry": entry, "sl": sl, "tp": tp}
+    return None
+
+
+def check_scenario(sc: Scenario, price: float, atr1h: float, s: BotSettings, fees: FeeConfig) -> Rejection | None:
+    """A scenario as the AI wrote it, judged from its own confirm_price. None: allowed."""
+    if not _finite(sc.zone_low, sc.zone_high, sc.confirm_price, sc.stop_loss, sc.take_profit, sc.invalid_price, price,
+                   atr1h) or atr1h <= 0:
+        return "invalid_number", None
+    if sc.zone_low >= sc.zone_high:
+        return "zone_invalid", {"low": sc.zone_low, "high": sc.zone_high}
+    width = sc.zone_high - sc.zone_low
+    if width > ZONE_MAX_ATR * atr1h:
+        return "zone_too_wide", {"width": width, "atr_mult": width / atr1h, "limit_mult": ZONE_MAX_ATR,
+                                 "limit_dist": ZONE_MAX_ATR * atr1h}
+    far_edge = sc.zone_low if sc.side == "LONG" else sc.zone_high
+    if beyond(sc.side, far_edge, sc.confirm_price) or not beyond(sc.side, sc.take_profit, sc.confirm_price):
+        return "confirm_wrong_side", {"confirm": sc.confirm_price, "side": sc.side}
+    if (beyond(sc.side, sc.stop_loss, sc.invalid_price) or beyond(sc.side, sc.invalid_price, far_edge)
+            or broken(sc.side, price, sc.invalid_price)):
+        return "invalid_level_wrong", {"invalid": sc.invalid_price, "price": price, "side": sc.side}
+    dist = abs(sc.confirm_price - sc.stop_loss)
+    for bad, reason, mult in ((dist < SL_MIN_ATR * atr1h, "sl_too_close", SL_MIN_ATR),
+                              (dist > SL_MAX_ATR * atr1h, "sl_too_far", SL_MAX_ATR)):
+        if bad:
+            return reason, {"sl_dist": dist, "atr1h": atr1h, "atr_mult": dist / atr1h, "limit_mult": mult,
+                            "limit_dist": mult * atr1h}
+    return _net_rr_rejection(sc.side, sc.confirm_price, sc.stop_loss, sc.take_profit, s, fees)
+
+
+def check_plan_entry(sc: Scenario, price: float, atr1h: float, equity: float, s: BotSettings, mmr: float,
+                     liq_buffer_pct: float, fees: FeeConfig) -> GuardResult:
+    """The confirmed scenario at the live price: always MARKET, every rule checked again."""
+    if not _finite(price, atr1h):
+        return _reject("invalid_number")
+    r = _check_levels(EntryProposal(sc.side, price, sc.stop_loss, sc.take_profit), price, atr1h, equity, s, mmr,
+                      liq_buffer_pct, market=True)
+    if r.ok or r.reason == "rr_too_low":  # R:R sebelum biaya yang kurang pasti kurang juga sesudahnya
+        rejected = _net_rr_rejection(sc.side, price, sc.stop_loss, sc.take_profit, s, fees)
+        if rejected is not None:
+            return _reject(rejected[0], **rejected[1])
+    return r
+
+
+def check_add(t: Trade, price: float, atr1h: float, equity: float, s: BotSettings, mmr: float, liq_buffer_pct: float,
+              fees: FeeConfig) -> tuple[Rejection | None, AddOrder | None]:
+    """ADD on an open position -> (rejection, None) or (None, the new SL and leverage of the whole position)."""
+    ref = entry_ref(t)
+    if not _finite(ref, t.sl_initial, t.sl_current, price, atr1h) or atr1h <= 0:
+        return ("invalid_number", None), None
+    if t.added_ts is not None:
+        return ("add_done", None), None
+    if t.partial_done:
+        return ("add_after_partial", None), None
+    r_now = _r_multiple(t.side, ref, t.sl_initial, price)
+    if r_now < ADD_MIN_R:
+        return ("add_not_enough_profit", {"r_now": r_now, "min_r": ADD_MIN_R}), None
+    risk = abs(ref - t.sl_initial)
+    d, pick = (1, max) if t.side == "LONG" else (-1, min)
+    new_sl = pick(t.sl_current, ref + d * ADD_LOCK_R * risk, price - d * ADD_SL_GAP_R * risk)
+    dist = d * (price - new_sl)
+    if dist < TIGHTEN_MIN_ATR * atr1h:
+        return ("too_close_to_price", {"dist": dist, "atr1h": atr1h, "atr_mult": dist / atr1h,
+                                       "limit_mult": TIGHTEN_MIN_ATR, "limit_dist": TIGHTEN_MIN_ATR * atr1h}), None
+    if t.tp is not None:
+        rejected = _net_rr_rejection(t.side, price, new_sl, t.tp, s, fees)
+        if rejected is not None:
+            return rejected, None
+    extra = t.qty * broker.ADD_FRACTION
+    qty = t.qty_open + extra
+    avg = (t.fill_price * t.qty_open + price * extra) / qty
+    chosen = choose_leverage(t.side, avg, new_sl, qty * avg, equity, s.max_leverage, mmr, liq_buffer_pct)
+    if chosen is None:
+        return ("leverage_impossible", {"max_leverage": s.max_leverage,
+                                        "sl_dist_pct": _ratio(abs(avg - new_sl) * 100, avg)}), None
+    return None, AddOrder(new_sl, *chosen)

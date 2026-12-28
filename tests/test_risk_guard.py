@@ -1,10 +1,17 @@
 import pytest
 
+from bot.broker import FeeConfig
+from bot.engine.scenario import Scenario
+from bot.models import Trade
 from bot.risk_guard import (
     EntryProposal,
+    check_add,
     check_entry,
+    check_plan_entry,
     check_release_tp,
+    check_scenario,
     check_tighten_sl,
+    net_rr,
     release_lock_sl,
 )
 from bot.settings_store import BotSettings
@@ -261,3 +268,113 @@ def test_routine_lock_must_exceed_half_r():
 
 def test_emergency_tighten_ignores_r_now():
     assert check_tighten_sl("LONG", 100_000, 99_000, 99_000, 99_500, 100_200, 500, True) is None
+
+
+# ---- AI Perencana ------------------------------------------------------------------
+FREE = FeeConfig(0.0, 0.0, 0.0)
+MEXC = FeeConfig(0.08, 0.06, 0.02)
+
+
+def scenario(side="LONG", **kw):
+    lv = dict(zone_low=99.0, zone_high=100.0, confirm_price=101.0, stop_loss=97.0, take_profit=110.0, invalid_price=98.0)
+    if side == "SHORT":
+        lv = dict(zone_low=100.0, zone_high=101.0, confirm_price=99.0, stop_loss=103.0, take_profit=90.0,
+                  invalid_price=102.0)
+    return Scenario(side=side, ts=0, renewed_ts=0, **{**lv, **kw})
+
+
+def test_net_rr():
+    assert net_rr("LONG", 100, 99, 102, FREE) == pytest.approx(2)
+    assert net_rr("SHORT", 100, 101, 98, FREE) == pytest.approx(2)
+    assert net_rr("LONG", 100, 99, 102, MEXC) == pytest.approx((2 - 0.1 - 0.0612) / (1 + 0.1 + 0.099), abs=0.001)
+
+
+@pytest.mark.parametrize("side,price", [("LONG", 101.5), ("SHORT", 98.5)])
+def test_good_scenario_passes(side, price):
+    assert check_scenario(scenario(side), price, 2.0, S, FREE) is None
+
+
+@pytest.mark.parametrize("change,price,atr,reason", [
+    ({"zone_low": float("nan")}, 101.5, 2.0, "invalid_number"),
+    ({"zone_low": 100.0}, 101.5, 2.0, "zone_invalid"),
+    ({}, 101.5, 0.9, "zone_too_wide"),
+    ({"confirm_price": 98.5}, 101.5, 2.0, "confirm_wrong_side"),
+    ({"confirm_price": 110.0}, 101.5, 2.0, "confirm_wrong_side"),
+    ({"invalid_price": 99.5}, 101.5, 2.0, "invalid_level_wrong"),
+    ({"stop_loss": 98.5}, 101.5, 2.0, "invalid_level_wrong"),
+    ({}, 98.0, 2.0, "invalid_level_wrong"),  # harga sekarang sudah melewatinya
+    ({}, 101.5, 1.2, "sl_too_far"),
+    ({}, 101.5, 9.0, "sl_too_close"),
+    ({"take_profit": 106.0}, 101.5, 2.0, "net_rr_too_low"),
+])
+def test_bad_scenario_reasons(change, price, atr, reason):
+    assert code(check_scenario(scenario(**change), price, atr, S, FREE)) == reason
+
+
+def test_scenario_rr_counts_costs():
+    sc = scenario(take_profit=107.1)  # 6,1 / 4 = 1,525 sebelum biaya
+    assert check_scenario(sc, 101.5, 2.0, S, FREE) is None
+    assert code(check_scenario(sc, 101.5, 2.0, S, MEXC)) == "net_rr_too_low"
+
+
+def test_plan_entry_is_market_at_the_live_price():
+    r = check_plan_entry(scenario(), 101.4, 2.0, 1000, S, 0.004, 0.2, FREE)
+    assert r.ok and (r.order.order_type, r.order.entry, r.order.risk_usdt) == ("MARKET", 101.4, 10.0)
+
+
+def test_plan_entry_rejected_when_price_ran_away():
+    assert check_plan_entry(scenario(), 103.0, 2.0, 1000, S, 0.004, 0.2, FREE).reason == "net_rr_too_low"  # 7 / 6
+    assert check_plan_entry(scenario(), 96.0, 2.0, 1000, S, 0.004, 0.2, FREE).reason == "sl_wrong_side"
+
+
+def position(side="LONG", **kw):
+    m = 1 if side == "LONG" else -1
+    f = dict(side=side, fill_price=100.0, sl_initial=100.0 - 10 * m, sl_current=100.0 - 10 * m, tp=None, qty=1.0,
+             qty_open=1.0, leverage=1, partial_done=False)
+    return Trade(**{**f, **kw})
+
+
+def add(t, price, atr=10.0, s=S, fees=FREE, equity=1000):
+    return check_add(t, price, atr, equity, s, 0.004, 0.2, fees)
+
+
+@pytest.mark.parametrize("price,new_sl", [(110.0, 105.0), (120.0, 115.0)])
+def test_add_locks_half_r_or_stays_half_r_behind(price, new_sl):
+    rejected, order = add(position(), price)
+    assert rejected is None and order.new_sl == pytest.approx(new_sl)
+    rejected, order = add(position("SHORT"), 200 - price)
+    assert rejected is None and order.new_sl == pytest.approx(200 - new_sl)
+
+
+@pytest.mark.parametrize("price", [110.0, 113.0, 120.0, 135.0])
+def test_add_never_ends_below_a_quarter_r_at_the_new_sl(price):
+    _, o = add(position(), price)
+    assert (o.new_sl - 100) + 0.5 * (o.new_sl - price) >= 2.5 - 1e-9  # 1R = 10
+
+
+def test_add_keeps_a_tighter_sl():
+    rejected, order = add(position(sl_current=107.0), 110.0, atr=9.0)
+    assert rejected is None and order.new_sl == 107.0
+
+
+@pytest.mark.parametrize("t,price,atr,reason", [
+    (position(), 109.9, 10.0, "add_not_enough_profit"),
+    (position(added_ts=1, base_price=90.0), 130.0, 10.0, "add_done"),
+    (position(partial_done=True), 110.0, 10.0, "add_after_partial"),
+    (position(), 110.0, 20.0, "too_close_to_price"),
+    (position(tp=113.0), 110.0, 10.0, "net_rr_too_low"),
+    (position(), 110.0, float("nan"), "invalid_number"),
+])
+def test_add_reasons(t, price, atr, reason):
+    rejected, order = add(t, price, atr)
+    assert code(rejected) == reason and order is None
+
+
+def test_add_with_a_far_tp_passes():
+    assert add(position(tp=118.0), 110.0)[0] is None
+
+
+def test_add_respects_max_leverage_and_liquidation():
+    s = BotSettings(max_leverage=2)
+    assert add(position(), 110.0, s=s, equity=100)[1].leverage == 2  # 155 USDT dari saldo 100
+    assert code(add(position(), 110.0, s=s, equity=60)[0]) == "leverage_impossible"

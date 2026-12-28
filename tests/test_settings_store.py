@@ -21,6 +21,7 @@ def test_defaults(session):
 
 
 def test_save_reload_and_validation(session):
+    assert (load_settings(session).planner_risk_pct, load_settings(session).planner_max_entries, load_settings(session).planner_max_losing_streak) == (1.0, 4, 3)
     save_settings(session, {"max_entries_per_day": 7})
     assert load_settings(session).max_entries_per_day == 7
     with pytest.raises(ValueError, match="risk_per_trade_pct"):
@@ -48,7 +49,7 @@ def test_state(session):
 
 
 def test_seed_accounts_and_period(session):
-    assert {a.name: a.balance for a in session.query(Account)} == {"AI": 1000.0, "T1": 1000.0, "T1L": 1000.0}
+    assert {a.name: a.balance for a in session.query(Account)} == {"AI": 1000.0, "T1": 1000.0, "T1L": 1000.0, "AIP": 1000.0}
     assert current_period(session).id is not None
 
 
@@ -69,10 +70,17 @@ def test_new_period_resets_balances(session):
     p = start_new_period(session, 2_000_000_000)
     assert p.id > old.id and p.started_ts == 2_000_000_000
     assert current_period(session).id == p.id
-    assert {a.name: a.balance for a in session.query(Account)} == {"AI": 500.0, "T1": 500.0, "T1L": 500.0}
+    assert {a.name: a.balance for a in session.query(Account)} == {"AI": 500.0, "T1": 500.0, "T1L": 500.0, "AIP": 500.0}
 
 
 def test_removed_cycle_setting_left_in_db_is_ignored(session):
     session.add(Setting(key="cycle_alert_telegram", value="true"))
     session.commit()
     assert not hasattr(load_settings(session), "cycle_alert_telegram")
+
+
+def test_planner_is_off_by_default(session):
+    assert load_settings(session).planner_enabled is False
+    assert save_settings(session, {"planner_enabled": True}).planner_enabled is True
+    with pytest.raises(ValueError):
+        save_settings(session, {"planner_enabled": 1})

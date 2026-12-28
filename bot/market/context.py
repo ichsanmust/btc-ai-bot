@@ -11,6 +11,7 @@ H = 3600
 DAY = 86400
 SESSIONS = {"asia": (0, 8), "london": (8, 16), "ny": (13, 21)}  # jam UTC [mulai, akhir)
 ROUND_STEP = 1000.0
+PLAN_15M = 48  # candle 15m tambahan untuk AI Perencana
 N_EMA = 800  # candle 1h dan 4h yang diambil: dengan 260, EMA200 masih meleset sampai 3,7%
 
 
@@ -99,3 +100,8 @@ def build_market_context(c1h: list[Candle], c4h: list[Candle], c1d: list[Candle]
         "open_interest": {"change_1h_pct": _oi_change_pct(oi, now, H),
                           "change_4h_pct": _oi_change_pct(oi, now, 4 * H)},
     }
+
+
+def with_15m(context: dict, c15: list[Candle]) -> dict:
+    """Market Context of the AI Perencana account: the same snapshot plus closed 15m candles."""
+    return context | {"candles_15m": _rows(c15, PLAN_15M)}

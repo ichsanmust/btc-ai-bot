@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from bot import broker, risk_guard, trailing
 from bot.ai import agents, prompts
-from bot.engine import spike, t1_baseline, trigger_watcher
+from bot.engine import planner, scenario, spike, t1_baseline, trigger_watcher
 from bot.market import context
 from bot.settings_store import BotSettings, get_state, load_settings, set_state
 
@@ -22,13 +22,14 @@ LOG_MAX = 100
 LOG_FIELDS = {"ts", "id", "name", "source", "kind", "old", "new"}
 
 GROUPS = ("Entry Agent", "Position Manager", "Risk Guard dan ukuran posisi", "Daily Brake", "Trailing Stop",
-          "Paper Broker", "T1 dan T1-LONG", "Notifikasi lonjakan")
-ENTRY, MANAGE, GUARD, BRAKE, TRAIL, PAPER, T1, SPIKE = GROUPS
+          "Paper Broker", "AI Perencana", "T1 dan T1-LONG", "Notifikasi lonjakan")
+ENTRY, MANAGE, GUARD, BRAKE, TRAIL, PAPER, PLAN, T1, SPIKE = GROUPS
 
 # Konstanta angka yang hanya urusan teknis, bukan aturan.
 NOT_RULES = frozenset({
     "risk_guard.RR_TOLERANCE",  # kelonggaran pembulatan R:R
     "context.H", "context.DAY", "context.ROUND_STEP",  # satuan waktu dan level angka bulat
+    "scenario.CANDLE_S",  # panjang candle 15 menit
     "spike.N_15M", "spike.STEP_15M", "spike.H",  # jumlah dan panjang candle
 })
 
@@ -221,6 +222,72 @@ RULES: tuple[Rule, ...] = (
           "Saat mengejar data yang terlewat, candle 1 menit yang menyentuh SL dan TP sekaligus dianggap kena SL, "
           "supaya hasil simulasi tidak terlalu bagus."),
     _setting("paper_start_equity", PAPER, "Equity awal paper", "{} USDT"),
+    # ---- AI Perencana -----------------------------------------------------
+    Rule("planner_enabled", PLAN, "AI Perencana aktif", "setting",
+         lambda ctx: "Aktif" if ctx.settings.planner_enabled else "Nonaktif",
+         "Bila nonaktif, skenario dihapus dan tidak ada entry baru atau tambahan posisi. Posisi yang terbuka tetap "
+         "dijaga. Akun ini juga berhenti bila Bot aktif dimatikan.",
+         setting="planner_enabled", reasons=("planner_disabled",)),
+    _code("plan_schedule", PLAN, "Kapan AI ditanya",
+          lambda: (f"tiap jam, atau saat harga bergerak lebih dari {_num(planner.REPLAN_MOVE_ATR)}\u00d7 ATR 1 jam, jeda "
+                   f"{_num(planner.REPLAN_MIN_GAP_S / 60)} menit"),
+          "Rencana hanya diminta saat akun ini tidak punya posisi. Gerak harga tidak meminta rencana baru selama ada "
+          "skenario yang menunggu konfirmasi, dan jawabannya dibuang bila zona tersentuh saat AI menjawab. Setelah bot mulai atau harga putus, rencana diminta "
+          "pada batas 15 menit berikutnya. Bila ada posisi, AI dipanggil tiap 15 menit untuk mengelolanya.",
+          covers=("planner.REPLAN_MOVE_ATR", "planner.REPLAN_MIN_GAP_S"), reasons=("scenario_armed",)),
+    _setting("planner_risk_pct", PLAN, "Risiko per trade AI Perencana", "{}%"),
+    _setting("planner_max_entries", PLAN, "Maks entry per hari AI Perencana"),
+    _setting("planner_max_losing_streak", PLAN, "Maks rugi berturut AI Perencana"),
+    _code("plan_stop", PLAN, "Berhenti total", lambda: f"total hasil {_num(planner.STOP_TOTAL_R)}R",
+          "Dihitung sejak akun ini dibuat dan tidak kembali nol di periode baru. Entry berhenti dan Telegram memberi "
+          "tahu sekali. Hanya bisa dilanjutkan lewat perubahan kode.",
+          covers=("planner.STOP_TOTAL_R",), reasons=("planner_stop",)),
+    _code("plan_review", PLAN, "Pengingat penilaian", lambda: f"setelah {planner.REVIEW_TRADES} trade",
+          "Telegram mengingatkan sekali bahwa sudah cukup trade untuk menilai metode ini diteruskan atau dihentikan.",
+          covers=("planner.REVIEW_TRADES",)),
+    _code("plan_target_rr", PLAN, "Target R:R untuk AI", lambda: f"Min R:R ditambah {_num(planner.TARGET_RR_MARGIN)}",
+          "AI diminta menulis TP sedikit lebih jauh dari batas, karena harga masuk bisa bergeser dari harga konfirmasi.",
+          covers=("planner.TARGET_RR_MARGIN",)),
+    _code("plan_slip", PLAN, "Cadangan geser harga masuk", lambda: f"{_num(planner.ENTRY_SLIP_ATR)}\u00d7 ATR 1 jam",
+          "Candle konfirmasi selalu tutup sedikit melewati harga konfirmasi. AI diminta memberi ruang sebesar ini pada "
+          "TP dan batas SL, supaya entry yang sah tidak ditolak karena R:R. Batas Risk Guard sendiri tidak berubah.",
+          covers=("planner.ENTRY_SLIP_ATR",)),
+    _prompt("plan_prompt", PLAN, "Instruksi AI Perencana", "PLAN_SYSTEM",
+            "Instruksi yang dibaca AI saat menulis rencana: skenario baru, teruskan yang lama, atau tidak ada peluang. "
+            "Boleh LONG, SHORT, atau dua arah. Filter tren tidak dipakai dan tidak ditunjukkan ke AI."),
+    _prompt("plan_manage_prompt", PLAN, "Instruksi pengelolaan posisi", "PLAN_MANAGE_SYSTEM",
+            "Instruksi yang dibaca AI tiap 15 menit saat akun ini punya posisi: tahan, tutup, tutup sebagian, "
+            "perketat SL, lepas TP, atau tambah posisi."),
+    _code("plan_candles", PLAN, "Candle 15 menit untuk AI", lambda: f"{context.PLAN_15M} candle",
+          "AI Perencana melihat data yang sama dengan akun AI, ditambah candle 15 menit sebanyak ini.",
+          covers=("context.PLAN_15M",)),
+    _code("plan_scenarios", PLAN, "Skenario",
+          lambda: f"maks {scenario.MAX_SCENARIOS}, berlaku {_num(scenario.SCENARIO_TTL_S / 3600)} jam",
+          "AI menulis skenario lebih dulu: zona entry, harga konfirmasi, SL, TP, dan harga batal. Skenario habis bila "
+          "tidak diperpanjang AI selama ini.", covers=("scenario.MAX_SCENARIOS", "scenario.SCENARIO_TTL_S")),
+    _code("plan_levels", PLAN, "Zona dan harga skenario",
+          lambda: f"zona maks {_num(risk_guard.ZONE_MAX_ATR)}\u00d7 ATR 1 jam, urutan harga harus benar",
+          "Untuk LONG, urutannya dari bawah: SL, harga batal, zona, harga konfirmasi, lalu TP. SHORT kebalikannya. "
+          "Skenario yang melanggar dibuang. Jarak SL memakai batas yang sama dengan akun AI.",
+          covers=("risk_guard.ZONE_MAX_ATR",),
+          reasons=("zone_invalid", "zone_too_wide", "confirm_wrong_side", "invalid_level_wrong")),
+    _code("plan_confirm", PLAN, "Kapan masuk", lambda: "candle 15 menit tutup melewati harga konfirmasi",
+          "Harga harus menyentuh zona dulu, lalu candle 15 menit tutup melewati harga konfirmasi. Kode langsung masuk di "
+          "harga pasar tanpa menunggu AI. Bila harga batal tersentuh lebih dulu, skenario berakhir."),
+    _code("plan_net_rr", PLAN, "R:R setelah biaya", lambda: "minimal sebesar Min R:R",
+          "Berbeda dari akun AI, fee dan slippage dikurangkan dulu. Diperiksa saat skenario ditulis, saat masuk, dan "
+          "saat menambah posisi.", reasons=("net_rr_too_low",)),
+    _code("plan_add", PLAN, "Tambah posisi",
+          lambda: (f"{_num(broker.ADD_FRACTION * 100)}% ukuran awal, sekali, mulai untung "
+                   f"{_num(risk_guard.ADD_MIN_R)}R"),
+          "AI Perencana boleh menambah posisi yang sudah untung, tidak pernah yang rugi, dan tidak setelah ditutup "
+          "sebagian. Akun lain tidak bisa menambah.", covers=("broker.ADD_FRACTION", "risk_guard.ADD_MIN_R"),
+          reasons=("add_not_enough_profit", "add_done", "add_after_partial")),
+    _code("plan_add_sl", PLAN, "SL setelah posisi ditambah",
+          lambda: (f"mengunci minimal {_num(risk_guard.ADD_LOCK_R)}R, maks {_num(risk_guard.ADD_SL_GAP_R)}R dari "
+                   "harga"),
+          "SL seluruh posisi langsung dipindah saat menambah. Bila SL itu kena, trade tetap untung sekitar 0,25R "
+          "sebelum biaya.", covers=("risk_guard.ADD_LOCK_R", "risk_guard.ADD_SL_GAP_R")),
     # ---- T1 dan T1-LONG ---------------------------------------------------
     _code("t1_breakout", T1, "Aturan masuk dan keluar T1",
           lambda: (f"tembus {t1_baseline.T1_PARAMS['channel']} candle 4 jam, SL "

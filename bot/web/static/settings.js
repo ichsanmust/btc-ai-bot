@@ -1,6 +1,7 @@
 // Setting (spec 6.10): BotSettings form with ranges, new paper period, password change.
 import { api, confirmDialog, connectWs, el, fmtWib, initShell, setBotEnabled } from "/static/shell.js";
 import { infoIcon } from "/static/info.js";
+import { accountLabel } from "/static/labels.js";
 import { FIELDS, GROUPS, hostOf } from "/static/setting-fields.js";
 
 const $ = (id) => document.getElementById(id);
@@ -74,18 +75,25 @@ function groupBox(g, s, open) {
 function renderSettings(s) {
   const shown = new Map([...document.querySelectorAll("#settings-fields details")].map((d) => [d.dataset.group, d.open]));
   const enabled = el("input", { id: "s-bot_enabled", name: "bot_enabled", type: "checkbox", checked: s.bot_enabled });
+  const planner = el("input", { id: "s-planner_enabled", name: "planner_enabled", type: "checkbox", checked: s.planner_enabled });
   $("settings-fields").replaceChildren(
     el("label", { class: "check", for: enabled.id }, enabled,
       el("span", {}, "Bot aktif", el("span", { class: "check-note", text: "Kalau nonaktif: tanpa entry baru, posisi terbuka tetap dikelola" })),
-      infoIcon("Bot aktif", "Saklar untuk entry AI. Kalau dimatikan, AI tidak membuat order baru, tetapi order limit yang sudah menunggu masih bisa terisi dan posisi yang terbuka tetap dijaga sampai ditutup. Akun pembanding T1 dan T1-LONG tetap berjalan.")),
+      infoIcon("Bot aktif", "Saklar untuk entry AI. Kalau dimatikan, AI tidak membuat order baru, tetapi order limit yang sudah menunggu masih bisa terisi dan posisi yang terbuka tetap dijaga sampai ditutup. AI Perencana juga berhenti membuka posisi baru. Akun pembanding T1 dan T1-LONG tetap berjalan.")),
     el("p", { class: "error", "data-error": "bot_enabled" }),
+    el("label", { class: "check", for: planner.id }, planner,
+      el("span", {}, "AI Perencana", el("span", { class: "check-note",
+        text: "Akun paper terpisah, menambah biaya AI. Kalau nonaktif: tanpa entry baru, posisi terbuka tetap dijaga" })),
+      infoIcon("AI Perencana", "Akun paper terpisah dari akun AI. AI menulis skenario tiap jam, lalu kode masuk saat candle 15 menit mengonfirmasi. Posisi diperiksa tiap 15 menit dan bisa ditambah sekali. Pemakaian kuota atau biaya AI bertambah, sampai 96 panggilan per hari bila posisi terus terbuka. Kalau dimatikan, skenario dihapus dan tidak ada entry baru atau tambahan posisi, tetapi posisi yang terbuka tetap dijaga. Akun ini juga berhenti bila Bot aktif dimatikan.")),
+    el("p", { class: "error", "data-error": "planner_enabled" }),
     ...GROUPS.map((g) => groupBox(g, s, shown.get(g.title) ?? false)));
   $("settings-save").disabled = false;
 }
 
 /** Reads the form; returns {values} or {errors: {key: message}}. Rahasia yang kosong = tidak diubah. */
 function readSettings(form) {
-  const values = { bot_enabled: form.elements.bot_enabled.checked };
+  const values = { bot_enabled: form.elements.bot_enabled.checked,
+    planner_enabled: form.elements.planner_enabled.checked };
   const errors = {};
   for (const f of FIELDS) {
     const raw = form.elements[f.key].value.trim();
@@ -181,14 +189,14 @@ function setPeriodBlocked(reason) {
 
 function renderPeriod(state) {
   $("period-head").textContent = `#${state.period.id}, sejak ${fmtWib(state.period.started_ts, true)} WIB`;
-  const busy = ["AI", "T1", "T1L"].filter((a) => state.positions[a]);
-  setPeriodBlocked(busy.length ? `Tidak bisa: ${busy.map((a) => (a === "T1L" ? "T1-LONG" : a)).join(", ")} masih punya posisi terbuka atau order pending.` : "");
+  const busy = ["AI", "AIP", "T1", "T1L"].filter((a) => state.positions[a]);
+  setPeriodBlocked(busy.length ? `Tidak bisa: ${busy.map(accountLabel).join(", ")} masih punya posisi terbuka atau order pending.` : "");
 }
 
 async function newPeriod() {
   const ok = await confirmDialog(
     "Mulai periode paper baru?",
-    "Saldo akun AI, T1, dan T1-LONG kembali ke equity awal paper. Histori periode sebelumnya tetap tersimpan.",
+    "Saldo akun AI, AI Perencana, T1, dan T1-LONG kembali ke equity awal paper. Histori periode sebelumnya tetap tersimpan.",
     "Mulai periode baru",
   );
   if (!ok) return;
@@ -311,7 +319,7 @@ async function loadLlm() {
 }
 
 async function useLlm(c) {
-  if (!await confirmDialog(`Pakai ${c.name}?`, `Entry Agent dan Position Manager memakai ${c.model} mulai panggilan berikutnya.`, "Pakai")) return;
+  if (!await confirmDialog(`Pakai ${c.name}?`, `Entry Agent, Position Manager, dan AI Perencana memakai ${c.model} mulai panggilan berikutnya.`, "Pakai")) return;
   try {
     renderLlm(await api(`/api/llm/${c.id}/activate`, { body: {} }));
     llmMsg(`${c.name} sekarang dipakai bot.`);

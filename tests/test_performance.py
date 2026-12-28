@@ -1,9 +1,11 @@
 import pytest
 
-from bot.broker import FeeConfig
+from bot.broker import FeeConfig, PaperBroker
 from bot.market.types import Candle
-from bot.models import AIDecision, Counterfactual, PaperPeriod, Trade
-from bot.performance import COMPARE_MIN_TRADES, compute_stats, performance_summary, resolve_counterfactuals, simulate_hold
+from bot.models import AIDecision, Counterfactual, PaperPeriod, Trade, TradeEvent
+from bot.position_sizer import SizedOrder
+from bot.performance import (COMPARE_MIN_TRADES, MEXC_MAKER_PCT, MEXC_TAKER_PCT, compute_stats, mexc_r,
+                             performance_summary, resolve_counterfactuals, simulate_hold)
 
 NOW = 1_797_000_000
 FEES = FeeConfig(taker_pct=0.02, maker_pct=0.0, slippage_pct=0.02)
@@ -214,3 +216,64 @@ def test_simulate_hold_counts_funding_until_the_exit():
     assert hold(cs, filled_ts=NOW - 3600, funding=rates) == pytest.approx(plain - cost)
     short = dict(side="SHORT", sl=101_000.0, tp=98_000.0)
     assert hold(cs, filled_ts=NOW - 3600, funding=rates, **short) == pytest.approx(hold(cs, **short) + cost)
+
+
+# ---- R dengan fee MEXC ------------------------------------------------------------------------
+def events_of(s, trade_id):
+    return s.query(TradeEvent).filter(TradeEvent.trade_id == trade_id).order_by(TradeEvent.ts, TradeEvent.id).all()
+
+
+def closed_by_hand(s, side, fill, exit_price, kind="TP", order_type="MARKET"):
+    t = add_trade(s, 1.0, account="AIP", category="PLAN")
+    t.side, t.qty, t.fill_price, t.order_type, t.risk_usdt, t.funding_usdt = side, 1.0, fill, order_type, 10.0, 0.0
+    s.add(TradeEvent(trade_id=t.id, ts=NOW - 100, kind="FILLED", actor="x", price=fill, detail="{}"))
+    s.add(TradeEvent(trade_id=t.id, ts=NOW, kind=kind, actor="x", price=exit_price, detail="{}"))
+    s.commit()
+    return t
+
+
+def test_mexc_r_long_and_short(session):
+    t = closed_by_hand(session, "LONG", 100.0, 110.0)
+    assert mexc_r(t, events_of(session, t.id)) == pytest.approx((10 - 0.08 - 0.066) / 10)
+    t = closed_by_hand(session, "SHORT", 100.0, 104.0, kind="SL")
+    assert mexc_r(t, events_of(session, t.id)) == pytest.approx((-4 - 0.08 - 104 * 0.0008) / 10)
+    t = closed_by_hand(session, "LONG", 100.0, 110.0, kind="TIME", order_type="LIMIT")
+    assert mexc_r(t, events_of(session, t.id)) == pytest.approx((10 - 0.06 - 110 * 0.0008) / 10)
+
+
+def test_mexc_r_needs_complete_data(session):
+    t = closed_by_hand(session, "LONG", 100.0, 110.0)
+    events = events_of(session, t.id)
+    assert mexc_r(t, []) is None and mexc_r(t, events[:1]) is None and mexc_r(t, events[1:]) is None
+    bad = TradeEvent(trade_id=t.id, ts=NOW - 50, kind="PARTIAL", actor="x", price=105.0, detail="{}")
+    assert mexc_r(t, [events[0], bad, events[1]]) is None
+
+
+@pytest.mark.parametrize("side", ["LONG", "SHORT"])
+def test_mexc_r_equals_broker_r_at_mexc_fees(session_factory, side):
+    broker = PaperBroker("AIP", session_factory, FeeConfig(MEXC_TAKER_PCT, MEXC_MAKER_PCT, 0.02))
+    d = 1 if side == "LONG" else -1
+    order = SizedOrder(side, "MARKET", 100_000.0, 100_000.0 - d * 500, 100_000.0 + d * 1000, 0.02, 2,
+                       100_000.0 - d * 40_000, 10.0)
+    t = broker.open(order, "PLAN", 24, NOW, price=100_000.0)
+    broker.add(t.id, 100_000.0 + d * 500, 100_000.0 + d * 100, 2, order.liq_price, NOW + 10)
+    broker.apply_funding(0.0001, 100_500.0, NOW + 20)
+    broker.partial_close(t.id, 100_000.0 + d * 700, NOW + 30)
+    broker.close(t.id, 100_000.0 + d * 900, NOW + 40)
+    with session_factory() as s:
+        row = s.get(Trade, t.id)
+        assert mexc_r(row, events_of(s, t.id)) == pytest.approx(row.r_multiple)
+
+
+def test_summary_has_planner_account_and_mexc_average(session):
+    add_trade(session, 2.0)  # tanpa kejadian: tidak bisa dihitung ulang
+    assert performance_summary(session, None)["stats"]["AI"]["avg_r_mexc"] is None
+    closed_by_hand(session, "LONG", 100.0, 110.0)
+    closed_by_hand(session, "LONG", 100.0, 120.0)
+    out = performance_summary(session, None)
+    st = out["stats"]
+    assert st["AIP"]["trades"] == 2 and st["AIP"]["avg_r_mexc"] == pytest.approx(
+        ((10 - 0.08 - 0.066) / 10 + (20 - 0.08 - 0.072) / 10) / 2)
+    assert st["AI"]["trades"] == 1 and out["progress"]["ai_trades"] == 1
+    assert len(out["equity_curve"]["AIP"]) == 2 and len(out["equity_curve"]["AI"]) == 1
+    assert "avg_r_mexc" not in st["T1"]

@@ -89,7 +89,7 @@ class RecAI:
         self.calls.append(("position",))
 
 
-def make_runner(session_factory, ai=None, ai_broker=None, with_t1l=False):
+def make_runner(session_factory, ai=None, ai_broker=None, with_t1l=False, planner=None, planner_broker=None):
     env = Env(_env_file=None, liq_buffer_pct=0.2, mmr_fallback=0.004)
     feed, notifier, hub = FakeFeed(), RecNotifier(), RecHub()
     market = LiveMarketView(feed, session_factory)
@@ -101,7 +101,7 @@ def make_runner(session_factory, ai=None, ai_broker=None, with_t1l=False):
         t1l_broker = PaperBroker("T1L", session_factory, FEES)
         t1l = T1Baseline(session_factory, t1l_broker, notifier, hub, lambda: market.mmr, env, long_only=True)
     r = BotRunner(env, session_factory, feed, market, ai or RecAI(), t1, ai_broker, t1_broker, notifier, hub,
-                  t1l, t1l_broker)
+                  t1l, t1l_broker, planner=planner, planner_broker=planner_broker)
     return r, feed, notifier, hub
 
 
@@ -223,6 +223,20 @@ async def test_live_market_view_uses_closed_candles_and_oi(session_factory, monk
     assert price == PRICE and at == now and funding == feed.fund
     assert [t for t, _ in oi] == [now - 4 * 3600, now - 3600, now - 300]
     assert view.atr1h() == pytest.approx(atr_simple(c1h, 14)[-1])
+
+
+async def test_plan_context_fetches_closed_15m_candles(session_factory, monkeypatch):
+    now = T0 // 86400 * 86400 + 86400 + 8
+    feed = FakeFeed()
+    context_feed(feed, now)
+    feed.candles["Min15"] = flat("Min15", now - 60 * 900 - 8, now)  # yang terakhir masih berjalan
+    ctx = await LiveMarketView(feed, session_factory).plan_context(now)
+    assert ctx["price"] == PRICE and len(ctx["candles_15m"]) == 48
+    assert ctx["candles_15m"][-1][0].endswith("T23:45:00Z")
+    feed.candles["Min15"] = feed.candles["Min15"][:-3]
+    fake_clock(monkeypatch)
+    with pytest.raises(StaleCandles):  # rencana tidak pernah ditulis dari candle 15m yang basi
+        await LiveMarketView(feed, session_factory).plan_context(now)
 
 
 async def test_health_degraded_when_feed_stale(session_factory, monkeypatch):
@@ -515,7 +529,7 @@ async def test_hour_job_without_price_is_not_a_success(session_factory):
 async def test_job_list_matches_steps_and_schedule(session_factory):
     r, *_ = make_runner(session_factory)
     assert [(j.name, j.every, j.delay) for j in runner_mod.JOBS] == [
-        ("1h", 3600, 5), ("4h", 14400, 5), ("5m", 300, 5), ("spike", 900, 10), ("funding", 60, 1), ("feed", 5, 0),
+        ("1h", 3600, 5), ("4h", 14400, 5), ("5m", 300, 5), ("15m", 900, 8), ("spike", 900, 10), ("funding", 60, 1), ("feed", 5, 0),
         ("oi", 300, 5), ("equity", 3600, 10), ("counterfactual", 3600, 60)]
     assert all(callable(getattr(r, j.step)) and j.label and j.info for j in runner_mod.JOBS)
 

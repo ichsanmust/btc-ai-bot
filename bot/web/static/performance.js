@@ -44,7 +44,7 @@ function renderCurve() {
   const failed = balance && view.equity === false;
   const start = periodStart(view.key);
   const line = (points) => (balance ? points || [] : withOrigin(points || [], start));
-  const empty = !data || ["AI", "T1", "T1L"].every((k) => !(data[k] || []).length);
+  const empty = !data || ["AI", "AIP", "T1", "T1L"].every((k) => !(data[k] || []).length);
   $("curve-wrap").hidden = empty;
   $("curve-legend").hidden = empty;
   $("curve-empty").hidden = !empty;
@@ -57,6 +57,7 @@ function renderCurve() {
   curve.setSeries([
     { points: line(data.T1), color: PALETTE.muted, dashed: true },
     { points: line(data.T1L), color: PALETTE.manage, dashed: true },
+    { points: line(data.AIP), color: PALETTE.orbitVolume },
     { points: line(data.AI), color: PALETTE.text },
   ], balance ? " USDT" : "R");
 }
@@ -102,6 +103,8 @@ function expectedRow(e, label) {
 
 function renderStats(perf) {
   const st = perf.stats;
+  const mexc = (label, s) => el("div", { class: "cmp-item" }, el("span", { class: "cmp-k", text: label }),
+    el("span", { class: "cmp-v" }, s && s.avg_r_mexc != null ? fmtR(s.avg_r_mexc, "") : "—"));
   $("stats").replaceChildren(el("table", { class: "table-cols" },
     el("thead", {}, el("tr", {}, ["", "Trade", "Win", "Total R", "Rata-rata R", "PF", "Turun terbesar (R)"].map((h, i) =>
       el("th", { class: i ? "r" : "", text: h })))),
@@ -110,11 +113,17 @@ function renderStats(perf) {
       statRow("AI", st.AI),
       statRow("Entry pertama", st.AI_FIRST, true),
       statRow("Entry ulang, setelah kena SL lalu harga pulih", st.AI_REENTRY, true),
+      st.AIP ? groupRow("Akun AI Perencana (skenario, lalu konfirmasi 15 menit)", 7) : null,
+      st.AIP ? statRow("AI Perencana", st.AIP) : null,
       groupRow("Tanpa AI, aturan tetap (pembanding)", 7),
       statRow("T1 Baseline", st.T1),
       expectedRow(perf.t1_expected, "T1 ekspektasi backtest"),
       st.T1L ? statRow("T1-LONG", st.T1L) : null,
-      perf.t1l_expected ? expectedRow(perf.t1l_expected, "T1-LONG ekspektasi backtest") : null)));
+      perf.t1l_expected ? expectedRow(perf.t1l_expected, "T1-LONG ekspektasi backtest") : null)),
+    el("div", { class: "cmp" },
+      mexc("R per trade AI, fee API MEXC", st.AI),
+      mexc("R per trade AI Perencana, fee API MEXC", st.AIP)),
+    el("p", { class: "note sec-body", text: "Rata-rata R bila trade yang sama kena fee order lewat API MEXC (maker 0,06%, taker 0,08%). Angka lain di halaman ini memakai fee simulasi dari Setting." }));
 }
 
 function mvhRow(label, d, muted = false) {

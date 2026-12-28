@@ -1,4 +1,4 @@
-// Ruang kontrol 3D (Three.js): inti AI dari titik, empat jadwal mengorbit, dan harga masuk sebagai titik kecil.
+// Ruang kontrol 3D (Three.js): inti AI dari titik, lima jadwal mengorbit, dan harga masuk sebagai titik kecil.
 import * as THREE from "/static/vendor/three.module.min.js";
 import {
   centerAt, CORE_RADIUS, createLabels, createRunner, ELEVATION, fitView, FOV, orbitAngle, orbitsFor, PRICE_DOTS, priceRadius,
@@ -99,7 +99,7 @@ export function createScene(canvas, { labels, jobs, now, onStats, onLost }) {
     const t = now();
     for (const o of orbits) {
       o.flash = Math.max(0, o.flash - dt);
-      o.ball.position.copy(o.at(orbitAngle(t, o.every)));
+      o.ball.position.copy(o.at(orbitAngle(t, o.every, o.phase)));
       o.ball.scale.setScalar(1 + o.flash * 0.9);
       o.travel = still ? 1 : Math.min(1, o.travel + dt / 0.7);
       o.pulse.visible = o.travel < 1;

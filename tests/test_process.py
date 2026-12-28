@@ -7,14 +7,17 @@ import pytest
 from bot import rules
 from bot.config import Env
 from bot.engine.runner import JOBS
+from bot.engine.scenario import Scenario
 from bot.models import AIDecision, Trade
-from bot.process_log import STAGES, ProcessLog
+from bot.process_log import ProcessLog, stages_of
 from bot.settings_store import save_settings, set_state
 from bot.timeutil import next_boundary
 from bot.web import process
 from bot.web.process import build_process
 from tests.test_ai_runner import PRICE, T0
-from tests.test_status import fake_runner
+from tests.test_planner import LONG
+from tests.test_runner import order
+from tests.test_status import fake_runner, with_planner
 from tests.test_web import SECRETS, login, rig, sf  # noqa: F401  (fixtures)
 
 H = 3600
@@ -28,7 +31,7 @@ def ai_connected(monkeypatch):
 
 def trade(status="OPEN", side="LONG", entry=100_000.0, sl=99_000.0, **kw):
     d = dict(id=7, status=status, side=side, entry_price=entry, fill_price=entry if status == "OPEN" else None,
-             sl_current=sl, tp=102_000.0, trail_active=False, expires_ts=T0 + 4 * H)
+             sl_current=sl, tp=102_000.0, trail_active=False, expires_ts=T0 + 4 * H, base_price=None, added_ts=None)
     return SimpleNamespace(**(d | kw))
 
 
@@ -251,10 +254,10 @@ def test_live_run_from_memory(session_factory):
     data = build(session_factory, make(trace=log))
     run = data["run"]
     assert run["from_db"] is False and run["kind"] == "entry" and run["started_ts"] == T0 - 5
-    assert [st["id"] for st in run["stages"]] == [i for i, _ in STAGES]
+    assert [st["id"] for st in run["stages"]] == [i for i, _ in stages_of("AI")]
     assert run["stages"][0] == {"id": "brake", "name": "Daily Brake", "state": "pass", "text": "Lolos",
                                 "ts": T0 - 5}
-    assert data["events"] == [{"kind": "ai", "text": "Entry Agent dipanggil", "ts": T0 - 4}]
+    assert data["events"] == [{"kind": "ai", "text": "Entry Agent dipanggil", "ts": T0 - 4, "account": None}]
     oi = next(j for j in data["jobs"] if j["name"] == "oi")
     assert oi["every"] == 300 and oi["last_ts"] == T0 - 30 and oi["ok"] is True and "step" not in oi
     assert oi["next_ts"] > T0 and oi["label"] and oi["info"]
@@ -364,3 +367,187 @@ def test_api_requires_login_and_hides_secrets(rig, sf):  # noqa: F811
     for secret in (*SECRETS.values(), "PROMPT-RAHASIA", "RAW-RAHASIA", "mexc.com"):
         assert secret not in text
     assert rig.client.get("/process").status_code == 200
+
+
+# ---- AI Perencana (akun AIP) ------------------------------------------------------------------
+def make_aip(sf, on=True, *, fresh=False, scenarios=(), **kw):
+    r = make(**kw)
+    planner, broker = with_planner(sf, r, on=on)
+    planner._fresh, planner.scenarios = fresh, list(scenarios)
+    return r, planner, broker
+
+
+def aip(sf, runner, now=T0):
+    with sf() as s:
+        data = build_process(s, runner, now, "AIP")
+    json.dumps(data, allow_nan=False)
+    return data
+
+
+def scenario(**kw):
+    return Scenario(**(LONG | {"ts": T0 - 60, "renewed_ts": T0 - 60} | kw))
+
+
+def plan_row(s, ts=T0 - 60, action="REPLACE", status="ACCEPTED", **kw):
+    add_decision(s, ts=ts, agent="AI Perencana", action=action, status=status, account="AIP", role="PLAN", **kw)
+
+
+def test_planner_headline_off_and_waiting(session_factory):
+    r, planner, _ = make_aip(session_factory, on=False)
+    h = aip(session_factory, r)["headline"]
+    assert (h["state"], h["title"], h["next_ts"]) == ("off", "AI Perencana belum dinyalakan", None)
+    with session_factory() as s:
+        save_settings(s, {"planner_enabled": True, "bot_enabled": False})
+    assert aip(session_factory, r)["headline"]["title"] == "Bot nonaktif"
+    with session_factory() as s:
+        save_settings(s, {"bot_enabled": True})
+    data = aip(session_factory, r)
+    h = data["headline"]
+    assert data["account"] == "AIP" and h["state"] == "wait" and h["next_ts"] == next_boundary(T0, H, 8)
+    assert "rencana" in h["title"]
+    planner._fresh = True
+    assert aip(session_factory, r)["headline"]["next_ts"] == next_boundary(T0, 900, 8)
+    planner._fresh, planner.scenarios = False, [scenario(), scenario()]
+    h = aip(session_factory, r)["headline"]
+    assert (h["state"], h["title"]) == ("wait", "Memantau 2 skenario") and "zona" in h["detail"]
+    planner.scenarios[0].state = "ARMED"
+    assert "konfirmasi" in aip(session_factory, r)["headline"]["detail"]
+    assert aip(session_factory, r)["planner"]["scenarios"][0]["state"] == "ARMED"
+
+
+def test_planner_headline_position_blocked_and_busy(session_factory):
+    r, planner, broker = make_aip(session_factory)
+    t = broker.open(order(), "PLAN", 24, T0 - 600, price=PRICE)
+    h = aip(session_factory, r)["headline"]
+    assert h["state"] == "position" and f"#{t.id}" in h["title"] and "15 menit" in h["detail"]
+    assert h["next_ts"] == next_boundary(T0, 900, 8)
+    with session_factory() as s:
+        save_settings(s, {"planner_enabled": False})
+    h = aip(session_factory, r)["headline"]
+    assert h["state"] == "off" and "tetap dijaga" in h["detail"] and h["next_ts"] == next_boundary(T0, 900, 8)
+    planner.current = {"agent": "Position Manager", "trigger": "M15_CLOSE", "model": "m", "started_ts": T0,
+                       "trade_id": t.id}
+    h = aip(session_factory, r)["headline"]
+    assert h["state"] == "ai" and "cek tiap 15 menit" in h["detail"]
+
+
+def test_planner_headline_blocked_by_day_limit_and_total_stop(session_factory):
+    r, *_ = make_aip(session_factory)
+    with session_factory() as s:
+        for _ in range(4):
+            add_trade(s, account="AIP", category="PLAN", exit_reason="TP", r_multiple=1.0, realized_pnl_usdt=10.0)
+        s.commit()
+    h = aip(session_factory, r)["headline"]
+    assert h["state"] == "blocked" and "entry harian" in h["detail"]
+    assert build(session_factory, r)["headline"]["state"] == "wait"  # akun AI tidak ikut tertahan
+    with session_factory() as s:
+        add_trade(s, account="AIP", category="PLAN", created_ts=T0 - 9 * 86400, closed_ts=T0 - 9 * 86400,
+                  r_multiple=-15.0)
+        s.commit()
+    h = aip(session_factory, r)["headline"]
+    assert h["state"] == "blocked" and "-10R" in h["detail"]
+
+
+def test_trouble_is_per_account(session_factory):
+    r, *_ = make_aip(session_factory)
+    with session_factory() as s:
+        plan_row(s, action="FAILED", status="FAILED")
+        s.commit()
+    data = aip(session_factory, r)
+    assert data["trouble"] == {"AI": False, "AIP": True} and "AI Perencana" in data["headline"]["detail"]
+    data = build(session_factory, r)
+    assert data["account"] == "AI" and data["trouble"] == {"AI": False, "AIP": True}
+    assert data["headline"]["state"] == "wait"
+
+
+@pytest.mark.parametrize("job, want", [("15m", (False, True)), ("1h", (True, False)), ("5m", (True, False)),
+                                       ("funding", (True, True))])
+def test_failed_job_belongs_to_its_account(session_factory, job, want):
+    trace = ProcessLog()
+    trace.job(job, T0 - 30, False)
+    r, *_ = make_aip(session_factory, trace=trace)
+    assert aip(session_factory, r)["trouble"] == {"AI": want[0], "AIP": want[1]}
+
+
+def test_switched_off_planner_has_no_trouble_of_its_own(session_factory):
+    trace = ProcessLog()
+    trace.job("15m", T0 - 30, False)
+    r, *_ = make_aip(session_factory, on=False, trace=trace)
+    with session_factory() as s:
+        plan_row(s, action="FAILED", status="FAILED")
+        s.commit()
+    assert aip(session_factory, r)["trouble"]["AIP"] is False
+    r.health = lambda: {"loops_ok": False, "last_tick_age_s": 1}
+    assert aip(session_factory, r)["trouble"] == {"AI": True, "AIP": True}
+
+
+def test_planner_position_triggers_use_the_first_entry(session_factory):
+    r, planner, broker = make_aip(session_factory, price=100_700.0)
+    t = broker.open(order(), "PLAN", 24, T0 - 600, price=PRICE)
+    broker.add(t.id, 100_600.0, 99_900.0, 2, 50_400.0, T0 - 300)
+    planner._ticks = [(T0 - 10, 101_000.0)]
+    p = aip(session_factory, r)["position"]
+    assert p["entry"] > t.fill_price == p["base_price"] and p["added_ts"] == T0 - 300
+    assert [x["name"] for x in p["triggers"]] == ["Dekat stop loss", "Harga berbalik cepat"]
+    assert p["triggers"][0]["price"] == round(99_900.0 + 0.2 * (t.fill_price - 99_900.0), 1)
+    assert p["triggers"][1]["price"] == 100_500.0
+    assert p["r"] == round(broker.unrealized_r(broker.active_trade(), 100_700.0), 2)
+
+
+def test_planner_run_live_and_from_db(session_factory):
+    log = ProcessLog()
+    log.begin("entry", "HOUR_CLOSE", T0 - 9)
+    r, *_ = make_aip(session_factory, trace=log)
+    assert aip(session_factory, r)["run"] is None
+    with session_factory() as s:
+        plan_row(s, ts=T0 - 300)
+        s.commit()
+    run = aip(session_factory, r)["run"]
+    got = states(run)
+    assert [st["id"] for st in run["stages"]] == [i for i, _ in stages_of("AIP")]
+    assert run["kind"] == "plan" and run["from_db"] is True
+    assert got["plan"] == ("pass", "REPLACE") and got["guard"][0] == "pass" and got["brake"][0] == "pass"
+    assert got["confirm"] == got["manage"] == ("skip", NOT_YET)
+    with session_factory() as s:
+        plan_row(s, ts=T0 - 200, action="NONE", status="NO_ACTION")
+        s.commit()
+    got = states(aip(session_factory, r)["run"])
+    assert got["plan"] == ("stop", "NONE") and got["guard"] == ("skip", NOT_YET)
+    with session_factory() as s:
+        plan_row(s, ts=T0 - 150, status="REJECTED", guard_reason="zone_invalid")
+        s.commit()
+    assert states(aip(session_factory, r)["run"])["guard"][0] == "stop"
+    with session_factory() as s:
+        add_decision(s, ts=T0 - 100, agent="Position Manager", action="ADD", status="ACCEPTED", account="AIP",
+                     trade_id=1)
+        s.commit()
+    run = aip(session_factory, r)["run"]
+    assert run["kind"] == "manage" and states(run)["manage"] == ("pass", "ADD")
+    log.begin("confirm", "M15_CLOSE", T0 - 5, "AIP")
+    run = aip(session_factory, r)["run"]
+    assert run["kind"] == "confirm" and run["from_db"] is False
+    assert [st["id"] for st in run["stages"]] == [i for i, _ in stages_of("AIP")]
+
+
+def test_planner_live_rule_values(session_factory):
+    assert by_id(build(session_factory, make()))["planner_max_entries"]["live"] is None
+    r, *_ = make_aip(session_factory)
+    with session_factory() as s:
+        add_trade(s, account="AIP", category="PLAN", exit_reason="TP", r_multiple=1.2, realized_pnl_usdt=12.0)
+        s.commit()
+    for data in (build(session_factory, r), aip(session_factory, r)):
+        got = by_id(data)
+        assert got["planner_max_entries"]["live"] == "1 dari 4"
+        assert got["planner_max_losing_streak"]["live"] == "0 dari 3"
+        assert got["plan_stop"]["live"] == "total +1,2R"
+    assert by_id(build(session_factory, r))["max_entries_per_day"]["live"] == "0 dari 5"
+    own = {i for i, rule in by_id(aip(session_factory, r)).items() if rule["live"] is not None}
+    assert own == {"max_daily_loss_pct", "planner_max_entries", "planner_max_losing_streak", "plan_stop"}
+
+
+def test_api_process_account(rig, sf):  # noqa: F811
+    login(rig.client)
+    body = rig.client.get("/api/process", params={"account": "AIP"}).json()
+    assert body["account"] == "AIP" and set(body["trouble"]) == {"AI", "AIP"} and "scenarios" in body["planner"]
+    assert rig.client.get("/api/process").json()["account"] == "AI"
+    assert rig.client.get("/api/process", params={"account": "T1"}).status_code == 422

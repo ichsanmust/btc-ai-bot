@@ -675,13 +675,13 @@ async def test_allowed_direction_opens(rig):
 
 # ---- pencatat proses (halaman Proses) ----------------------------------------------------------
 def stages(runner):
-    run = runner.trace.snapshot()["run"]
+    run = runner.trace.snapshot()["runs"]["AI"]
     assert run["ended_ts"] is not None
     return {k: v["state"] for k, v in run["stages"].items()}
 
 
 def stage_text(runner, sid):
-    return runner.trace.snapshot()["run"]["stages"][sid]["text"]
+    return runner.trace.snapshot()["runs"]["AI"]["stages"][sid]["text"]
 
 
 async def test_trace_entry_opened(rig):

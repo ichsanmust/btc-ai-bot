@@ -11,7 +11,7 @@
 <header id="nav"></header>
 <main class="page">
   <div class="dash">
-    <section class="headline" aria-label="Harga dan posisi AI">
+    <section class="headline" aria-label="Harga dan posisi AI" id="headline">
       <div class="hl-price">
         <div class="label">BTC_USDT Perpetual <span id="chart-note"></span></div>
         <div class="price-row">
@@ -31,6 +31,10 @@
     </details>
     <div class="col-main">
       <section class="section chart-sec">
+        <div class="pills" id="acct" role="group" aria-label="Akun yang ditampilkan">
+          <button type="button" class="pill" data-account="AI" aria-pressed="false">AI</button>
+          <button type="button" class="pill" data-account="AIP" aria-pressed="false">AI Perencana</button>
+        </div>
         <div class="pills" id="tf">
           <button type="button" class="pill" data-tf="1m">1m</button>
           <button type="button" class="pill" data-tf="5m">5m</button>
@@ -50,7 +54,7 @@
           <span><span>&#9473;</span> Entry</span>
           <span><span class="down">&#9476;</span> SL</span>
           <span><span class="up">&#9476;</span> TP</span>
-          <span><span class="leg-dot dot-entry"></span> Entry Agent</span>
+          <span><span class="leg-dot dot-entry"></span> <span id="leg-entry">Entry Agent</span></span>
           <span><span class="leg-dot dot-manage"></span> Position Manager</span>
           <span><span class="leg-dot dot-action"></span> Posisi diubah</span>
           <span><span class="leg-dot dot-exit-up"></span><span class="leg-dot dot-exit-down"></span> Exit</span>
@@ -65,11 +69,11 @@
     </div>
     <div class="col-side">
       <section class="section area-ai" id="ai-card" hidden>
-        <div class="section-head"><h3>Rincian posisi AI</h3><span id="ai-head" class="aside"></span></div>
+        <div class="section-head"><h3 id="ai-title">Rincian posisi AI</h3><span id="ai-head" class="aside"></span></div>
         <div id="ai-body" class="sec-body"></div>
       </section>
       <section class="section area-brake">
-        <div class="section-head"><h3>Daily Brake</h3><span id="brake-head" class="aside"></span></div>
+        <div class="section-head"><h3 id="brake-title">Daily Brake</h3><span id="brake-head" class="aside"></span></div>
         <div id="brake-body" class="empty">Memuat&hellip;</div>
       </section>
       <section class="section area-activity">
