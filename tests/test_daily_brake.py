@@ -134,3 +134,18 @@ def test_reset_clears_the_notices_of_every_ai_account(session):
         set_state(session, key, {"day": 1, "reasons": ["max_entries"]})
     reset_brakes(session, 1_797_000_000)
     assert get_state(session, "brakes_notified") is None and get_state(session, "brakes_notified_AIP") is None
+
+
+def test_reset_of_one_account_leaves_the_other_alone(session):
+    t0 = DAY0 + 100
+    for account in ("AI", "AIP"):
+        add_trade(session, t0, closed=t0 + 10, r=-1.0, pnl=-10.0, reason="SL", account=account)
+    for key in ("brakes_notified", "brakes_notified_AIP"):
+        set_state(session, key, {"day": DAY0, "reasons": ["max_entries"]})
+    streak = lambda account: load_day_state(session, account, t0 + 60).losing_streak  # noqa: E731
+    reset_brakes(session, t0 + 20, ("AIP",))
+    assert (streak("AI"), streak("AIP")) == (1, 0)
+    assert get_state(session, "brakes_notified") and get_state(session, "brakes_notified_AIP") is None
+    reset_brakes(session, t0 + 30, ("AI",))
+    assert (streak("AI"), streak("AIP")) == (0, 0)
+    assert get_state(session, "brake_reset_ts_AIP") == t0 + 20

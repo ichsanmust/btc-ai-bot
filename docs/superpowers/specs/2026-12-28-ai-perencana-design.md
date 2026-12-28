@@ -106,7 +106,7 @@ Skenario yang melanggar dibuang satu per satu, dengan alasan yang tercatat:
 
 Saat batas −10R tercapai, entry berhenti dan Telegram memberi tahu sekali. Mematikan dan menyalakan Setting tidak melewatinya; lanjut atau tidak diputuskan pemilik lewat perubahan kode.
 
-Tombol reset Daily Brake berlaku untuk kedua akun AI, dan teksnya menyebutkan itu. Catatan "sudah dikabarkan" disimpan per akun.
+Kartu Daily Brake kedua akun AI selalu tampil di Dashboard, masing-masing dengan tombol reset untuk akunnya sendiri (diubah 28 Des atas permintaan pemilik; semula satu kartu dan reset bersama). Reset tidak menyentuh berhenti total −10R. Catatan "sudah dikabarkan" disimpan per akun.
 
 ## 8. Mengelola posisi
 
