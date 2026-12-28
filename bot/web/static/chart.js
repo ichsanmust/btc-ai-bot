@@ -334,7 +334,10 @@ export function createCandleChart(el, opts = {}) {
 
   chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleDots);
   // Menggeser atau mencubit skala harga tidak punya event sendiri: ikuti gerak penunjuknya.
-  const onScaleInput = () => { if (rawZones.length) scheduleDots(); };
+  const onScaleInput = (ev) => {
+    if (ev.type === "pointermove" && !ev.buttons) return;  // hanya lewat, tidak menggeser
+    if (dotNodes.length || rawSetup || rawZones.length) scheduleDots();
+  };
   for (const type of ["pointermove", "pointerup", "wheel", "touchmove", "dblclick"]) {
     el.addEventListener(type, onScaleInput, { passive: true, capture: true });
   }
