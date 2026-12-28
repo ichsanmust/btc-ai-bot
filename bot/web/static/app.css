@@ -529,6 +529,7 @@ tr.sel td.muted, tr.sel td .muted, tr.pick:hover td.muted, tr.pick:hover td .mut
 .st-badge.st-accepted { background: var(--up-soft); color: var(--up); }
 .st-badge.st-rejected { background: var(--down-soft); color: var(--down-text); }
 .st-badge.st-pending, .st-badge.st-open { background: var(--surface-hover); color: var(--text); }
+.table-nd .c-status .st-badge { white-space: nowrap; }
 .st-badge.st-none { background: var(--surface); color: var(--muted); }
 .trace-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; padding: 10px 18px; border-top: 1px solid var(--line); font-size: var(--fs-base); }
 .trace-row .txt { overflow-wrap: anywhere; }

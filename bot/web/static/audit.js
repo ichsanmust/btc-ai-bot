@@ -474,7 +474,7 @@ function ndRows(d) {
     el("td", { class: "c-trig muted", text: triggerLabel(d.trigger) }),
     el("td", { class: "c-act", text: d.action === "FAILED" ? "Gagal menjawab" : actionLabel(d.action) }),
     el("td", { class: "c-status" }, plan ? statusBadge(plan.badge, plan.label) : statusBadge(d.status, ND_STATUS[d.status] || d.status)),
-    el("td", { class: "c-reason txt" }, reasonOf(d) || "", plan?.note ? el("div", { class: "muted", text: plan.note }) : null, d.guard_reason
+    el("td", { class: "c-reason txt" }, plan?.note ? el("div", { class: "muted", text: plan.note }) : null, reasonOf(d) || "", d.guard_reason
       ? el("div", { class: "feed-guard" }, el("span", { class: "guard-tag", text: "Risk Guard: " }), fmtGuardReason(d.guard_reason, d.guard_text))
       : null),
     el("td", { class: "r c-tok num muted", ...(d.prompt_tokens == null ? {} : { "data-label": "token" }), text: d.prompt_tokens == null ? "—" : String((d.prompt_tokens || 0) + (d.completion_tokens || 0)) }));
