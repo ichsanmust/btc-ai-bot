@@ -1,6 +1,6 @@
 # AI Perencana Implementation Plan
 
-Status: Selesai dikerjakan 2026-12-28 (`45d8b6b` dan commit berikutnya di `feat/ai-perencana`), menunggu persetujuan merge; belum aktif
+Status: Selesai 2026-12-28 (`45d8b6b..45c826c`), sudah di `main`; belum di-deploy, bawaan mati
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
