@@ -45,7 +45,7 @@ class Trade(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     period_id: Mapped[int] = mapped_column(Integer, index=True)
     account: Mapped[str] = mapped_column(String(16), index=True)
-    category: Mapped[str] = mapped_column(String(16))  # FIRST|REENTRY|FLIP|T1|T1L
+    category: Mapped[str] = mapped_column(String(16))  # FIRST|REENTRY|FLIP|T1|T1L|PLAN
     side: Mapped[str] = mapped_column(String(8))  # LONG|SHORT
     order_type: Mapped[str] = mapped_column(String(8))  # MARKET|LIMIT
     status: Mapped[str] = mapped_column(String(12), index=True)  # PENDING|OPEN|CLOSED|CANCELLED|EXPIRED
@@ -77,6 +77,9 @@ class Trade(Base):
     partial_done: Mapped[bool] = mapped_column(Boolean, default=False)
     ai_reason: Mapped[str] = mapped_column(Text, default="")
     entry_decision_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Hanya bila posisi ditambah: fill_price lalu menjadi harga rata-rata, dan R tetap dihitung dari base_price.
+    base_price: Mapped[float | None] = mapped_column(Double, nullable=True)
+    added_ts: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
 class TradeEvent(Base):
@@ -95,8 +98,8 @@ class AIDecision(Base):
     __tablename__ = "ai_decisions"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     ts: Mapped[int] = mapped_column(BigInteger, index=True)
-    role: Mapped[str] = mapped_column(String(12))  # ENTRY|REENTRY|MANAGE
-    agent: Mapped[str] = mapped_column(String(32))  # Entry Agent|Position Manager
+    role: Mapped[str] = mapped_column(String(12))  # ENTRY|REENTRY|PLAN|MANAGE
+    agent: Mapped[str] = mapped_column(String(32))  # Entry Agent|AI Perencana|Position Manager
     trigger: Mapped[str] = mapped_column(String(64))
     model: Mapped[str] = mapped_column(String(100))
     prompt: Mapped[str] = mapped_column(Text)
@@ -109,6 +112,29 @@ class AIDecision(Base):
     prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    trade_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    account: Mapped[str] = mapped_column(String(16), default="AI", server_default="AI")  # AI|AIP
+
+
+class PlanScenario(Base):
+    """Satu skenario AI Perencana, dari ditulis sampai selesai (bot/engine/scenario.py)."""
+    __tablename__ = "plan_scenarios"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    decision_id: Mapped[int] = mapped_column(Integer, index=True)
+    ts: Mapped[int] = mapped_column(BigInteger)
+    renewed_ts: Mapped[int] = mapped_column(BigInteger)
+    side: Mapped[str] = mapped_column(String(8))
+    zone_low: Mapped[float] = mapped_column(Double)
+    zone_high: Mapped[float] = mapped_column(Double)
+    confirm_price: Mapped[float] = mapped_column(Double)
+    stop_loss: Mapped[float] = mapped_column(Double)
+    take_profit: Mapped[float] = mapped_column(Double)
+    invalid_price: Mapped[float] = mapped_column(Double)
+    reason: Mapped[str] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(String(12))
+    touched_ts: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    ended_ts: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    end_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
     trade_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 

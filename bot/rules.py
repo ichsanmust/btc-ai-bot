@@ -22,8 +22,8 @@ LOG_MAX = 100
 LOG_FIELDS = {"ts", "id", "name", "source", "kind", "old", "new"}
 
 GROUPS = ("Entry Agent", "Position Manager", "Risk Guard dan ukuran posisi", "Daily Brake", "Trailing Stop",
-          "Paper Broker", "T1 dan T1-LONG", "Notifikasi lonjakan")
-ENTRY, MANAGE, GUARD, BRAKE, TRAIL, PAPER, T1, SPIKE = GROUPS
+          "Paper Broker", "AI Perencana", "T1 dan T1-LONG", "Notifikasi lonjakan")
+ENTRY, MANAGE, GUARD, BRAKE, TRAIL, PAPER, PLAN, T1, SPIKE = GROUPS
 
 # Konstanta angka yang hanya urusan teknis, bukan aturan.
 NOT_RULES = frozenset({
@@ -221,6 +221,10 @@ RULES: tuple[Rule, ...] = (
           "Saat mengejar data yang terlewat, candle 1 menit yang menyentuh SL dan TP sekaligus dianggap kena SL, "
           "supaya hasil simulasi tidak terlalu bagus."),
     _setting("paper_start_equity", PAPER, "Equity awal paper", "{} USDT"),
+    # ---- AI Perencana -----------------------------------------------------
+    _code("plan_add", PLAN, "Tambah posisi", lambda: f"{_num(broker.ADD_FRACTION * 100)}% ukuran awal, sekali per posisi",
+          "AI Perencana boleh menambah posisi yang sudah untung, tidak pernah yang rugi. Akun lain tidak bisa menambah.",
+          covers=("broker.ADD_FRACTION",)),
     # ---- T1 dan T1-LONG ---------------------------------------------------
     _code("t1_breakout", T1, "Aturan masuk dan keluar T1",
           lambda: (f"tembus {t1_baseline.T1_PARAMS['channel']} candle 4 jam, SL "

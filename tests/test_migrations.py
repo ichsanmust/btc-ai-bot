@@ -65,3 +65,27 @@ def test_0004_drops_only_market_candles(tmp_path):
         assert c.execute(text("select value from bot_state where `key` = 'x'")).scalar() == "1"
     command.downgrade(cfg, "0003")
     assert set(inspect(engine).get_table_names()) == before
+
+
+def test_0006_marks_old_decisions_as_ai_and_can_go_back(tmp_path):
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+
+    url = f"sqlite:///{tmp_path / 'p.db'}"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("script_location", "migrations")
+    cfg.set_main_option("sqlalchemy.url", url)
+    command.upgrade(cfg, "0005")
+    engine = create_engine(url)
+    before = {t: {c["name"] for c in inspect(engine).get_columns(t)} for t in inspect(engine).get_table_names()}
+    with engine.begin() as c:
+        c.execute(text("insert into ai_decisions (ts, role, agent, `trigger`, model, prompt, raw_response, action, status)"
+                       " values (1, 'ENTRY', 'Entry Agent', 'HOUR_CLOSE', 'm', '', '', 'NO_TRADE', 'NO_ACTION')"))
+    command.upgrade(cfg, "0006")
+    with engine.connect() as c:
+        assert c.execute(text("select account from ai_decisions")).scalar() == "AI"
+    assert "plan_scenarios" in inspect(engine).get_table_names()
+    command.downgrade(cfg, "0005")
+    after = {t: {c["name"] for c in inspect(engine).get_columns(t)} for t in inspect(engine).get_table_names()}
+    assert after == before

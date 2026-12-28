@@ -1,6 +1,8 @@
+import json
+
 import pytest
 
-from bot.broker import FeeConfig, PaperBroker
+from bot.broker import FeeConfig, PaperBroker, entry_ref
 from bot.market.types import Candle
 from bot.models import Account, Trade, TradeEvent
 from bot.position_sizer import SizedOrder
@@ -220,3 +222,72 @@ def test_funding_skips_a_position_filled_after_the_settlement(broker, session_fa
     assert reload(session_factory, t.id).funding_usdt == 0.0
     broker.apply_funding(0.0001, 100_000.0, NOW + 30, settled_ts=NOW)
     assert reload(session_factory, t.id).funding_usdt == pytest.approx(0.2)
+
+
+# ---- tambah posisi (AI Perencana) ------------------------------------------------
+FREE = FeeConfig(0.0, 0.0, 0.0)
+
+
+def add_order(side="LONG", sl=90.0, tp=140.0):
+    return SizedOrder(side, "MARKET", 100.0, sl, tp, 1.0, 1, 0.5 if side == "LONG" else 199.5, 10.0)
+
+
+@pytest.fixture
+def planner(session_factory):
+    return PaperBroker("AIP", session_factory, FREE)
+
+
+@pytest.mark.parametrize("side,sl,tp,price,new_sl,liq", [
+    ("LONG", 90.0, 140.0, 110.0, 105.0, 50.0), ("SHORT", 110.0, 60.0, 90.0, 95.0, 150.0)])
+def test_add_keeps_risk_and_averages_entry(planner, session_factory, side, sl, tp, price, new_sl, liq):
+    t = planner.open(add_order(side, sl, tp), "PLAN", 24, NOW)
+    ev = planner.add(t.id, price, new_sl, leverage=2, liq_price=liq, now=NOW + 60)
+    assert (ev.kind, ev.price, ev.actor) == ("ADDED", price, "Position Manager")
+    t = planner.active_trade()
+    assert (t.qty, t.qty_open, t.risk_usdt) == (1.5, 1.5, 10.0)
+    assert t.fill_price == pytest.approx((100 + 0.5 * price) / 1.5)
+    assert (t.base_price, t.added_ts, t.sl_current, t.sl_initial) == (100.0, NOW + 60, new_sl, sl)
+    assert (t.leverage, t.liq_price) == (2, liq)
+    assert entry_ref(t) == 100.0
+    assert planner.unrealized_r(t, price) == pytest.approx(1.0)  # menambah tidak mengubah hasil berjalan
+    planner.on_tick(new_sl, NOW + 120)
+    assert reload(session_factory, t.id).r_multiple == pytest.approx(0.25)
+
+
+def test_add_charges_fee_and_slippage_and_logs_the_numbers(session_factory):
+    b = PaperBroker("AIP", session_factory, FEES)
+    t = b.open(add_order(), "PLAN", 24, NOW)
+    b.add(t.id, 110.0, 105.0, 2, 50.0, NOW + 60, decision_id=7)
+    after = b.active_trade()
+    assert after.fees_usdt - t.fees_usdt == pytest.approx(0.5 * 110.022 * 0.0002)
+    with session_factory() as s:
+        e = s.query(TradeEvent).filter_by(trade_id=t.id, kind="ADDED").one()
+    assert e.price == pytest.approx(110.022) and e.decision_id == 7
+    assert json.loads(e.detail) == {"qty": 0.5, "old_sl": 90.0, "new_sl": 105.0}
+
+
+def test_add_only_once_and_not_after_partial_or_close(planner):
+    t = planner.open(add_order(), "PLAN", 24, NOW)
+    planner.add(t.id, 110.0, 105.0, 2, 50.0, NOW + 60)
+    with pytest.raises(ValueError):
+        planner.add(t.id, 120.0, 115.0, 2, 50.0, NOW + 70)
+    planner.close(t.id, 120.0, NOW + 80)
+    with pytest.raises(ValueError):
+        planner.add(t.id, 120.0, 115.0, 2, 50.0, NOW + 90)
+    t = planner.open(add_order(), "PLAN", 24, NOW + 100)
+    planner.partial_close(t.id, 110.0, NOW + 110)
+    with pytest.raises(ValueError):
+        planner.add(t.id, 110.0, 105.0, 2, 50.0, NOW + 120)
+
+
+def test_partial_after_add_closes_half_of_everything(planner, session_factory):
+    t = planner.open(add_order(), "PLAN", 24, NOW)
+    planner.add(t.id, 110.0, 105.0, 2, 50.0, NOW + 60)
+    planner.partial_close(t.id, 120.0, NOW + 70)
+    assert planner.active_trade().qty_open == pytest.approx(0.75)
+    planner.close(t.id, 120.0, NOW + 80)
+    assert reload(session_factory, t.id).r_multiple == pytest.approx(2.5)  # 1 x 2R + 0,5 x 1R
+
+
+def test_entry_ref_without_add_is_the_fill(broker):
+    assert entry_ref(broker.open(order(), "FIRST", 24, NOW)) == pytest.approx(100_020)

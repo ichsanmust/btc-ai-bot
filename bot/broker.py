@@ -1,4 +1,4 @@
-"""Paper Broker: simulated exchange for the AI and T1 accounts."""
+"""Paper Broker: simulated exchange for every paper account."""
 from __future__ import annotations
 
 import json
@@ -14,6 +14,7 @@ from bot.settings_store import current_period
 
 LIMIT_TTL = 4 * 3600
 PARTIAL_FRACTION = 0.5  # bagian posisi yang ditutup PARTIAL_CLOSE
+ADD_FRACTION = 0.5  # ukuran tambahan ADD, dari ukuran awal
 ACTIVE = ("PENDING", "OPEN")
 
 
@@ -26,7 +27,7 @@ class FeeConfig:
 
 @dataclass
 class BrokerEvent:
-    kind: str  # FILLED, EXPIRED, SL, TP, TRAIL, LIQUIDATION, TIME, AI_CLOSE, MANUAL, CANCELLED, PARTIAL, SL_MOVED, TP_RELEASED
+    kind: str  # FILLED, EXPIRED, SL, TP, TRAIL, LIQUIDATION, TIME, AI_CLOSE, MANUAL, CANCELLED, PARTIAL, ADDED, SL_MOVED, TP_RELEASED
     trade_id: int
     price: float
     ts: int
@@ -35,6 +36,11 @@ class BrokerEvent:
 
 def _dir(trade: Trade) -> int:
     return 1 if trade.side == "LONG" else -1
+
+
+def entry_ref(trade: Trade) -> float:
+    """First fill: the price R levels are measured from. fill_price is the average once the position was added to."""
+    return trade.fill_price if trade.base_price is None else trade.base_price
 
 
 class PaperBroker:
@@ -205,6 +211,27 @@ class PaperBroker:
             self._reduce(s, t, qty, exit_price, self.fees.taker_pct)
             t.partial_done = True
             ev = self._log(s, t, "PARTIAL", now, exit_price, decision_id=decision_id, qty=qty)
+            s.commit()
+            return ev
+
+    def add(self, trade_id: int, price: float, new_sl: float, leverage: int, liq_price: float, now: int,
+            decision_id: int | None = None) -> BrokerEvent:
+        """Buy/sell ADD_FRACTION of the first size at market and move the SL of the whole position, in one step.
+        risk_usdt stays: R is always the first risk. Levels are checked by risk_guard.check_add before this."""
+        with self.session_factory() as s:
+            t = self._get_open(s, trade_id)
+            if t.added_ts is not None or t.partial_done:
+                raise ValueError("posisi sudah ditambah atau sudah ditutup sebagian")
+            fill = price * (1 + _dir(t) * self.fees.slippage_pct / 100)
+            qty, old_sl = t.qty * ADD_FRACTION, t.sl_current
+            t.base_price = t.fill_price
+            t.fill_price = (t.fill_price * t.qty_open + fill * qty) / (t.qty_open + qty)
+            t.qty += qty
+            t.qty_open += qty
+            t.fees_usdt += self._fee(self.fees.taker_pct, qty, fill)
+            t.added_ts, t.sl_current, t.leverage, t.liq_price = now, new_sl, leverage, liq_price
+            ev = self._log(s, t, "ADDED", now, fill, "Position Manager", decision_id, qty=qty, old_sl=old_sl,
+                           new_sl=new_sl)
             s.commit()
             return ev
 
