@@ -1,6 +1,6 @@
 import json
 
-from bot.ai.agents import EntryAgent, PositionManager
+from bot.ai.agents import EntryAgent, PlannerAgent, PlannerPositionManager, PositionManager
 from bot.ai.llm import LLMError, LLMResult
 from bot.models import AIDecision
 from bot.performance import performance_summary
@@ -138,3 +138,23 @@ async def test_waits_before_asking_again_only_after_a_failed_request(session_fac
     ea.llm = FakeLLM([LLMError("x"), LLMError("x")])
     await ea.decide({}, {}, "ENTRY", "T", "m")
     assert waits == [5, 5]  # tidak menunggu lagi setelah percobaan terakhir
+
+
+async def test_planner_agents_log_under_their_own_account(session_factory, session):
+    keep, add = json.dumps({"action": "KEEP"}), json.dumps({"action": "ADD", "reason": "kuat"})
+    d, did = await PlannerAgent(FakeLLM([keep]), session_factory).decide({}, {}, [], "HOUR_CLOSE", "m", ts=9)
+    row = session.get(AIDecision, did)
+    assert d.action == "KEEP" and (row.agent, row.role, row.account, row.status, row.ts) == (
+        "AI Perencana", "PLAN", "AIP", "NO_ACTION", 9)
+    d, did = await PlannerPositionManager(FakeLLM([add]), session_factory).decide({}, {}, {}, "M15_CLOSE", "m", 3)
+    row = session.get(AIDecision, did)
+    assert d.action == "ADD" and (row.agent, row.role, row.account, row.status) == (
+        "Position Manager", "MANAGE", "AIP", "PENDING")
+    # Position Manager akun AI tidak mengenal ADD: dua jawaban ADD dihitung gagal, posisi ditahan
+    d, did = await PositionManager(FakeLLM([add, add]), session_factory).decide({}, {}, {}, "HOUR_CLOSE", "m", 3)
+    assert d.action == "HOLD" and session.get(AIDecision, did).status == "FAILED"
+
+
+async def test_planner_failed_answer_is_none(session_factory, session):
+    d, did = await PlannerAgent(FakeLLM(["x", "y"]), session_factory).decide({}, {}, [], "HOUR_CLOSE", "m")
+    assert d is None and session.get(AIDecision, did).status == "FAILED"

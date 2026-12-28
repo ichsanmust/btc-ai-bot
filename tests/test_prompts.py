@@ -1,4 +1,14 @@
-from bot.ai.prompts import ENTRY_SYSTEM, MANAGE_SYSTEM, build_entry_prompt, build_manage_prompt
+import hashlib
+
+import pytest
+
+from bot import broker, risk_guard
+from bot.ai import prompts
+from bot.ai.prompts import (
+    ENTRY_SYSTEM, MANAGE_SYSTEM, PLAN_MANAGE_SYSTEM, PLAN_SYSTEM, build_entry_prompt, build_manage_prompt,
+    build_plan_manage_prompt, build_plan_prompt,
+)
+from bot.engine import scenario
 from bot.market.trend import trend_1d
 from bot.market.types import Candle
 
@@ -122,3 +132,49 @@ def test_entry_prompt_daily_trend_matches_code():
     assert "candle 2 hari sebelumnya (baris ketiga dari akhir)" in ENTRY_SYSTEM
     assert "bukan dengan candle sehari sebelumnya" in ENTRY_SYSTEM
     assert "beberapa hari terakhir" not in ENTRY_SYSTEM
+
+
+@pytest.mark.parametrize("name,sha", [
+    ("ENTRY_SYSTEM", "7abd5b7b681ef3e16458f06523f2ffa051f3814c661934561bc2771414c13f19"),
+    ("REENTRY_NOTE", "2c4cff1b652efddc8b290c0ee4476600b64f9e51824ec2459c2e1419d1755105"),
+    ("MANAGE_SYSTEM", "e9a2087881d56cac09e8d440b7c9491bf28f85aee427ab33beaa12a04db4f59a"),
+])
+def test_prompts_of_the_ai_account_are_unchanged(name, sha):
+    # AI Perencana diperbandingkan dengan akun AI: instruksi akun AI tidak boleh ikut berubah. Bila memang
+    # sengaja diubah, perbarui sidiknya di sini.
+    assert hashlib.sha256(getattr(prompts, name).encode()).hexdigest() == sha
+
+
+PLAN_CTX = {"price": 100000, "trend_filter": {"trend_4h": "UP", "trend_1d": "UP", "allowed": "LONG"},
+            "candles_15m": [["2026-12-15T01:15:00Z", 100.0, 101.5, 99.0, 100.5, 7.25]]}
+
+
+def test_plan_prompt_shows_15m_candles_and_live_scenarios_but_not_the_trend_filter():
+    system, user = build_plan_prompt(PLAN_CTX, STATUS, [{"side": "SHORT", "state": "ARMED"}], "PLAN_MOVE")
+    assert system == PLAN_SYSTEM and "PLAN_MOVE" in user and '"state": "ARMED"' in user
+    assert '["12-15 01:15", 100, 101.5, 99, 100.5, 7.25]' in user
+    for text in (system, user):
+        assert "trend_filter" not in text and "allowed" not in text
+    for k in ("REPLACE", "KEEP", "NONE", "zone_low", "zone_high", "confirm_price", "invalid_price", "target_net_rr",
+              "tp_extra_dist", "zone_max_width"):
+        assert k in system
+    system, user = build_plan_manage_prompt(PLAN_CTX, STATUS, POS, "M15_CLOSE")
+    assert system == PLAN_MANAGE_SYSTEM and "M15_CLOSE" in user and "trend_filter" not in user
+    assert "ADD" in system and "add_blocked" in system and "reverse" not in system
+
+
+def test_ai_account_prompts_have_no_15m_candles():
+    for system, user in (build_entry_prompt(CTX, STATUS, "ENTRY"), build_manage_prompt(CTX, STATUS, POS, "HOUR_CLOSE")):
+        assert "candles_15m" not in system + user and "ADD" not in system
+
+
+def test_plan_prompt_numbers_match_the_code():
+    assert f"habis setelah {scenario.SCENARIO_TTL_S // 3600} jam" in PLAN_SYSTEM
+    assert f"1 atau {scenario.MAX_SCENARIOS} skenario" in PLAN_SYSTEM
+    assert f"({risk_guard.ZONE_MAX_ATR:g}x ATR14 1h)" in PLAN_SYSTEM
+    assert f"({risk_guard.SL_MIN_ATR:g}x sampai {risk_guard.SL_MAX_ATR:g}x ATR14 1h)" in PLAN_SYSTEM
+    assert f"minimal {risk_guard.TIGHTEN_MIN_ATR:g}x ATR14 1h" in PLAN_MANAGE_SYSTEM
+    assert broker.ADD_FRACTION == 0.5 and "setengah ukuran awal" in PLAN_MANAGE_SYSTEM
+    assert f"minimal +{risk_guard.ADD_MIN_R:.1f}R, dan tidak" in PLAN_MANAGE_SYSTEM
+    assert f"mengunci minimal +{risk_guard.ADD_LOCK_R}R" in PLAN_MANAGE_SYSTEM
+    assert f"{risk_guard.ADD_SL_GAP_R}R dari harga" in PLAN_MANAGE_SYSTEM

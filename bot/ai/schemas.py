@@ -2,7 +2,9 @@ import json
 import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from bot.engine.scenario import MAX_SCENARIOS
 
 
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
@@ -90,6 +92,50 @@ class EntryDecision(BaseModel):
         return self
 
 
+class PlanScenarioIn(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    side: Literal["LONG", "SHORT"]
+    zone_low: float = Field(gt=0)
+    zone_high: float = Field(gt=0)
+    confirm_price: float = Field(gt=0)
+    stop_loss: float = Field(gt=0)
+    take_profit: float = Field(gt=0)
+    invalid_price: float = Field(gt=0)
+    reason: str = ""
+
+    @field_validator("side", mode="before")
+    @classmethod
+    def _upper(cls, v):
+        return v.strip().upper() if isinstance(v, str) else v
+
+    @field_validator("zone_low", "zone_high", "confirm_price", "stop_loss", "take_profit", "invalid_price", mode="before")
+    @classmethod
+    def _clean(cls, v):
+        return _num(v)
+
+
+class PlanDecision(BaseModel):
+    """AI Perencana. Only REPLACE carries scenarios; whatever else an answer lists there cannot void a KEEP or NONE."""
+    action: Literal["REPLACE", "KEEP", "NONE"]
+    scenarios: list[PlanScenarioIn] = []
+    reason: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _only_replace(cls, data):
+        if not isinstance(data, dict) or not isinstance(data.get("action"), str):
+            return data
+        action = data["action"].strip().upper()
+        return data | {"action": action, "scenarios": data.get("scenarios") if action == "REPLACE" else []}
+
+    @model_validator(mode="after")
+    def _count(self):
+        if self.action == "REPLACE" and not 1 <= len(self.scenarios) <= MAX_SCENARIOS:
+            raise ValueError(f"REPLACE wajib berisi 1 sampai {MAX_SCENARIOS} skenario")
+        return self
+
+
 class ManageDecision(BaseModel):
     """`reverse` (still in the prompt; FLIP is off since 2026-12-26) is ignored, so a broken one cannot void a close."""
     model_config = ConfigDict(allow_inf_nan=False)
@@ -113,3 +159,7 @@ class ManageDecision(BaseModel):
         if self.action == "TIGHTEN_SL" and (self.new_stop_loss is None or self.new_stop_loss <= 0):
             raise ValueError("new_stop_loss wajib untuk TIGHTEN_SL")
         return self
+
+
+class PlannerManageDecision(ManageDecision):
+    action: Literal["HOLD", "CLOSE_NOW", "PARTIAL_CLOSE", "TIGHTEN_SL", "RELEASE_TP", "ADD"]

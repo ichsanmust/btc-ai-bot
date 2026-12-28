@@ -225,6 +225,20 @@ async def test_live_market_view_uses_closed_candles_and_oi(session_factory, monk
     assert view.atr1h() == pytest.approx(atr_simple(c1h, 14)[-1])
 
 
+async def test_plan_context_fetches_closed_15m_candles(session_factory, monkeypatch):
+    now = T0 // 86400 * 86400 + 86400 + 8
+    feed = FakeFeed()
+    context_feed(feed, now)
+    feed.candles["Min15"] = flat("Min15", now - 60 * 900 - 8, now)  # yang terakhir masih berjalan
+    ctx = await LiveMarketView(feed, session_factory).plan_context(now)
+    assert ctx["price"] == PRICE and len(ctx["candles_15m"]) == 48
+    assert ctx["candles_15m"][-1][0].endswith("T23:45:00Z")
+    feed.candles["Min15"] = feed.candles["Min15"][:-3]
+    fake_clock(monkeypatch)
+    with pytest.raises(StaleCandles):  # rencana tidak pernah ditulis dari candle 15m yang basi
+        await LiveMarketView(feed, session_factory).plan_context(now)
+
+
 async def test_health_degraded_when_feed_stale(session_factory, monkeypatch):
     r, *_ = make_runner(session_factory)
     monkeypatch.setattr(runner_mod, "_now", lambda: T0)

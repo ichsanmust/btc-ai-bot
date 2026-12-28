@@ -17,7 +17,7 @@ from bot.engine.spike import COOLDOWN_S, N_15M, spike_signal
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub, activity
 from bot.exits import CLOSE_KINDS
-from bot.market.context import N_EMA, build_market_context
+from bot.market.context import N_EMA, PLAN_15M, build_market_context, with_15m
 from bot.market.feed import STEP, TF, FeedStream, MarketFeed, check_fresh, closed_only, has_holes
 from bot.market.indicators import atr_simple
 from bot.market.types import Candle, Funding
@@ -163,6 +163,11 @@ class LiveMarketView:
             oi = [(r.ts, r.hold_vol) for r in rows]
         self._cache_atr(c1h)
         return build_market_context(c1h, c4h, c1d, ticker.price, now, funding, oi)
+
+    async def plan_context(self, now: int) -> dict:
+        """The same context plus closed 15m candles, for the AI Perencana account."""
+        context = await self.context(now)
+        return with_15m(context, await fetch_closed(self.feed, "Min15", PLAN_15M + 1, now, CONTEXT_TRIES))
 
     def atr1h(self) -> float:
         return self._atr

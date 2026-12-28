@@ -123,3 +123,11 @@ def test_yesterdays_ny_session_is_always_there():
     lv = build_market_context(c1h, series(d16 - 249 * 4 * H, 4 * H, 249), series(d16 - 20 * D, D, 20), 100.0, d16 + 5,
                               FUND, [])["levels"]
     assert lv["sessions"] == {"asia": None, "london": None, "ny": None, "ny_yesterday": {"high": 120.0, "low": 70.0}}
+
+
+def test_plan_context_only_adds_15m_candles():
+    from bot.market.context import with_15m
+    ctx = build()
+    plan = with_15m(ctx, series(NOW // 900 * 900 - 60 * 900, 900, 60))
+    assert "candles_15m" not in ctx and {k: v for k, v in plan.items() if k != "candles_15m"} == ctx
+    assert len(plan["candles_15m"]) == 48 and plan["candles_15m"][-1][0] == "2026-12-16T09:45:00Z"

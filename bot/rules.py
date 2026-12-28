@@ -223,6 +223,15 @@ RULES: tuple[Rule, ...] = (
           "supaya hasil simulasi tidak terlalu bagus."),
     _setting("paper_start_equity", PAPER, "Equity awal paper", "{} USDT"),
     # ---- AI Perencana -----------------------------------------------------
+    _prompt("plan_prompt", PLAN, "Instruksi AI Perencana", "PLAN_SYSTEM",
+            "Instruksi yang dibaca AI saat menulis rencana: skenario baru, teruskan yang lama, atau tidak ada peluang. "
+            "Boleh LONG, SHORT, atau dua arah. Filter tren tidak dipakai dan tidak ditunjukkan ke AI."),
+    _prompt("plan_manage_prompt", PLAN, "Instruksi pengelolaan posisi", "PLAN_MANAGE_SYSTEM",
+            "Instruksi yang dibaca AI tiap 15 menit saat akun ini punya posisi: tahan, tutup, tutup sebagian, "
+            "perketat SL, lepas TP, atau tambah posisi."),
+    _code("plan_candles", PLAN, "Candle 15 menit untuk AI", lambda: f"{context.PLAN_15M} candle",
+          "AI Perencana melihat data yang sama dengan akun AI, ditambah candle 15 menit sebanyak ini.",
+          covers=("context.PLAN_15M",)),
     _code("plan_scenarios", PLAN, "Skenario",
           lambda: f"maks {scenario.MAX_SCENARIOS}, berlaku {_num(scenario.SCENARIO_TTL_S / 3600)} jam",
           "AI menulis skenario lebih dulu: zona entry, harga konfirmasi, SL, TP, dan harga batal. Skenario habis bila "

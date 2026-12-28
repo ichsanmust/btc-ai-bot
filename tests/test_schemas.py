@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from bot.ai.schemas import EntryDecision, ManageDecision
+from bot.ai.schemas import EntryDecision, ManageDecision, PlanDecision, PlannerManageDecision
 
 
 def test_numeric_strings_with_commas():
@@ -50,3 +50,40 @@ def test_entry_rejects_non_finite(field, bad):
 def test_manage_rejects_non_finite_new_sl(bad):
     with pytest.raises(ValidationError):
         ManageDecision.model_validate({"action": "TIGHTEN_SL", "new_stop_loss": bad, "reason": "x"})
+
+
+SC = {"side": "long", "zone_low": "99,000", "zone_high": 99_500, "confirm_price": 99_700, "stop_loss": 98_500,
+      "take_profit": 102_000, "invalid_price": 98_700, "reason": "x"}
+
+
+@pytest.mark.parametrize("n,ok", [(0, False), (1, True), (2, True), (3, False)])
+def test_replace_needs_one_or_two_scenarios(n, ok):
+    data = {"action": " replace ", "scenarios": [SC] * n, "reason": "x"}
+    if ok:
+        d = PlanDecision.model_validate(data)
+        assert d.action == "REPLACE" and len(d.scenarios) == n
+        assert (d.scenarios[0].side, d.scenarios[0].zone_low) == ("LONG", 99_000.0)
+    else:
+        with pytest.raises(ValidationError):
+            PlanDecision.model_validate(data)
+
+
+@pytest.mark.parametrize("action", ["KEEP", "NONE"])
+@pytest.mark.parametrize("scenarios", [None, [], [SC], [{"side": "LONG"}], "rusak"])
+def test_keep_and_none_ignore_the_list(action, scenarios):
+    assert PlanDecision.model_validate({"action": action, "scenarios": scenarios, "reason": "x"}).scenarios == []
+    assert PlanDecision.model_validate({"action": action}).scenarios == []
+
+
+@pytest.mark.parametrize("bad", [{"zone_low": None}, {"stop_loss": 0}, {"take_profit": float("nan")}, {"side": "BOTH"}])
+def test_replace_with_a_broken_scenario_is_invalid(bad):
+    with pytest.raises(ValidationError):
+        PlanDecision.model_validate({"action": "REPLACE", "scenarios": [SC | bad]})
+
+
+def test_only_the_planner_may_add():
+    assert PlannerManageDecision.model_validate({"action": "add", "reason": "x"}).action == "ADD"
+    with pytest.raises(ValidationError):
+        ManageDecision.model_validate({"action": "ADD", "reason": "x"})
+    with pytest.raises(ValidationError):  # aturan lama tetap berlaku
+        PlannerManageDecision.model_validate({"action": "TIGHTEN_SL"})
