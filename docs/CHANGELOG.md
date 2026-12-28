@@ -29,7 +29,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Perbaikan bug
 
-- `d1adbf9` Penanda dan kotak SL/TP di chart langsung ikut bergerak saat skala harga digeser. Detail: [penanda-ikut-skala](superpowers/fixes/2026-12-28-penanda-ikut-skala.md). Deploy: belum
+- `d1adbf9` Penanda dan kotak SL/TP di chart langsung ikut bergerak saat skala harga digeser. Detail: [penanda-ikut-skala](superpowers/fixes/2026-12-28-penanda-ikut-skala.md). Deploy: VPS 28 Des 20:09
 - `3b16f7c` Bot tidak lagi bisa macet saat dihentikan bila tugas latar selesai tepat di saat itu. Detail: [cek-jam-setelah-restart](superpowers/fixes/2026-12-28-cek-jam-setelah-restart.md). Deploy: VPS 28 Des 18:39
 - `ebaae59`, `3b16f7c` Cek per jam yang terlewat karena bot dimulai ulang tepat di pergantian jam sekarang disusulkan begitu harga live datang, paling lama 15 menit setelah jamnya: Trailing Stop, penilaian posisi, dan pencarian entry akun AI. Detail: [cek-jam-setelah-restart](superpowers/fixes/2026-12-28-cek-jam-setelah-restart.md). Deploy: VPS 28 Des 18:39
 - `f50234c`..`01ff505` SL dan TP yang tersentuh saat harga putus tidak terlewat lagi: candle 1 menit di jeda itu diputar ulang begitu harga kembali, juga bila pemeriksaan saat start gagal. Telegram yang lambat tidak lagi menahan cek SL, `CLOSE_NOW` tidak gugur karena isian `reverse`, dan cek AI yang gagal karena data tercatat di Audit dan dikabarkan. Entry yang ditanyakan sebelum harga putus dibatalkan. Strategi dan prompt tidak berubah. Detail: [celah-harga-dan-cek-ai](superpowers/fixes/2026-12-28-celah-harga-dan-cek-ai.md). Deploy: VPS sejak 28 Des 05:46
