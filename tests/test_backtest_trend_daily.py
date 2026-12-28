@@ -110,6 +110,7 @@ def test_flip_pays_both_legs_and_splits_sides():
     r = td.simulate(b, {}, tg, T0 + DAY, T0 + 3 * DAY, cost=0.001)
     assert r.side_pnl["LONG"] == pytest.approx(-0.002, rel=0.01) and r.side_pnl["SHORT"] == pytest.approx(-0.002, rel=0.01)
     assert sum(r.side_pnl.values()) == pytest.approx(r.equity[-1] - 1)
+    assert r.side_cost == {k: pytest.approx(-v) for k, v in r.side_pnl.items()}
 
 
 def test_buy_hold_and_drawdown():

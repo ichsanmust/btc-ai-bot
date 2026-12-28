@@ -86,6 +86,7 @@ class Result:
     fees: float = 0.0
     funding: float = 0.0
     side_pnl: dict[str, float] = field(default_factory=lambda: {"LONG": 0.0, "SHORT": 0.0})  # bersih, dari saldo awal 1
+    side_cost: dict[str, float] = field(default_factory=lambda: {"LONG": 0.0, "SHORT": 0.0})  # fee + funding
     ruined: bool = False
 
 
@@ -108,6 +109,7 @@ def simulate(b: Bars, funding: dict[int, float], targets: list[tuple[tuple[int, 
             if fee:
                 book(-fee, old or tgt)
                 res.fees += fee
+                res.side_cost["LONG" if (old or tgt) > 0 else "SHORT"] += fee
         qty = new
 
     def settle(ts: int, price: float) -> None:
@@ -115,6 +117,7 @@ def simulate(b: Bars, funding: dict[int, float], targets: list[tuple[tuple[int, 
         if qty and rate:
             book(-qty * price * rate, qty)
             res.funding += qty * price * rate
+            res.side_cost["LONG" if qty > 0 else "SHORT"] += qty * price * rate
 
     prev_eq = 1.0
     for n, i in enumerate(idx):
@@ -187,7 +190,8 @@ def stats(r: Result) -> dict:
             "cagr_pct": (max(r.equity[-1], 0.0) ** (YEAR / n) - 1) * 100, "sharpe": _sharpe(r.returns, YEAR),
             "max_dd_pct": dd * 100, "avg_weight": sum(r.weights) / n, "avg_abs_weight": sum(map(abs, r.weights)) / n,
             "changes": r.changes, "fees_pct": r.fees * 100, "funding_pct": r.funding * 100,
-            "long_pnl_pct": r.side_pnl["LONG"] * 100, "short_pnl_pct": r.side_pnl["SHORT"] * 100, "ruined": r.ruined}
+            "long_pnl_pct": r.side_pnl["LONG"] * 100, "short_pnl_pct": r.side_pnl["SHORT"] * 100, "long_cost_pct": r.side_cost["LONG"] * 100,
+            "short_cost_pct": r.side_cost["SHORT"] * 100, "ruined": r.ruined}
 
 
 def verdict(per: dict[str, dict], control: dict[str, dict], neighbors: dict[str, float],
@@ -248,7 +252,7 @@ def t1_long_monthly() -> dict[str, float]:
         engine.FEES = old
     out = {f"{y}-{m:02d}": 0.0 for y in range(2020, 2026) for m in range(1, 13) if (y, m) != (2025, 12)}
     for t in trades:
-        out[datetime.fromtimestamp(t.closed_ts, timezone.utc).strftime("%Y-%m")] += t.r * 0.01
+        out[datetime.fromtimestamp(t.closed_ts - 1, timezone.utc).strftime("%Y-%m")] += t.r * 0.01
     return out
 
 
