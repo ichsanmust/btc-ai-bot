@@ -249,7 +249,7 @@ export async function initShell() {
     const state = await api("/api/state");
     setBotEnabled(state.bot_enabled);
     setNavPrice(state.price);
-    api("/api/candles?tf=1h").then((c) => {
+    api("/api/candles?tf=1h&limit=25").then((c) => {
       if (Array.isArray(c) && c.length >= 25 && c[c.length - 25].close > 0) {
         nav.base24 = c[c.length - 25].close;
         sessionStorage.setItem("btcbot.base24", String(nav.base24));

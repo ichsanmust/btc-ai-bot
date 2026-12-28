@@ -88,7 +88,7 @@ function renderPrice() {
 
 async function loadChange24h() {
   try {
-    const c = await api("/api/candles?tf=1h");
+    const c = await api("/api/candles?tf=1h&limit=25");
     view.base24 = c.length >= 25 ? c[c.length - 25].close : null;
   } catch (e) {
     console.warn("24h:", e.message);
@@ -787,10 +787,12 @@ function onMessage({ type, data }) {
 }
 
 async function main() {
-  const state = await initShell();
+  const shell = initShell();
+  const rest = [loadActivity(), loadSummary(), loadChange24h()];  // tidak menunggu /api/state
+  const state = await shell;
   applyState(state);
   markLoad("state", !!state);
-  await Promise.all([loadChart(), loadActivity(), loadSummary(), loadChange24h()]);
+  await Promise.all([loadChart(), ...rest]);
   startStatusCard();
   connectWs(onMessage);
   setInterval(loadState, STATE_POLL_MS);

@@ -9,6 +9,7 @@ import { FIELDS } from "/static/setting-fields.js";
 import { api, connectWs, el, fmtPrice, fmtR, fmtWib, initShell } from "/static/shell.js";
 
 const ACCOUNT_KEY = "btcbot.account";  // sama dengan Dashboard
+const SCENE_KEY = "btcbot.scenePaused";
 const ACCOUNTS = ["AI", "AIP"];
 const MAX_RUNS = 20;  // dua akun
 const REFETCH_MS = 500;
@@ -53,7 +54,7 @@ const view = {
   openRules: new Set(),
   drawn: {},        // bagian -> JSON terakhir yang digambar
   scene: null,
-  scenePaused: false,  // tombol "Jeda gambar"
+  scenePaused: localStorage.getItem(SCENE_KEY) === "1",  // diingat; tombol "Jeda gambar"
 };
 
 const serverNow = () => Math.floor(Date.now() / 1000 + view.offset);
@@ -547,9 +548,16 @@ async function loadScene(from = 0) {
   $("scene-box").hidden = true;
 }
 
+/** Dijeda dari kunjungan sebelumnya: hanya judul dan tombol, sampai pemilik memutarnya lagi. */
+function showSceneOff() {
+  $("scene-box").classList.add("is-off");
+  $("scene-box").hidden = false;
+}
+
 /** Dimuat setelah isi teks tergambar; requestAnimationFrame menunggu sampai tab terlihat. */
 function startScene() {
   renderLegend();
+  if (view.scenePaused && !reduceMotion.matches) return showSceneOff();  // Three.js tidak diunduh
   requestAnimationFrame(() => setTimeout(loadScene, 0));
 }
 
@@ -689,7 +697,9 @@ function onMessage({ type, data }) {
     view.both = true;
     view.busy = { AI: null, AIP: null };  // pesan "selesai" bisa terlewat selagi terputus
     renderConnection();
-    refetch();
+    const loading = !view.opened && inFlight;  // sambungan pertama: data awal kedua akun sedang diambil
+    view.opened = true;
+    if (!loading) refetch();
     return;
   }
   if (type === "close") {
@@ -754,11 +764,16 @@ $("rules-filter").addEventListener("click", (ev) => {
 });
 $("scene-pause").addEventListener("click", (ev) => {
   view.scenePaused = !view.scenePaused;
+  localStorage.setItem(SCENE_KEY, view.scenePaused ? "1" : "");
   ev.currentTarget.textContent = view.scenePaused ? "Putar gambar" : "Jeda gambar";
-  syncScene();
+  if ($("scene-box").classList.contains("is-off")) {
+    $("scene-box").classList.remove("is-off");
+    loadScene();
+  } else syncScene();
 });
 const showPause = () => { $("scene-pause").hidden = reduceMotion.matches; };  // gambar diam: tidak ada yang dijeda
 reduceMotion.addEventListener("change", showPause);
+if (view.scenePaused) $("scene-pause").textContent = "Putar gambar";
 showPause();
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refetch(); });
 setInterval(() => {
@@ -769,7 +784,7 @@ setInterval(() => {
 setInterval(() => { if (!document.hidden && view.connected) refetch(); }, POLL_MS);
 
 async function main() {
-  await initShell();
+  initShell();  // menu dan harga menyusul sendiri
   connectWs(onMessage);
   await refetch();
 }

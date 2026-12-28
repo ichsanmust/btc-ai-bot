@@ -228,7 +228,8 @@ async function loadPeriods() {
   $("period").replaceChildren(...opts, el("option", { value: "all", text: "Semua periode" }));
 }
 
-async function loadPerformance() {
+/** `periods`: daftar periode yang masih diambil; isinya tidak menunggu daftar itu, kurvanya butuh awal periode. */
+async function loadPerformance(periods = null) {
   const key = $("period").value;
   const token = ++view.token;
   const loader = $("chart-loader");
@@ -237,7 +238,7 @@ async function loadPerformance() {
   try {
     let equity;
     [perf, equity] = await Promise.all([api(`/api/performance?period=${encodeURIComponent(key)}`),
-      api(`/api/equity?period=${encodeURIComponent(key)}`).catch(() => false)]);
+      api(`/api/equity?period=${encodeURIComponent(key)}`).catch(() => false), periods]);
     if (token !== view.token) return;
     Object.assign(view, { perf, equity, key });
   } catch (e) {
@@ -252,13 +253,12 @@ async function loadPerformance() {
   if (loader) loader.hidden = true;
 }
 
-$("period").addEventListener("change", loadPerformance);
+$("period").addEventListener("change", () => loadPerformance());
 
 async function main() {
-  await initShell();
+  initShell();  // menu dan harga menyusul sendiri
   connectWs(() => {});  // nav price and status only
-  await loadPeriods();
-  await loadPerformance();
+  await loadPerformance(loadPeriods());
 }
 
 main();

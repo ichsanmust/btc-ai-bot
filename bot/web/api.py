@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import and_, or_, text
+from sqlalchemy.orm import defer
 
 from bot import auth, diagnostics, env_settings, llm_connections
 from bot.auth import LoginFailed, LoginLocked, check_origin, require_user
@@ -33,7 +34,7 @@ from bot.settings_store import (PeriodBlocked, current_period, get_state, load_s
                                 start_new_period)
 from bot.timeutil import wib_day_start
 from bot.web.process import build_process
-from bot.web.status import build_status, planner_day, planner_info, planner_total
+from bot.web.status import NO_AI_TEXT, build_status, planner_day, planner_info, planner_total
 
 log = logging.getLogger(__name__)
 
@@ -317,7 +318,9 @@ async def get_process(request: Request, account: Literal["AI", "AIP"] = "AI"):
 
 @router.get("/candles", dependencies=authed)
 async def get_candles(request: Request, tf: Literal["1m", "5m", "15m", "1h", "4h", "1d"] = "1h",
-                      start: int | None = None, end: int | None = None):
+                      start: int | None = None, end: int | None = None,
+                      limit: int = Query(DEFAULT_CANDLES, ge=1, le=MAX_CANDLES)):
+    """Without start: the newest `limit` candles."""
     feed, cache = request.app.state.feed, request.app.state.candle_cache
     if feed is None:
         raise HTTPException(503, "Market Feed tidak tersedia")
@@ -325,7 +328,7 @@ async def get_candles(request: Request, tf: Literal["1m", "5m", "15m", "1h", "4h
     step = STEP[interval]
     now = _now()
     end = (end if end is not None else now) // step * step
-    start = (start if start is not None else end - (DEFAULT_CANDLES - 1) * step) // step * step
+    start = (start if start is not None else end - (limit - 1) * step) // step * step
     start = max(start, end - (MAX_CANDLES - 1) * step)
     key = (tf, start, end)
     hit = cache.get(key)
@@ -363,7 +366,7 @@ async def get_markers(request: Request, start: int, end: int, account: Literal["
 async def get_activity(request: Request, limit: int = Query(50, ge=1, le=200)):
     with request.app.state.session_factory() as s:
         # rencana yang diteruskan (KEEP) hanya tampil di Aktivitas live
-        decisions = (s.query(AIDecision).filter(~((AIDecision.role == "PLAN") & (AIDecision.action == "KEEP")))
+        decisions = (s.query(AIDecision).options(*NO_AI_TEXT).filter(~((AIDecision.role == "PLAN") & (AIDecision.action == "KEEP")))
                      .order_by(AIDecision.ts.desc(), AIDecision.id.desc()).limit(limit).all())
         events = (s.query(TradeEvent, Trade.account).join(Trade, Trade.id == TradeEvent.trade_id)
                   .order_by(TradeEvent.ts.desc(), TradeEvent.id.desc()).limit(limit).all())
@@ -419,7 +422,7 @@ async def get_trade(request: Request, trade_id: int):
         cond = AIDecision.trade_id == t.id
         if t.entry_decision_id is not None:
             cond = or_(cond, AIDecision.id == t.entry_decision_id)
-        decisions = s.query(AIDecision).filter(cond).order_by(AIDecision.ts, AIDecision.id)
+        decisions = s.query(AIDecision).options(defer(AIDecision.prompt)).filter(cond).order_by(AIDecision.ts, AIDecision.id)
         cf = s.get(Counterfactual, t.id)
         return {
             "trade": trade_dict(t),
@@ -440,7 +443,7 @@ async def get_decisions(request: Request, agent: str | None = None, status: str 
     skipped=false: without the hours the trend filter skipped (the AI was not called). before = the last
     decision id already shown."""
     with request.app.state.session_factory() as s:
-        q = s.query(AIDecision)
+        q = s.query(AIDecision).options(defer(AIDecision.prompt))
         if no_trade:
             q = q.filter(AIDecision.agent == "Entry Agent",
                          AIDecision.status.in_(("NO_ACTION", "REJECTED", "FAILED")))
