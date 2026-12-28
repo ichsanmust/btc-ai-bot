@@ -30,10 +30,10 @@
           <input type="hidden" name="to">
         </div>
         <select name="account" aria-label="Akun">
-          <option value="">Semua akun</option><option value="AI">AI</option><option value="T1">T1</option><option value="T1L">T1-LONG</option>
+          <option value="">Semua akun</option><option value="AI">AI</option><option value="AIP">AI Perencana</option><option value="T1">T1</option><option value="T1L">T1-LONG</option>
         </select>
         <select name="category" aria-label="Kategori">
-          <option value="">Semua kategori</option><option value="FIRST">Entry pertama</option><option value="REENTRY">Entry ulang</option><option value="T1">T1</option><option value="T1L">T1-LONG</option>
+          <option value="">Semua kategori</option><option value="FIRST">Entry pertama</option><option value="REENTRY">Entry ulang</option><option value="PLAN">Skenario</option><option value="T1">T1</option><option value="T1L">T1-LONG</option>
         </select>
         <select name="outcome" aria-label="Hasil">
           <option value="">Semua hasil</option><option value="win">Menang</option><option value="loss">Kalah</option>
@@ -81,18 +81,21 @@
 
   <section class="card" id="pane-nodecision" hidden>
     <form class="filters" id="nd-filters">
-      <select name="role" aria-label="Peran">
-        <option value="">Semua peran</option><option value="ENTRY">Entry</option><option value="REENTRY">Entry ulang</option>
+      <select name="account" aria-label="Akun">
+        <option value="">Semua akun</option><option value="AI">AI</option><option value="AIP">AI Perencana</option>
+      </select>
+      <select name="role" aria-label="Agen">
+        <option value="">Semua agen</option><option value="ENTRY">Entry</option><option value="REENTRY">Entry ulang</option><option value="PLAN">AI Perencana</option>
       </select>
       <select name="status" aria-label="Status">
         <option value="">Semua status</option>
-        <option value="NO_ACTION">Tanpa trade</option><option value="REJECTED">Ditolak Risk Guard</option><option value="FAILED">Gagal</option>
+        <option value="NO_ACTION">Tanpa trade</option><option value="ACCEPTED">Rencana diterima</option><option value="REJECTED">Ditolak Risk Guard</option><option value="FAILED">Gagal</option>
       </select>
       <label class="check"><input type="checkbox" name="skipped"> Tampilkan jam yang dilewati filter tren</label>
-      <span class="note">Pilih baris untuk melihat prompt dan jawaban AI.</span>
+      <span class="note">Pilih baris untuk melihat skenario, prompt, dan jawaban AI.</span>
     </form>
     <table class="table-blocks table-nd">
-      <thead><tr><th>Waktu</th><th>Peran</th><th>Pemicu</th><th>Aksi</th><th>Status</th><th>Alasan</th><th class="r">Token</th></tr></thead>
+      <thead><tr><th>Waktu</th><th>Agen</th><th>Pemicu</th><th>Aksi</th><th>Status</th><th>Alasan</th><th class="r">Token</th></tr></thead>
       <tbody id="nodecisions"><tr><td colspan="7" class="muted">Memuat&hellip;</td></tr></tbody>
     </table>
   </section>

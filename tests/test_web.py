@@ -883,3 +883,19 @@ def test_plan_decision_detail_has_its_scenarios(rig, sf):
     for key in (*LONG, "ended_ts", "end_reason"):
         assert key in rows[0]
     assert "scenarios" not in rig.client.get(f"/api/decisions/{other}").json()
+
+
+def test_planner_switch_saved_through_settings(rig):
+    login(rig.client)
+    assert rig.client.get("/api/settings").json()["planner_enabled"] is False
+    r = rig.client.post("/api/settings", json={"planner_enabled": True}, headers=ORIGIN)
+    assert r.status_code == 200 and r.json()["planner_enabled"] is True
+    assert rig.client.get("/api/settings").json()["planner_enabled"] is True
+
+
+def test_pages_offer_the_planner_account(rig):
+    login(rig.client)
+    audit = rig.client.get("/audit").text
+    assert '<option value="AIP">AI Perencana</option>' in audit and '<option value="PLAN">Skenario</option>' in audit
+    assert "AI Perencana" in rig.client.get("/performance").text
+    assert "keempat akun" in rig.client.get("/settings").text
