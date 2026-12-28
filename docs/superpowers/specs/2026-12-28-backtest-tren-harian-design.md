@@ -12,8 +12,11 @@ Riset saja. Bot live, paper test, VPS, dan kuota NanoGPT tidak tersentuh.
 
 ## 2. Aturan (dikunci, tanpa pencarian parameter)
 
-- **Tiga sinyal, hanya LONG:** N = 20, 50, dan 100 hari. Sinyal N menyala saat close harian di atas high tertinggi N hari sebelumnya, dan mati saat close di bawah low terendah N/2 hari sebelumnya.
-- **Ukuran posisi:** (jumlah sinyal menyala ÷ 3) × faktor volatilitas. Faktor = 25% ÷ volatilitas tahunan dari 30 hari terakhir, paling besar 1. Jadi posisi tidak pernah melebihi saldo (tanpa leverage).
+- **Dua varian, aturan lain sama** (permintaan pemilik 28 Des, ditambahkan sebelum ada hasil):
+  - **LONG:** sinyal hanya bernilai 1 (naik) atau 0.
+  - **LONG+SHORT:** sinyal bernilai 1 (naik), −1 (turun), atau 0.
+- **Tiga sinyal:** N = 20, 50, dan 100 hari. Sinyal naik menyala saat close harian di atas high tertinggi N hari sebelumnya, dan mati saat close di bawah low terendah N/2 hari sebelumnya. Sinyal turun kebalikannya: menyala saat close di bawah low terendah N hari, mati saat close di atas high tertinggi N/2 hari.
+- **Ukuran posisi:** (jumlah nilai ketiga sinyal ÷ 3) × faktor volatilitas. Nilai negatif berarti short; sinyal yang berlawanan saling mengurangi. Faktor = 25% ÷ volatilitas tahunan dari 30 hari terakhir, paling besar 1. Jadi posisi tidak pernah melebihi saldo (tanpa leverage).
 - **Waktu:** dihitung saat candle harian tutup (07:00 WIB), dieksekusi di harga pembukaan hari berikutnya. Ukuran hanya diubah bila sinyal berubah atau selisihnya lebih dari 10% saldo, supaya fee tidak habis untuk penyesuaian kecil.
 - **Tidak ada SL harga tetap.** Jalan keluarnya adalah sinyal yang mati. Bila nanti dibawa ke bot, SL di bursa perlu dirancang tersendiri.
 - **Biaya:** taker 0,08% + slippage 0,02% per sisi (fee API MEXC, sama dengan uji alt dan scalp), funding historis.
@@ -31,12 +34,12 @@ Setiap periode memakai candle sebelumnya sebagai pemanasan. Uji A dimulai setela
 ## 4. Pembanding
 
 1. **Beli dan tahan** BTC.
-2. **Kontrol tanpa sinyal:** ukuran posisi dan biaya sama, tetapi ketiga sinyal selalu menyala. Ini memisahkan manfaat sinyal dari manfaat pengaturan ukuran.
+2. **Kontrol tanpa sinyal:** ukuran posisi dan biaya sama, tetapi ketiga sinyal selalu naik. Ini memisahkan manfaat sinyal dari manfaat pengaturan ukuran.
 3. **T1-LONG** (2020 ke atas), risiko 1% per trade, fee yang sama. Yang dilihat: Sharpe bulanan dan korelasi hasil bulanannya. Hanya dilaporkan, bukan syarat lolos.
 
 ## 5. Syarat lolos (dikunci sebelum hasil dilihat)
 
-Kriteria lama (PF dan minimal 100 trade OOS) tidak cocok karena posisi ini berubah ukuran bertahap dan jarang. Penggantinya, semua harus terpenuhi:
+Kriteria lama (PF dan minimal 100 trade OOS) tidak cocok karena posisi ini berubah ukuran bertahap dan jarang. Penggantinya, semua harus terpenuhi, dinilai terpisah untuk tiap varian:
 
 | Syarat | Batas |
 |---|---|
@@ -46,6 +49,8 @@ Kriteria lama (PF dan minimal 100 trade OOS) tidak cocok karena posisi ini berub
 | Penurunan saldo terbesar | Paling besar 25%, di setiap periode |
 | Tahan terhadap pilihan angka | Sharpe seluruh periode minimal 0,5 untuk N = 15/40/80 dan N = 30/70/150. Keduanya hanya pemeriksaan, tidak boleh dipilih sebagai pengganti |
 | Per tahun | Tidak ada tahun yang rugi lebih dari 15% |
+
+**Bila kedua varian lolos:** LONG+SHORT dipilih hanya bila Sharpe-nya lebih tinggi dari LONG di Uji A dan di seluruh periode. Selain itu dipilih LONG, karena lebih sederhana. Hasil sisi short juga dilaporkan sendiri (untung rugi dan biayanya).
 
 Bila gagal: dicatat di `docs/ringkasan-bot.md` §9 dan tidak disetel ulang di data ini. Bila lolos: hasilnya dibawa ke pemilik dulu. Akun paper baru butuh spec sendiri.
 
@@ -64,6 +69,7 @@ Bila gagal: dicatat di `docs/ringkasan-bot.md` §9 dan tidak disetel ulang di da
 
 ## 8. Batasan yang sudah diketahui
 
-- BTC naik jauh selama 2017 – 2026, sehingga strategi hanya LONG terbantu. Kontrol tanpa sinyal dipakai untuk melihat ini, tetapi tidak menghapusnya.
+- BTC naik jauh selama 2017 – 2026, sehingga varian LONG terbantu dan sisi short dirugikan. Kontrol tanpa sinyal dipakai untuk melihat ini, tetapi tidak menghapusnya.
 - Ide ini dipilih setelah tahu T1-LONG berhasil di 2020 – 2025, jadi Uji B dan C tidak sepenuhnya bersih. Uji A yang paling jujur, tetapi pendek (sekitar 2 tahun) dan memakai harga spot.
+- Menguji dua varian menambah peluang salah satunya lolos karena kebetulan. Karena itu aturan pemilihannya dikunci di §5.
 - Perubahan posisi sedikit, sehingga hasil bagus pun tetap bukti yang lemah.
