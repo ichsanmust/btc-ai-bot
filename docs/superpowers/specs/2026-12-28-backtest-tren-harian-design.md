@@ -1,6 +1,6 @@
 # Backtest tren harian gabungan (TREN-1D) tanpa AI
 
-Status: Disetujui (2026-12-28; kode sedang diperiksa, backtest belum dijalankan)
+Status: Selesai (2026-12-28, `68f9a4a..cf3495a`; **kedua varian tidak lolos**)
 
 ## 1. Maksud
 
@@ -73,3 +73,34 @@ Bila gagal: dicatat di `docs/ringkasan-bot.md` §9 dan tidak disetel ulang di da
 - Ide ini dipilih setelah tahu T1-LONG berhasil di 2020 – 2025, jadi Uji B dan C tidak sepenuhnya bersih. Uji A yang paling jujur, tetapi pendek (sekitar 2 tahun) dan memakai harga spot.
 - Menguji dua varian menambah peluang salah satunya lolos karena kebetulan. Karena itu aturan pemilihannya dikunci di §5.
 - Perubahan posisi sedikit, sehingga hasil bagus pun tetap bukti yang lemah.
+
+## 9. Hasil (dijalankan sekali, 2026-12-28)
+
+Kode di-commit dan diperiksa terpisah sebelum dijalankan. Pemeriksa membuat simulasi kedua dan mencocokkannya di 600 jalur harga buatan; tidak ada bug yang mengubah hasil.
+
+| | LONG | LONG+SHORT | Kontrol tanpa sinyal | Beli dan tahan |
+|---|---|---|---|---|
+| Uji A (25 Nov 2017 – 2019): total / Sharpe / DD | +55,9% / 1,23 / 24,6% | +53,5% / 0,99 / 27,9% | +11,8% / 0,32 / 47,8% | −11,8% / 0,33 / 83,2% |
+| Uji B (2020 – 2023) | +67,1% / 0,80 / **27,5%** | +35,5% / **0,46** / **39,7%** | +112,9% / 0,79 / 47,6% | +487,4% / 1,00 / 76,7% |
+| Uji C (2024 – Nov 2026) | +16,4% / **0,41** / 19,4% | +5,1% / **0,18** / **27,6%** | +1,3% / 0,16 / 45,2% | +40,5% / 0,48 / 53,0% |
+| Seluruh periode | +203,9% / 0,79 / 27,5% | +120,5% / 0,52 / 39,7% | +141,9% / 0,48 / 47,8% | +630,7% / 0,67 / 83,2% |
+| Per tahun, seluruh periode | +13,1% | +9,2% | +10,3% | +24,7% |
+
+Tebal = melanggar syarat Sharpe 0,7 atau DD 25%.
+
+| Tahun | 2017* | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026** |
+|---|---|---|---|---|---|---|---|---|---|---|
+| LONG | +16,7% | −13,9% | +55,2% | +66,3% | +3,2% | −13,0% | +11,9% | +32,9% | −6,0% | −6,6% |
+| LONG+SHORT | +16,7% | −5,4% | +39,2% | +63,3% | −2,9% | −5,7% | −8,7% | +18,4% | −14,1% | +3,5% |
+
+\* sejak 25 Nov. \** sampai Nov.
+
+- **LONG gagal di 2 syarat:** Sharpe Uji C 0,41 (minimal 0,7) dan DD Uji B 27,5% (maksimal 25%). Syarat lain lolos: untung di ketiga periode, selalu di atas kontrol, tetangga N 0,76 dan 0,73.
+- **LONG+SHORT gagal di 7 pemeriksaan**, termasuk kalah dari kontrol di Uji B.
+- **Sisi short rugi:** −29,9% dari saldo awal di seluruh periode, setelah menerima funding bersih 2,9%. Short memperkecil rugi di tahun turun 2018 dan 2022, tetapi menggerus hasil di 2019, 2021, 2023, 2024, dan 2025.
+- **Dibanding T1-LONG** (bulanan, 2020 – Nov 2025, risiko 1%): Sharpe LONG 0,66, LONG+SHORT 0,34, T1-LONG 0,72. Korelasi LONG dengan T1-LONG 0,60, jadi sebagian besar menangkap gerakan yang sama.
+- **Keunggulan melemah:** Sharpe LONG turun dari 1,23 ke 0,80 lalu 0,41. 2025 dan 2026 sama-sama rugi.
+
+Kesimpulan: tidak diusulkan ke akun paper dan tidak disetel ulang di data ini. Sinyal trennya memang mengurangi penurunan saldo dibanding memegang BTC terus, tetapi belum cukup kuat di data terbaru.
+
+Mengulang: `.venv/bin/python -m bot.backtest trend-daily`. Data spot: 29 file bulanan `BTCUSDT-1d` dari `data.binance.vision/data/spot/monthly/klines` di `data/spot/BTCUSDT-1d/`. Folder hasil: `data/backtest/20261228-081414-trend-daily`. Keduanya tidak masuk git.

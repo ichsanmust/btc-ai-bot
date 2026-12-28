@@ -38,6 +38,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
+- `68f9a4a`..`cf3495a` `python -m bot.backtest trend-daily`: uji tren harian gabungan (breakout 20/50/100 hari) tanpa AI, varian LONG dan LONG+SHORT, data 2017 – Nov 2026. Keduanya tidak lolos. Riset saja, bot live tidak berubah. Detail: [desain dan hasil](superpowers/specs/2026-12-28-backtest-tren-harian-design.md). Deploy: tidak perlu
 - `7a13d7b` Tampilan dirapikan (perilaku bot tidak berubah): aktivitas menyebut akun dan nomor trade dan bisa dibuka ke Audit; Dashboard memberi tahu bila data gagal dimuat, sejak jam berapa, dengan tombol "Coba lagi"; Audit punya "Muat lebih lama", prompt dan jawaban AI lengkap, dan menyembunyikan jam yang dilewati filter tren; Performa punya grafik saldo per akun dan menulis "data belum cukup" sebelum AI dan T1 masing-masing punya 20 trade; istilah disamakan di semua halaman. Deploy: VPS sejak 28 Des 06:47
 - `0a81400` Dashboard punya tombol "Tutup posisi" dan "Batalkan order" untuk akun AI, dengan konfirmasi. Ditutup di harga pasar dengan fee dan slippage biasa, tercatat "Ditutup manual", tidak memicu cooldown atau entry ulang, dan ikut hitungan Daily Brake. Akun T1 dan T1-LONG tidak bisa diubah supaya tetap murni sebagai pembanding. Deploy: VPS sejak 28 Des 06:47
 - `37ebd52` Pemantau terpisah `btc-ai-bot-watch`: Telegram bila bot tidak sehat 3 menit berturut-turut, dan sekali lagi saat normal. Perlu dipasang sekali di VPS. Detail: [panduan](deploy-vps-existing.md). Deploy: kode di VPS sejak 28 Des 06:47, layanannya belum dipasang
