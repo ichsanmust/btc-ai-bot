@@ -44,7 +44,7 @@ Pemilik memilih B pada 2026-12-28, di akun paper terpisah.
 Hanya saat akun tidak punya posisi dan tidak ditahan batas di §7:
 1. Setiap candle 1h tutup.
 2. Saat harga bergerak lebih dari 1× ATR 1h sejak rencana terakhir, minimal 15 menit setelah rencana itu. Tidak berlaku selama ada skenario Siap, supaya entry yang sudah sah tidak terhapus. Bila zona tersentuh saat AI sedang menjawab pemicu ini, jawabannya dibuang (temuan review 28 Des).
-3. Pada batas 15 menit berikutnya setelah bot start atau setelah harga putus lebih dari 60 detik.
+3. Pada batas 15 menit berikutnya setelah bot start atau harga putus, bila tidak ada skenario yang masih berlaku.
 
 ### 4.2 Yang dilihat AI
 
@@ -87,7 +87,9 @@ Skenario yang melanggar dibuang satu per satu, dengan alasan yang tercatat:
 - Entry selalu market di harga live, sekitar 8 detik setelah candle 15m tutup. Risk Guard memeriksa ulang semua angka di harga itu. Bila harga sudah lari terlalu jauh, R:R bersih atau jarak SL tidak lolos dan entry ditolak.
 - Skenario yang ditolak saat entry selesai, tidak dicoba lagi. Begitu satu skenario masuk, skenario lain dihapus. Bila dua terpenuhi bersamaan, yang ditulis pertama yang dipakai.
 - Di pergantian jam, skenario lama diperiksa dulu, baru AI diminta rencana baru.
-- Bila harga putus lebih dari 60 detik atau bot restart, semua skenario dihapus dan AI diminta rencana baru. Skenario tidak dijalankan dari harga yang tidak sempat dipantau.
+- **Diubah 28 Des (permintaan pemilik):** skenario tetap berlaku setelah bot restart atau harga putus lebih dari 60 detik. Harga yang terlewat diperiksa dari candle 1 menit dengan aturan yang sama: zona tersentuh, batal, dan kedaluwarsa. Bila satu candle menyentuh zona dan harga batal, skenario batal.
+- Candle 15m yang tutup saat bot mati diperiksa begitu harga live pertama datang, paling lambat sebelum candle berikutnya tutup, dan Risk Guard memeriksa ulang di harga itu. Konfirmasi yang lebih lama dari itu dianggap terlewat dan skenario dihapus.
+- Skenario juga dihapus bila candle 1 menitnya tidak lengkap, atau bila rencananya ternyata sudah dipakai untuk entry.
 
 ## 6. Ukuran posisi dan R:R bersih
 

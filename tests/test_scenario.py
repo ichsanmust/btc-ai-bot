@@ -1,6 +1,8 @@
 import pytest
 
-from bot.engine.scenario import ARMED, EXPIRED, INVALID, SCENARIO_TTL_S, WAITING, Scenario, confirmed, on_price
+from bot.engine.scenario import (
+    ARMED, DROPPED, EXPIRED, INVALID, SCENARIO_TTL_S, WAITING, Scenario, confirmed, on_missed_minute, on_price,
+)
 from bot.market.types import Candle
 
 T = 1_797_000_000 // 900 * 900
@@ -105,3 +107,59 @@ def test_expires_two_hours_after_last_renewal(side):
     assert on_price(sc, px(side, 102.0), T + SCENARIO_TTL_S) is None
     assert on_price(sc, px(side, 99.5), T + 3600 + SCENARIO_TTL_S) == EXPIRED
     assert on_price(sc, px(side, 97.0), T + 3600 + SCENARIO_TTL_S + 1) is None  # yang sudah selesai tidak berubah
+
+
+LATER = T + 10 * 900  # tutup 15 menit terbaru, jauh sesudah candle yang diuji
+
+
+@both
+def test_missed_minutes_follow_the_live_rules(side):
+    sc = make(side)
+    assert on_missed_minute(sc, candle(102, 102.5, 100.5, 102, T + 60, side), LATER) is None and sc.state == WAITING
+    assert on_missed_minute(sc, candle(102, 102, 99.5, 100, T + 120, side), LATER) == ARMED
+    assert sc.touched_ts == T + 179  # paling lambat di menit itu
+    assert on_missed_minute(sc, candle(100, 100, 97.9, 99, T + 180, side), LATER) == INVALID
+
+
+@both
+def test_missed_minute_through_zone_and_invalid_is_invalid(side):
+    sc = make(side)
+    assert on_missed_minute(sc, candle(102, 102, 97.5, 101, T + 60, side), LATER) == INVALID
+
+
+@both
+def test_missed_jump_between_two_minutes_counts_as_touch(side):
+    sc = make(side)
+    on_missed_minute(sc, candle(102, 102, 102, 102, T + 60, side), LATER)
+    assert on_missed_minute(sc, candle(98.5, 98.6, 98.4, 98.5, T + 120, side), LATER) == ARMED
+
+
+@both
+def test_minute_before_the_plan_is_ignored(side):
+    sc = make(side)
+    sc.ts = sc.renewed_ts = T + 62
+    assert on_missed_minute(sc, candle(99, 102, 97, 97.5, T, side), LATER) is None and sc.state == WAITING
+
+
+@both
+def test_minute_the_plan_was_written_counts_its_close_only(side):
+    sc = make(side)
+    sc.ts = sc.renewed_ts = T + 20
+    assert on_missed_minute(sc, candle(102, 102, 97, 101.5, T, side), LATER) is None and sc.state == WAITING
+
+
+@both
+@pytest.mark.parametrize("last_close,expected", [(T + 900, None), (T + 1800, DROPPED)])
+def test_missed_confirmation_is_dropped_unless_it_is_the_newest_close(side, last_close, expected):
+    sc = make(side)
+    on_price(sc, px(side, 100.0), T + 20)
+    assert on_missed_minute(sc, candle(101, 101.5, 100.9, 101.2, T + 840, side), last_close) == expected
+    assert sc.state == (expected or ARMED)
+
+
+@both
+def test_missed_minutes_expire_the_scenario(side):
+    sc = make(side)
+    last = T + SCENARIO_TTL_S
+    assert on_missed_minute(sc, candle(102, 102, 102, 102, last - 60, side), last) is None
+    assert on_missed_minute(sc, candle(102, 102, 99.5, 102, last, side), last) == EXPIRED

@@ -20,8 +20,8 @@ from bot.models import AIDecision
 from bot.process_log import stages_of
 from bot.settings_store import BotSettings, load_settings
 from bot.timeutil import fmt_wib, next_boundary
-from bot.web.status import (BRAKE_LABEL, build_status, planner_blocked, planner_day, planner_info, planner_next_ts,
-                            planner_total)
+from bot.web.status import (BRAKE_LABEL, NO_AI_TEXT, build_status, planner_blocked, planner_day, planner_info,
+                            planner_next_ts, planner_total)
 
 MINOR_JOBS = {"oi", "equity", "counterfactual"}  # gagalnya cukup terlihat di Jadwal
 OTHER_JOBS = {"AI": {"15m"}, "AIP": {"1h", "5m"}}  # pekerjaan milik akun lain
@@ -63,7 +63,7 @@ def _trouble(s: Session, trade, settings: BotSettings, blocked: bool, done: dict
         if not ai_ready(s):
             return "Koneksi AI belum siap", "AI tidak bisa dipanggil. Periksa koneksi AI di Setting."
         name = "Position Manager" if managing else plan.NAME if account == "AIP" else "Entry Agent"
-        q = s.query(AIDecision).filter(AIDecision.agent == name, AIDecision.account == account)
+        q = s.query(AIDecision).options(*NO_AI_TEXT).filter(AIDecision.agent == name, AIDecision.account == account)
         if managing:
             q = q.filter(AIDecision.trade_id == trade.id)
         last = q.order_by(AIDecision.ts.desc(), AIDecision.id.desc()).first()
@@ -256,7 +256,7 @@ def _stages_from_decision(d: AIDecision) -> dict:
 def _run(s: Session, live: dict | None, account: str = "AI") -> dict | None:
     if live is not None:
         return live | {"from_db": False, "stages": _stage_list(live["stages"], account)}
-    d = (s.query(AIDecision).filter(AIDecision.account == account)
+    d = (s.query(AIDecision).options(*NO_AI_TEXT).filter(AIDecision.account == account)
          .order_by(AIDecision.ts.desc(), AIDecision.id.desc()).first())
     if d is None:
         return None

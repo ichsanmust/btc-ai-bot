@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 
 import pytest
 
@@ -291,7 +292,8 @@ async def test_position_is_managed_every_15_minutes_and_added_once(rig, sc, sess
     assert len(notifier.sent) == sent + 2  # penolakan tidak ke Telegram
     assert pm.calls[2]["position"]["r_now"] == pytest.approx(1.05, abs=0.01)  # dari harga masuk pertama
     with session_factory() as s:
-        assert s.query(Counterfactual).count() == 0
+        cf = s.query(Counterfactual).one()
+        assert (cf.trade_id, cf.first_action, cf.resolved) == (t.id, "ADD", False)
 
 
 async def test_sl_hit_while_the_ai_answers_add(rig):
@@ -394,12 +396,59 @@ async def test_price_gap_while_planning_throws_the_answer_away(rig):
     assert ag.calls[-1]["trigger"] == PLAN_START and len(r.scenarios) == 1
 
 
-async def test_restart_forgets_scenarios_of_the_previous_run(rig):
+def restarted(rig):
     r, broker, ag, pm, notifier, hub, market = rig
-    await ask(rig, plan(LONG))
     again = PlannerRunner(r.session_factory, broker, ag, pm, notifier, hub, market, r.env)
-    again.drop_scenarios("bot baru dimulai", T0 + 100)
-    assert [(x.state, x.end_reason, x.ended_ts) for x in rows(r)] == [("DROPPED", "bot baru dimulai", T0 + 100)]
+    again.restore_scenarios()
+    return again
+
+
+async def test_restart_keeps_scenarios_with_their_state(rig):
+    r, _, ag, *_ = rig
+    await ask(rig, plan(LONG, SHORT))
+    await r.on_tick(99_700.0, T0 + 60)
+    before = [replace(sc, last_price=None) for sc in r.scenarios]
+    again = restarted(rig)
+    assert again.scenarios == before and [sc.state for sc in before] == ["ARMED", "WAITING"]
+    await again.on_15m_close([], T0 + Q + 8, PRICE + 100)
+    assert len(ag.calls) == 1  # rencananya masih ada: tidak diminta lagi
+    await again.on_15m_close(c15(T0 + 2 * Q), T0 + 2 * Q + 8, 100_050.0)
+    assert rig[1].active_trade().side == "LONG" and [x.state for x in rows(r)] == ["ENTERED", "REPLACED"]
+
+
+async def test_restart_keeps_the_reference_of_a_big_move(rig):
+    r, _, ag, *_ = rig
+    await ask(rig, plan(LONG))
+    again = restarted(rig)
+    ag.answers.append(plan(LONG))
+    await again.on_tick(PRICE + 100 + 1.5 * ATR, T0 + Q + 60)
+    await again.drain()
+    assert [c["trigger"] for c in ag.calls] == [HOUR_CLOSE, PLAN_MOVE]
+
+
+@pytest.mark.parametrize("closed", [False, True])
+async def test_restart_right_after_an_entry_does_not_enter_again(rig, closed):
+    r, broker, *_ = rig
+    t = await enter(rig)
+    if closed:
+        broker.close(t.id, 100_100.0, T0 + Q + 30)
+    with r.session_factory() as s:  # berhenti sebelum skenarionya sempat dicatat
+        s.query(PlanScenario).update({"state": "ARMED", "ended_ts": None, "trade_id": None})
+        s.commit()
+    assert restarted(rig).scenarios == []
+    assert [(x.state, x.end_reason) for x in rows(r)] == [("DROPPED", "rencananya sudah dipakai untuk entry")]
+
+
+async def test_missed_minutes_end_a_scenario_and_ask_for_a_new_plan(rig):
+    r, _, ag, *_ = rig
+    await ask(rig, plan(LONG))
+    again = restarted(rig)
+    again.replay_scenarios([Candle(T0 + 60, 99_900.0, 99_900.0, 99_300.0, 99_600.0, 1.0)], T0 + 130)
+    assert again.scenarios == [] and [(x.state, x.end_reason, x.ended_ts) for x in rows(r)] == [
+        ("INVALID", "harga batal tertembus", T0 + 120)]
+    ag.answers.append(plan(LONG))
+    await again.on_15m_close([], T0 + Q + 8, PRICE + 100)
+    assert ag.calls[-1]["trigger"] == PLAN_START
 
 
 async def test_data_failure_keeps_scenarios_and_names_the_account(rig):
@@ -520,3 +569,37 @@ async def test_own_limits_come_from_settings(rig, session_factory):
     assert t.risk_usdt == pytest.approx(20, rel=0.02)
     broker.close(t.id, 100_500.0, T0 + 2 * Q)
     assert r._brake("PLAN", T0 + 2 * Q + 60)[0] == "max_entries"
+
+
+async def test_plan_cut_off_by_a_restart_is_asked_again(rig):
+    r, _, ag, *_ = rig
+    await ask(rig, plan(LONG))
+    ag.gate = asyncio.Event()
+    ag.answers.append(plan(LONG))
+    hour = T0 + 3600
+    task = asyncio.create_task(r.on_15m_close([], hour + 8, PRICE + 100))
+    while len(ag.calls) < 2:
+        await asyncio.sleep(0)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    assert restarted(rig).missed_15m(hour + 40)
+    ag.gate = None
+    await ask(rig, plan(action="KEEP"), now=hour + 45)
+    assert not restarted(rig).missed_15m(hour + 60)
+
+
+async def test_answer_lost_to_a_price_gap_is_asked_again_at_the_next_close(rig):
+    r, _, ag, *_ = rig
+    await ask(rig, plan(LONG))
+    ag.gate = asyncio.Event()
+    ag.answers.append(plan(SHORT))
+    task = asyncio.create_task(r.on_15m_close([], T0 + 3608, PRICE + 100))
+    while len(ag.calls) < 2:
+        await asyncio.sleep(0)
+    r.gaps += 1
+    ag.gate.set()
+    await task
+    ag.gate = None
+    assert [sc.side for sc in r.scenarios] == ["LONG"]
+    await ask(rig, plan(SHORT), now=T0 + 3608 + Q)
+    assert ag.calls[-1]["trigger"] == PLAN_START and [sc.side for sc in r.scenarios] == ["SHORT"]

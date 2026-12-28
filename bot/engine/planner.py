@@ -13,7 +13,7 @@ from bot.broker import BrokerEvent, entry_ref
 from bot.engine import scenario
 from bot.engine.ai_runner import AIRunner, _atr_ok, _guard_text
 from bot.engine.scenario import (
-    ARMED, DROPPED, ENTERED, EXPIRED, INVALID, LIVE, REJECTED, REPLACED, Scenario, confirmed, on_price,
+    ARMED, DROPPED, ENTERED, EXPIRED, INVALID, LIVE, REJECTED, REPLACED, Scenario, confirmed, on_missed_minute, on_price,
 )
 from bot.engine.trigger_watcher import HOUR_CLOSE
 from bot.guard_text import format_number, guard_lines
@@ -39,6 +39,8 @@ PLAN_MOVE = "PLAN_MOVE"
 PLAN_START = "PLAN_START"
 NAME = "AI Perencana"
 CATEGORY = "PLAN"
+PLAN_AT = "planner_plan_at"       # bot_state: [waktu, harga] saat rencana terakhir diminta
+CHECKED_15M = "planner_15m_ts"   # bot_state: candle 15 menit terakhir yang sudah diperiksa
 _LEVELS = ("zone_low", "zone_high", "confirm_price", "stop_loss", "take_profit", "invalid_price")
 
 
@@ -138,6 +140,7 @@ class PlannerRunner(AIRunner):
 
     async def on_15m_close(self, c15_closed: list[Candle], now: int, price: float) -> None:
         hour_turn = now % 3600 < scenario.CANDLE_S
+        boundary = now // scenario.CANDLE_S * scenario.CANDLE_S
         entered = False
         await self._milestones(now)
         off = self._off()
@@ -147,6 +150,7 @@ class PlannerRunner(AIRunner):
             now, price = self._latest(now, price)
             entered = await self._confirm(c15_closed, now, price)
         if entered:
+            self._remember(CHECKED_15M, boundary)
             return
         async with self._busy:
             now, price = self._latest(now, price)
@@ -156,6 +160,7 @@ class PlannerRunner(AIRunner):
                     await self._manage(t.id, M15_CLOSE, price, now)
             elif off is None and (hour_turn or self._fresh):
                 await self._plan(HOUR_CLOSE if hour_turn else PLAN_START, price, now)
+        self._remember(CHECKED_15M, boundary)  # terakhir: cek yang terputus oleh restart diulang
 
     # ---- scenarios -------------------------------------------------------
     def _save(self, sc: Scenario, now: int, end_reason: str | None = None, trade_id: int | None = None) -> None:
@@ -182,6 +187,7 @@ class PlannerRunner(AIRunner):
             ARMED: ("harga masuk zona, menunggu konfirmasi 15 menit", None),
             INVALID: (f"batal, harga menembus {format_number(sc.invalid_price)}", "harga batal tertembus"),
             EXPIRED: ("kedaluwarsa", "waktunya habis"),
+            DROPPED: ("dihapus, konfirmasinya terlewat saat harga tidak terpantau", "konfirmasi terlewat"),
         }[new]
         self._save(sc, now, reason)
         self._activity(NAME, f"{describe(sc)}: {text}", now, kind="scenario")
@@ -200,6 +206,58 @@ class PlannerRunner(AIRunner):
         if had or n:
             self.publish_plan()
             self._activity(NAME, f"Skenario dihapus: {reason}", now, kind="scenario")
+
+    def _remember(self, key: str, value) -> None:
+        """Only helps the next start, so a failed write must not stop the decision under way."""
+        try:
+            with self.session_factory() as s:
+                set_state(s, key, value)
+        except Exception:
+            log.exception("%s write failed", key)
+
+    def restore_scenarios(self) -> None:
+        """At start: watch the live scenarios of the previous run again. Prices missed meanwhile come in through
+        replay_scenarios, before any live price."""
+        with self.session_factory() as s:
+            rows = s.query(PlanScenario).filter(PlanScenario.state.in_(LIVE)).order_by(PlanScenario.id).all()
+            used = {x for x, in s.query(Trade.entry_decision_id).filter(
+                Trade.account == self.account, Trade.entry_decision_id.in_([r.decision_id for r in rows]))} if rows else set()
+            plan_at = get_state(s, PLAN_AT)
+        if not rows:
+            return
+        if used or self.broker.active_trade() is not None:  # berhenti tepat setelah entry, sebelum sempat dicatat
+            self.drop_scenarios("rencananya sudah dipakai untuk entry", max(r.renewed_ts for r in rows))
+            return
+        self.scenarios = [Scenario(side=r.side, **{k: getattr(r, k) for k in _LEVELS}, reason=r.reason, ts=r.ts,
+                                   renewed_ts=r.renewed_ts, state=r.state, touched_ts=r.touched_ts, row_id=r.id,
+                                   decision_id=r.decision_id) for r in rows]
+        self._plan_at = tuple(plan_at) if plan_at else None
+        self._fresh = False
+
+    def replay_scenarios(self, candles: list[Candle], now: int) -> None:
+        """Run the 1m candles of a stretch without live prices through every scenario."""
+        if not self.scenarios:
+            return
+        last_close = now // scenario.CANDLE_S * scenario.CANDLE_S
+        for c in candles:
+            for sc in list(self.scenarios):
+                self._report(sc, on_missed_minute(sc, c, last_close), min(c.time + 60, now))
+        if not self.scenarios:
+            self._fresh, self._plan_at = True, None
+
+    def missed_15m(self, now: int) -> bool:
+        """The newest 15m close was not (completely) checked: the bot was down at that moment."""
+        with self.session_factory() as s:
+            done = get_state(s, CHECKED_15M)
+        return bool(self.scenarios) if done is None else done < now // scenario.CANDLE_S * scenario.CANDLE_S
+
+    def replay_start(self, start: int) -> int:
+        """First minute replay_scenarios needs: `start`, or the minute that ended at the first unchecked 15m close."""
+        with self.session_factory() as s:
+            done = get_state(s, CHECKED_15M)
+        if done is None or not self.scenarios:
+            return start
+        return min(start, max(done + scenario.CANDLE_S - 60, min(sc.ts for sc in self.scenarios) // 60 * 60))
 
     def scenario_list(self, now: int) -> list[dict]:
         """For the prompt and the web pages."""
@@ -288,6 +346,7 @@ class PlannerRunner(AIRunner):
         if self._off() is not None:
             self._plan_at = None
             return
+        self._remember(PLAN_AT, [now, price])
         self._fresh = False
         self._trace("begin", "plan", trigger, now)
         answered = False
@@ -333,6 +392,8 @@ class PlannerRunner(AIRunner):
         if late is not None:
             self.entry_agent.mark(did, "REJECTED", late)
             self._trace("stage", "plan", "stop", _guard_text(late, None), now)
+            if late == "price_gap":
+                self._fresh = True  # ditanya lagi di batas 15 menit berikutnya
             if late in ("bot_disabled", "planner_disabled"):
                 self.drop_scenarios(_guard_text(late, None), now)
             return False
@@ -419,9 +480,6 @@ class PlannerRunner(AIRunner):
             balance = s.get(Account, self.account).balance
         return check_add(t, price, self.market.atr1h(), balance, settings, self.market.mmr, self.env.liq_buffer_pct,
                          self.broker.fees)
-
-    def _counterfactual(self, trade_id: int, action: str, now: int) -> None:
-        """"Position Manager vs hold" is measured on the AI account only."""
 
     def _set_pending(self, value: dict) -> None:
         """No re-entry after a stop hunt: a new position always needs a new plan."""

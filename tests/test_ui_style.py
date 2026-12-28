@@ -194,3 +194,18 @@ def test_process_page_has_the_same_account_picker():
     assert re.findall(r'data-account="(\w+)" aria-pressed=', picker) == ["AI", "AIP"]
     js = (STATIC / "process.js").read_text()
     assert '"btcbot.account"' in js and "/api/process?account=" in js
+
+
+def test_pages_preload_exactly_the_scripts_they_import():
+    """Impor yang tidak di-preload diunduh berantai; preload yang tidak dipakai mengunduh percuma."""
+    def imports(name, seen):
+        for dep in re.findall(r'from "(?:/static|\.)/([\w-]+\.js)"', (STATIC / name).read_text()):
+            if dep not in seen:
+                seen.add(dep)
+                imports(dep, seen)
+        return seen
+
+    for page, script in {"index": "dashboard.js", "audit": "audit.js", "performance": "performance.js",
+                         "settings": "settings.js", "process": "process.js"}.items():
+        html = (STATIC / f"{page}.html").read_text()
+        assert set(re.findall(r'rel="modulepreload" href="/static/([\w-]+\.js)"', html)) == imports(script, {script}), page

@@ -835,7 +835,7 @@ $("nd-filters").addEventListener("change", loadNoTrade);
 $("nd-filters").addEventListener("submit", (ev) => ev.preventDefault());
 
 async function main() {
-  await initShell();
+  initShell();  // menu dan harga menyusul sendiri
   connectWs(() => {});  // nav price and status only
   const trades = await loadTrades();
   const m = /^#trade=(\d+)$/.exec(location.hash);

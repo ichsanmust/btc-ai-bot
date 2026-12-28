@@ -453,13 +453,15 @@ async function refreshPeriod() {
 }
 
 async function main() {
-  const state = await initShell();
+  const shell = initShell();
+  const loads = [loadSettings(), loadLlm()];
+  const state = await shell;
   if (state) renderPeriod(state);
   else setPeriodBlocked("");  // state unknown: the server still refuses with 409 when busy
   connectWs(({ type }) => {
     if (type === "position") refreshPeriod();
   });
-  await Promise.all([loadSettings(), loadLlm()]);
+  await Promise.all(loads);
 }
 
 main();

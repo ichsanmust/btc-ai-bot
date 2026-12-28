@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from bot.daily_brake import DayState, brakes_block, load_day_state
 from bot.ai.agents import NO_DATA_MODEL, NOT_LLM
@@ -24,12 +24,16 @@ BRAKE_LABEL = {
 }
 
 
+# Teks prompt dan jawaban mentah berukuran puluhan KB per baris: jangan diambil bila tidak ditampilkan.
+NO_AI_TEXT = (defer(AIDecision.prompt), defer(AIDecision.raw_response))
+
+
 def _hm(ts: int) -> str:
     return fmt_wib(ts)[11:16]
 
 
 def _last_decision(s: Session, agent: str, account: str = "AI") -> dict | None:
-    d = s.query(AIDecision).filter(AIDecision.agent == agent, AIDecision.account == account).order_by(AIDecision.ts.desc(), AIDecision.id.desc()).first()
+    d = s.query(AIDecision).options(*NO_AI_TEXT).filter(AIDecision.agent == agent, AIDecision.account == account).order_by(AIDecision.ts.desc(), AIDecision.id.desc()).first()
     if d is None:
         return None
     return {"ts": d.ts, "action": d.action, "status": d.status, "trigger": d.trigger, "latency_ms": d.latency_ms,

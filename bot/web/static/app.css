@@ -1109,8 +1109,12 @@ tr.group-row td { padding-top: 14px; padding-bottom: 6px; font-size: var(--fs-xs
 td.sub { padding-left: 28px; }
 .group-title { display: flex; align-items: baseline; gap: 10px; margin: 24px 0 10px; font-size: var(--fs-title); font-weight: 700; }
 .group-title .aside { font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
+.acct-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 24px 0 10px; }
+.acct-head .group-title { margin: 0; }
+.acct-pick { display: flex; gap: 6px; }
 @media (max-width: 767px) {
   .group-title { flex-direction: column; gap: 2px; margin: 12px 4px 0; }
+  .acct-head { margin: 12px 4px 0; }
 }
 
 /* ---- tablet (Legion Tab Gen 3 tegak, 800px): isi berjajar, bukan memanjang ---- */
@@ -1240,6 +1244,7 @@ td.sub { padding-left: 28px; }
 .tl-live.is-active::after { background: var(--accent); border-color: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.35; } }
 .tl-item.is-new { animation: msgIn 200ms var(--ease); }
+.pr-scene.is-off > :not(.section-head) { display: none; }
 .pr-scene canvas { display: block; width: 100%; height: 320px; touch-action: pan-y; cursor: grab; }
 .pr-scene canvas:active { cursor: grabbing; }
 .pr-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; padding: 4px 18px 10px !important; }

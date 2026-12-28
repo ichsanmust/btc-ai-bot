@@ -10,6 +10,7 @@ from bot.broker import FeeConfig
 from bot.exits import CLOSE_KINDS
 from bot.market.types import Candle
 from bot.ai.agents import NOT_LLM
+from bot.engine.planner import REVIEW_TRADES, STOP_TOTAL_R
 from bot.models import Account, AIDecision, Counterfactual, PaperPeriod, Trade, TradeEvent
 
 T1_EXPECTED = {"pf": 1.24, "win_rate": 32.2, "trades_per_month": 4.6, "avg_r": 0.165}
@@ -19,6 +20,7 @@ TARGET_TRADES = 50
 TARGET_PF = 1.2
 COMPARE_MIN_TRADES = 20  # AI dan T1 baru dibandingkan setelah masing-masing punya sebanyak ini
 ACTIONS = ("CLOSE_NOW", "PARTIAL_CLOSE", "TIGHTEN_SL", "RELEASE_TP")
+PLANNER_ACTIONS = (*ACTIONS, "ADD")  # akun AIP
 # Fee API futures MEXC, untuk melihat hasil paper bila order dikirim lewat API
 MEXC_TAKER_PCT = 0.08
 MEXC_MAKER_PCT = 0.06
@@ -149,6 +151,14 @@ def simulate_hold(side: str, fill_price: float, qty: float, risk_usdt: float, sl
     return None
 
 
+def _first_position(session: Session, t: Trade) -> tuple[float, float]:
+    """(price, size) of the first fill: what "hold" would have kept when the position was added to later."""
+    if t.base_price is None:
+        return t.fill_price, t.qty
+    added = session.query(TradeEvent.detail).filter(TradeEvent.trade_id == t.id, TradeEvent.kind == "ADDED")
+    return t.base_price, t.qty - sum(float(json.loads(detail)["qty"]) for detail, in added)
+
+
 async def resolve_counterfactuals(session: Session, fetch_1m: Callable[[int, int], Awaitable[list[Candle]]],
                                   fees: FeeConfig, now: int,
                                   fetch_funding: Callable[[int, int], Awaitable[list[tuple[int, float]]]] | None = None,
@@ -161,7 +171,8 @@ async def resolve_counterfactuals(session: Session, fetch_1m: Callable[[int, int
             continue
         candles = await fetch_1m(cf.first_action_ts - cf.first_action_ts % 60, min(now, t.deadline_ts + 60))
         funding = [] if fetch_funding is None else await fetch_funding(t.filled_ts - 1, min(now, t.deadline_ts))
-        hold_r = simulate_hold(t.side, t.fill_price, t.qty, t.risk_usdt, t.sl_initial, t.tp_initial,
+        price, qty = _first_position(session, t)
+        hold_r = simulate_hold(t.side, price, qty, t.risk_usdt, t.sl_initial, t.tp_initial,
                                cf.first_action_ts, t.deadline_ts, candles, fees, t.order_type,
                                t.filled_ts, funding)
         if hold_r is None:
@@ -195,15 +206,15 @@ def _delta(rows: list[Counterfactual]) -> dict:
     return {"trades": len(rows), "actual_r": actual, "hold_r": hold, "delta_r": actual - hold}
 
 
-def _manage_vs_hold(session: Session, period_id: int | None) -> dict:
+def _manage_vs_hold(session: Session, period_id: int | None, account: str = "AI", actions: Sequence[str] = ACTIONS) -> dict:
     q = (session.query(Counterfactual).join(Trade, Trade.id == Counterfactual.trade_id)
-         .filter(Counterfactual.resolved.is_(True),
+         .filter(Counterfactual.resolved.is_(True), Trade.account == account,
                  func.coalesce(Trade.exit_reason, "") != "MANUAL"))  # hasilnya ditentukan pemilik, bukan Position Manager
     if period_id is not None:
         q = q.filter(Trade.period_id == period_id)
     rows = q.all()
     return {"total": _delta(rows),
-            "by_action": {a: _delta([r for r in rows if r.first_action == a]) for a in ACTIONS}}
+            "by_action": {a: _delta([r for r in rows if r.first_action == a]) for a in actions}}
 
 
 def period_bounds(session: Session, period_id: int | None) -> tuple[int | None, int | None]:
@@ -215,9 +226,9 @@ def period_bounds(session: Session, period_id: int | None) -> tuple[int | None, 
     return session.get(PaperPeriod, period_id).started_ts, nxt[0] if nxt is not None else None
 
 
-def _llm(session: Session, period_id: int | None, ai_closed: int) -> dict:
+def _llm(session: Session, period_id: int | None, closed: int, account: str = "AI") -> dict:
     q = session.query(func.count(), func.sum(AIDecision.prompt_tokens), func.sum(AIDecision.completion_tokens)
-                      ).filter(AIDecision.account == "AI", AIDecision.model.notin_(NOT_LLM))  # tanpa memuat prompt
+                      ).filter(AIDecision.account == account, AIDecision.model.notin_(NOT_LLM))  # tanpa memuat prompt
     start, end = period_bounds(session, period_id)
     if start is not None:
         q = q.filter(AIDecision.ts >= start)
@@ -226,7 +237,18 @@ def _llm(session: Session, period_id: int | None, ai_closed: int) -> dict:
     calls, prompt, completion = q.one()
     prompt, completion = int(prompt or 0), int(completion or 0)
     return {"calls": calls, "prompt_tokens": prompt, "completion_tokens": completion,
-            "tokens_per_closed_trade": (prompt + completion) / ai_closed if ai_closed else None}
+            "tokens_per_closed_trade": (prompt + completion) / closed if closed else None}
+
+
+def _planner(session: Session, period_id: int | None, closed: int) -> dict:
+    """The AI Perencana cards. Its progress counts since the account exists, like the limits it is judged by."""
+    rs = [r for r, in session.query(Trade.r_multiple).filter(
+        Trade.account == "AIP", Trade.status == "CLOSED", Trade.r_multiple.isnot(None))]
+    st = compute_stats(rs)
+    return {"manage_vs_hold": _manage_vs_hold(session, period_id, "AIP", PLANNER_ACTIONS),
+            "llm": _llm(session, period_id, closed, "AIP"),
+            "progress": {"trades": st.trades, "target_trades": REVIEW_TRADES, "pf": st.pf, "target_pf": TARGET_PF,
+                         "total_r": st.total_r, "stop_r": STOP_TOTAL_R}}
 
 
 def performance_summary(session: Session, period_id: int | None) -> dict:
@@ -250,6 +272,7 @@ def performance_summary(session: Session, period_id: int | None) -> dict:
         "equity_curve": {"AI": _curve(ai), "AIP": _curve(aip), "T1": _curve(t1), "T1L": _curve(t1l)},
         "manage_vs_hold": _manage_vs_hold(session, period_id),
         "llm": _llm(session, period_id, len(ai)),
+        "planner": _planner(session, period_id, len(aip)),
         "progress": {"ai_trades": len(ai), "target_trades": TARGET_TRADES, "ai_pf": ai_pf,
                      "target_pf": TARGET_PF,
                      "t1_trades": len(t1), "compare_min": COMPARE_MIN_TRADES,

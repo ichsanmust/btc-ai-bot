@@ -14,6 +14,7 @@ from bot import env_settings, rules
 from bot.broker import BrokerEvent, FeeConfig, PaperBroker
 from bot.engine.ai_runner import AIRunner
 from bot.engine.planner import PlannerRunner
+from bot.engine.scenario import CANDLE_S
 from bot.engine.spike import COOLDOWN_S, N_15M, spike_signal
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub, activity
@@ -36,6 +37,7 @@ HOLE_WINDOW = 260  # candle terbaru yang harus lengkap sebelum AI ditanya
 N_4H, N_1D = 260, 30  # candles requested: >= 250 closed (T1 levels) / >= 20 closed
 N_5M = 30  # volume_spike needs 21 closed 5m candles
 N_PLAN_15M = 3  # candle 15m untuk konfirmasi skenario: cukup yang baru tutup
+PLANNER_DELAY_S = 8  # detik setelah candle 15 menit tutup
 N_ATR = 30  # ATR14(1h) needs 15 closed 1h candles
 OI_EVERY = 300
 OI_WINDOW = 4 * H
@@ -74,7 +76,7 @@ JOBS = (
     Job("5m", 300, "_five_min_step", 5, "Cek volume",
         "Saat ada posisi AI, volume 5 menit yang melonjak memanggil Position Manager lebih cepat, bila harganya "
         "melawan posisi."),
-    Job("15m", 900, "_planner_step", 8, "AI Perencana",
+    Job("15m", 900, "_planner_step", PLANNER_DELAY_S, "AI Perencana",
         "Skenario diperiksa terhadap candle 15 menit yang baru tutup, posisi AI Perencana dinilai, dan rencana baru "
         "diminta tiap jam."),
     Job("spike", 900, "_spike_step", 10, "Cek lonjakan harga",
@@ -255,6 +257,12 @@ class BotRunner:
             self._funding = await asyncio.wait_for(self.feed.funding(), FUNDING_TIMEOUT_S)
         except Exception as e:
             log.warning("funding schedule unavailable at start: %s: %s", type(e).__name__, e)
+        if self.planner is not None:
+            try:
+                self.planner.restore_scenarios()
+            except Exception:
+                log.exception("restoring scenarios failed")
+                self._drop_scenarios("bot dimulai ulang")
         try:
             await self.recover(now, strict=True, holes_ok=False)
             self._price_ts = self._price_at = now
@@ -270,13 +278,14 @@ class BotRunner:
                 self._spawn(self._four_hour_step(now), "4h")
         else:  # level T1 baru menunggu celahnya diperiksa dengan level lama
             self._spawn(self._four_hour_step(now), "4h")
-        self._drop_scenarios("bot dimulai ulang")
         self.sync_rules(now)
         self._loops = [asyncio.create_task(self.stream.run())]
         self._loops += [asyncio.create_task(self._every(j.name, j.every, getattr(self, j.step), j.delay)) for j in JOBS]
         for task in self._loops:
             task.add_done_callback(self._loop_done)
         self.loops_ok = True
+        if self.planner is not None:
+            self._spawn(self._catch_up_15m(_now()), "15m catch-up")  # waktu loop dijadwalkan, bukan awal start
 
     def sync_rules(self, now: int | None = None) -> None:
         """Catat perubahan aturan (start, dan setelah Setting atau koneksi AI disimpan). Panggil di event loop."""
@@ -355,9 +364,11 @@ class BotRunner:
 
     def _job_done(self, name: str, ok: bool, quiet: bool = False) -> None:
         now = _now()
-        trace_call(self.trace, "job", name, now, ok)
         job = next((j for j in JOBS if j.name == name), None)
-        if job is not None and not quiet and (job.every >= QUIET_JOB_S or not ok):
+        if job is None:  # bukan pekerjaan di Jadwal, misalnya susulan 15 menit setelah start
+            return
+        trace_call(self.trace, "job", name, now, ok)
+        if not quiet and (job.every >= QUIET_JOB_S or not ok):
             trace_call(self.trace, "event", "job", f"{job.label} {'selesai' if ok else 'gagal'}", now)
 
     def ai_engines(self) -> dict[str, AIRunner]:
@@ -448,7 +459,6 @@ class BotRunner:
     def _start_gap(self, last: int | None, note: str) -> None:
         for eng in self.ai_engines().values():
             eng.gaps += 1
-        self._drop_scenarios("data harga putus")
         self._gap_task = asyncio.create_task(self._fill_gap(last, note))
 
     async def _fill_gap(self, last: int | None, note: str) -> None:
@@ -471,6 +481,7 @@ class BotRunner:
                 if live_at is not None and _now() - live_at >= GAP_WAIT_S:
                     await self.notifier.send(fmt_error("celah harga tidak bisa diperiksa, SL dan TP di jeda itu "
                                                        "mungkin terlewat"))
+                    self._drop_scenarios("harga yang terlewat tidak bisa diperiksa")
                     break
                 await _sleep(RETRY_S)
             del self._held[:first]
@@ -484,6 +495,7 @@ class BotRunner:
                 self._release()
         except Exception:
             log.exception("price gap handling failed")
+            self._drop_scenarios("harga yang terlewat tidak bisa diperiksa")
         finally:
             self._held.clear()
             self._gap_task = None
@@ -497,10 +509,13 @@ class BotRunner:
             with self.session_factory() as s:
                 last = get_state(s, "last_tick_ts")
         if not last:
+            self._replay_scenarios([], 0, now)
             return
         start = last // 60 * 60
-        got = await asyncio.wait_for(self.feed.klines("Min1", start, now), FETCH_TIMEOUT_S)
-        candles = [c for c in got if c.time <= now]
+        first = self._scenario_start(start)
+        got = [c for c in await asyncio.wait_for(self.feed.klines("Min1", first, now), FETCH_TIMEOUT_S)
+               if c.time <= now]
+        candles = [c for c in got if c.time >= start]
         if strict and now - last >= 60:
             check_fresh(closed_only(candles, 60, now), 60, now)
             if has_holes(candles, 60) or candles[0].time > start:
@@ -534,6 +549,7 @@ class BotRunner:
                         planner_ok = False
             for f in due if candles else ():  # jatuh di menit yang candle-nya belum ada
                 self._settle(f, candles[-1].close, now)
+            self._replay_scenarios(got, first, now)
         finally:  # a trade closed before a failure is not replayed again, so its message goes out now
             log.info("recovery: %d 1m candles, %d events", len(candles), len(msgs))
             if msgs:
@@ -549,6 +565,28 @@ class BotRunner:
             if self.planner is not None and not planner_ok:
                 await self.notifier.send(fmt_error("pemulihan akun AI Perencana gagal, SL dan TP di jeda itu mungkin "
                                                    "terlewat"))
+
+    def _scenario_start(self, start: int) -> int:
+        try:
+            return start if self.planner is None else self.planner.replay_start(start)
+        except Exception:
+            log.exception("scenario replay start failed")
+            return start
+
+    def _replay_scenarios(self, candles: list[Candle], start: int, now: int) -> None:
+        """Scenarios survive a restart or price gap only when every minute since `start` can be checked; the minute
+        still running may be missing. Must not stop the other accounts."""
+        if self.planner is None or not self.planner.scenarios:
+            return
+        if (not candles or candles[0].time > start or has_holes(candles, 60)
+                or now - candles[-1].time >= 120):
+            self._drop_scenarios("data harga yang terlewat tidak lengkap")
+            return
+        try:
+            self.planner.replay_scenarios(candles, now)
+        except Exception:
+            log.exception("scenario replay failed")
+            self._drop_scenarios("harga yang terlewat tidak bisa diperiksa")
 
     async def _missed_funding(self, last: int, now: int) -> list[Funding]:
         """Settlements not charged yet up to `now`, oldest first, with the rates MEXC settled. Never raises: SL and
@@ -650,8 +688,9 @@ class BotRunner:
         self._spawn(self.ai.on_5m_close(c5, now, self.price), "AI 5m close")
         return PENDING
 
-    async def _planner_step(self, now: int):
-        """AI Perencana: the 15m candle that just closed, then its position or a new plan (in the background)."""
+    async def _planner_step(self, now: int, only: int | None = None):
+        """AI Perencana: the 15m candle that just closed, then its position or a new plan (in the background).
+        `only`: give up when waiting took it past this 15m close, the next one has its own run."""
         if self.planner is None:
             return IDLE
         if self.price is None:
@@ -662,15 +701,33 @@ class BotRunner:
             self._drop_scenarios("AI Perencana sedang dimatikan")
             return IDLE
         c15: list[Candle] = []
-        if self.planner.scenarios:
-            try:
-                c15 = await fetch_closed(self.feed, "Min15", N_PLAN_15M, now, CONTEXT_TRIES)
-            except Exception:  # tidak ada yang bisa dikonfirmasi, tetapi posisi dan rencana tetap diurus
-                log.exception("15m candles for AI Perencana failed")
-        if await self.wait_price():
-            now = max(now, _now())
+        for _ in range(2):  # kedua kali bila menunggu harga melewati batas 15 menit berikutnya
+            boundary = now // CANDLE_S * CANDLE_S
+            if self.planner.scenarios:
+                try:
+                    c15 = await fetch_closed(self.feed, "Min15", N_PLAN_15M, now, CONTEXT_TRIES)
+                except Exception:  # tidak ada yang bisa dikonfirmasi, tetapi posisi dan rencana tetap diurus
+                    log.exception("15m candles for AI Perencana failed")
+            if await self.wait_price():
+                now = max(now, _now())
+            if now // CANDLE_S * CANDLE_S == boundary:
+                break
+        if only is not None and now // CANDLE_S * CANDLE_S != only:
+            return False
         self._spawn(self.planner.on_15m_close(c15, now, self.price), "AI Perencana 15m")
         return PENDING
+
+    async def _catch_up_15m(self, started: int) -> None:
+        """A 15m close that fell while the bot was restarting is checked at the first live price, not 15 minutes later.
+        `started`: when the regular jobs were scheduled; their first run is the close after this one."""
+        boundary = started // CANDLE_S * CANDLE_S
+        if not self.planner.missed_15m(started):
+            return
+        if started < boundary + PLANNER_DELAY_S:
+            await _sleep(boundary + PLANNER_DELAY_S - started)
+        await self.wait_price()
+        if self.price is not None and _now() < boundary + CANDLE_S:
+            await self._planner_step(max(started, _now()), only=boundary)
 
     async def _spike_step(self, now: int) -> None:
         """Notifikasi lonjakan harga di candle 15m tutup, maksimal satu per arah tiap COOLDOWN_S. Tidak ada order."""
