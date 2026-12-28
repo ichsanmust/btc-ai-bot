@@ -31,6 +31,9 @@ export const scenarioLabel = (code) => SCENARIO[code] || code;
 /** Status rencana AI Perencana di tabel Audit: nasib skenarionya, bukan hasil pemeriksaan jawaban AI.
  * null = tidak ada skenario untuk dinilai, pakai status keputusannya. */
 export function planStatus(d) {
+  if (d.outcome?.state === "KEPT") {
+    return { badge: "NO_ACTION", label: "Diteruskan", note: `Rencana pukul ${d.outcome.plan_at} tetap dipakai` };
+  }
   if (d.status !== "ACCEPTED" || !d.outcome) return null;
   const { state, end_text: why, trade_id: id } = d.outcome;
   if (state === "ENTERED") return { badge: "ACCEPTED", label: id == null ? "Jadi posisi" : `Jadi posisi #${id}`, note: "" };

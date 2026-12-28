@@ -173,6 +173,7 @@ class AIRunner:
         """Await background decisions dispatched by on_tick."""
         while self._tasks:
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
+            await asyncio.sleep(0)  # tugas yang sudah selesai baru dihapus di putaran berikutnya
 
     async def cancel(self) -> None:
         """Shutdown: end the decisions drain() could not wait for."""

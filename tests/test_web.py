@@ -19,6 +19,7 @@ from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub
 from bot.models import Trade, TradeEvent, Account, AIDecision, Counterfactual, EquitySnapshot, PaperPeriod, PlanScenario, UserSession
 from bot.settings_store import save_settings, set_state
+from bot.timeutil import fmt_wib
 from bot.web import api
 from bot.web import ws as ws_mod
 from bot.web.app import STATIC, create_app
@@ -922,6 +923,20 @@ def test_plan_list_shows_what_became_of_the_plan(rig, sf):
     assert [d["outcome"] for d in reversed(plans)] == [
         {"state": "ENTERED", "end_text": None, "trade_id": 4}, {"state": "ARMED", "end_text": None, "trade_id": None},
         {"state": "DROPPED", "end_text": "bot dimulai ulang", "trade_id": None}, None]
+
+
+def test_kept_plan_names_the_plan_it_goes_on_with(rig, sf):
+    login(rig.client)
+    plan = dict(account="AIP", role="PLAN", agent="AI Perencana")
+    with sf() as s:
+        _decision(s, ts=NOW, action="REPLACE", status="ACCEPTED", **plan)
+        did = s.query(AIDecision).one().id
+        s.add(PlanScenario(**LONG, decision_id=did, ts=NOW, renewed_ts=NOW + 3604, state="INVALID", ended_ts=NOW + 7000))
+        _decision(s, ts=NOW + 3600, action="KEEP", status="NO_ACTION", **plan)
+        _decision(s, ts=NOW + 7200, action="KEEP", status="NO_ACTION", **plan)  # skenarionya sudah berakhir
+        s.commit()
+    late, kept, _ = rig.client.get("/api/decisions").json()
+    assert kept["outcome"] == {"state": "KEPT", "plan_at": fmt_wib(NOW)[11:16]} and late["outcome"] is None
 
 
 def test_planner_switch_saved_through_settings(rig):

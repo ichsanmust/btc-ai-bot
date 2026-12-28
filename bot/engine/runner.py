@@ -16,6 +16,7 @@ from bot.engine.ai_runner import AIRunner
 from bot.engine.planner import PlannerRunner
 from bot.engine.scenario import CANDLE_S
 from bot.engine.spike import COOLDOWN_S, N_15M, spike_signal
+from bot.engine.trigger_watcher import HOUR_CATCH_UP_S
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub, activity
 from bot.exits import CLOSE_KINDS
@@ -37,6 +38,8 @@ HOLE_WINDOW = 260  # candle terbaru yang harus lengkap sebelum AI ditanya
 N_4H, N_1D = 260, 30  # candles requested: >= 250 closed (T1 levels) / >= 20 closed
 N_5M = 30  # volume_spike needs 21 closed 5m candles
 N_PLAN_15M = 3  # candle 15m untuk konfirmasi skenario: cukup yang baru tutup
+HOUR_DELAY_S = 5  # detik setelah candle 1 jam tutup
+HOUR_CHECKED = "hour_check_ts"  # bot_state: pergantian jam terakhir yang selesai diperiksa
 PLANNER_DELAY_S = 8  # detik setelah candle 15 menit tutup
 N_ATR = 30  # ATR14(1h) needs 15 closed 1h candles
 OI_EVERY = 300
@@ -69,7 +72,7 @@ class Job:
 
 
 JOBS = (
-    Job("1h", H, "_hour_step", 5, "AI",
+    Job("1h", H, "_hour_step", HOUR_DELAY_S, "AI",
         "Trailing Stop digeser, lalu Position Manager menilai posisi yang terbuka atau Entry Agent mencari entry."),
     Job("4h", 4 * H, "_four_hour_step", 5, "Level T1 dan T1-LONG",
         "Batas harga masuk T1 dan T1-LONG dihitung ulang dari candle 4 jam. Tanpa AI."),
@@ -284,6 +287,7 @@ class BotRunner:
         for task in self._loops:
             task.add_done_callback(self._loop_done)
         self.loops_ok = True
+        self._spawn(self._catch_up_hour(_now()), "1h catch-up")
         if self.planner is not None:
             self._spawn(self._catch_up_15m(_now()), "15m catch-up")  # waktu loop dijadwalkan, bukan awal start
 
@@ -329,6 +333,7 @@ class BotRunner:
     async def _drain_tasks(self) -> None:
         while self._tasks:
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
+            await asyncio.sleep(0)  # tugas yang sudah selesai baru dihapus di putaran berikutnya
 
     def _loop_done(self, task: asyncio.Task) -> None:
         if not self._stopping:
@@ -628,14 +633,29 @@ class BotRunner:
 
     # ---- timed steps -----------------------------------------------------
     async def _hour_step(self, now: int):
+        if await self.wait_price():  # juga menunggu harga pertama setelah start
+            now = max(now, _now())
         if self.price is None:
             return False
-        if await self.wait_price():
-            now = max(now, _now())
         self._spawn(self._hour_close(now), "AI hour close")
         return PENDING
 
-    async def _hour_close(self, now: int) -> None:
+    async def _catch_up_hour(self, started: int) -> None:
+        """An hourly check that fell in a restart, or was cut off by it, runs at the first live price. `started`: when
+        the regular jobs were scheduled; their first run is the hour after this one."""
+        boundary = started // H * H
+        with self.session_factory() as s:
+            done = get_state(s, HOUR_CHECKED)
+        if done is None or done >= boundary or started - boundary >= HOUR_CATCH_UP_S:
+            return
+        if started < boundary + HOUR_DELAY_S:
+            await _sleep(boundary + HOUR_DELAY_S - started)
+        await self.wait_price()
+        if self.price is not None:
+            self._spawn(self._hour_close(max(started, _now()), only=boundary), "AI hour close")
+
+    async def _hour_close(self, now: int, only: int | None = None) -> None:
+        """`only`: a catch-up of this hour. It is given up once waiting took it past HOUR_CATCH_UP_S."""
         while True:
             gaps = self.ai.gaps
             try:
@@ -646,12 +666,20 @@ class BotRunner:
                 now = max(now, _now())
             if self.ai.gaps == gaps:
                 break  # harga tidak putus selama menunggu, jadi ATR masih baru
+        if only is not None and now - only >= HOUR_CATCH_UP_S:
+            return
+        boundary = now // H * H
         if self.planner is not None:
             try:  # sebelum akun AI, yang bisa menunggu jawaban lama
                 await self.planner.on_hour_trail(now)
             except Exception:
                 log.exception("AI Perencana trailing failed")
-        await self.ai.on_hour_close(now, self.price)
+        t = self.ai_broker.active_trade() if only is not None else None
+        if t is None or t.filled_ts is None or t.filled_ts < only:  # posisi dari jam ini belum waktunya dinilai
+            await self.ai.on_hour_close(now, self.price)
+        with self.session_factory() as s:  # terakhir: cek yang terputus oleh restart diulang
+            if (get_state(s, HOUR_CHECKED) or 0) < boundary:
+                set_state(s, HOUR_CHECKED, boundary)
 
     async def _four_hour_step(self, now: int, tries: int = ARM_TRIES, wait: bool = True) -> bool:
         """New T1 levels, set right after a live price from after the 4h close: every earlier price has then been
@@ -693,6 +721,8 @@ class BotRunner:
         `only`: give up when waiting took it past this 15m close, the next one has its own run."""
         if self.planner is None:
             return IDLE
+        if self.price is None and await self.wait_price():  # harga pertama setelah start
+            now = max(now, _now())
         if self.price is None:
             return False
         with self.session_factory() as s:

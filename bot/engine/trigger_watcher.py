@@ -10,6 +10,7 @@ STOP_HUNT = "STOP_HUNT"
 ADVERSE_MOVE_ATR = 1.0
 ADVERSE_WINDOW_S = 900  # jendela harga untuk adverse_move
 EMERGENCY_MIN_GAP_S = 900
+HOUR_CATCH_UP_S = 900  # cek per jam yang terlewat karena restart disusulkan paling lama sekian setelah jamnya
 NEAR_SL_FRACTION = 0.2
 VOLUME_MULT = 3.0
 VOLUME_LOOKBACK = 20

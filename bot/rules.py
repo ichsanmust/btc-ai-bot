@@ -101,6 +101,11 @@ RULES: tuple[Rule, ...] = (
     _code("ema_history", ENTRY, "Riwayat untuk EMA", lambda: f"{context.N_EMA} candle",
           "Jumlah candle 1 jam dan 4 jam yang dipakai menghitung EMA untuk AI dan filter tren, supaya EMA200 tidak "
           "meleset.", covers=("context.N_EMA",)),
+    _code("hour_catch_up", ENTRY, "Cek per jam setelah restart",
+          lambda: f"disusulkan sampai {_num(trigger_watcher.HOUR_CATCH_UP_S / 60)} menit setelah jamnya",
+          "Bila bot sedang dimulai ulang di pergantian jam, Trailing Stop, penilaian posisi, dan pencarian entry jam "
+          "itu dijalankan begitu harga live datang. Lebih lama dari ini, bot menunggu jam berikutnya.",
+          covers=("trigger_watcher.HOUR_CATCH_UP_S",)),
     _prompt("entry_prompt", ENTRY, "Instruksi Entry Agent", "ENTRY_SYSTEM",
             "Instruksi yang dibaca AI saat memutuskan masuk LONG, SHORT, atau tidak masuk. "
             "Sebagian isinya juga dipaksa kode, seperti tren, jarak SL, dan R:R. Sisanya, seperti pemilihan level "
