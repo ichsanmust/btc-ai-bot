@@ -36,7 +36,7 @@ Saat diperiksa, seluruh 786 test lolos, jadi temuan di bawah belum tertangkap ol
 | B7 (sebagian) | Snapshot saldo dipakai grafik Performa | Masa simpan prompt belum, lihat di bawah |
 | L7, L8, L9, L12 | Perilaku AI | Belum diuji replay |
 | Peningkatan logika 1 | Test keadaan gagal | |
-| Peningkatan logika 2 | Kabar Telegram saat bot mati | Layanannya belum dipasang di VPS |
+| Peningkatan logika 2 | Kabar Telegram saat bot mati | Layanan terpasang di VPS sejak 28 Des 15:04 |
 | Peningkatan logika 3 | Tutup posisi dan batalkan order manual | Hanya akun AI |
 | Peningkatan tampilan 1 sampai 3 | Grafik saldo, peringatan jumlah trade, tautan ke Audit | |
 
