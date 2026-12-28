@@ -38,6 +38,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
+- `23ed8b8` dan commit berikutnya di `feat/ai-perencana`: akun paper keempat **AI Perencana**, bawaan mati (dinyalakan di Setting) dan **belum diuji replay**. AI menulis 1–2 skenario (zona, konfirmasi, SL, TP, harga batal), kode masuk saat candle 15 menit mengonfirmasi, lalu posisi dicek tiap 15 menit dan bisa ditambah sekali bila sudah untung 1R. Tampil di Dashboard, Aktivitas live, Proses, Audit, dan Performa. Akun AI, T1, dan T1-LONG tidak berubah; kuota AI bertambah sampai 96 panggilan per hari. Ada perubahan database: `2026-12-28_1422_ai_perencana.sql`. Detail: [desain](superpowers/specs/2026-12-28-ai-perencana-design.md). Deploy: belum
 - `68f9a4a`..`cf3495a` `python -m bot.backtest trend-daily`: uji tren harian gabungan (breakout 20/50/100 hari) tanpa AI, varian LONG dan LONG+SHORT, data 2017 – Nov 2026. Keduanya tidak lolos. Riset saja, bot live tidak berubah. Detail: [desain dan hasil](superpowers/specs/2026-12-28-backtest-tren-harian-design.md). Deploy: tidak perlu
 - `7a13d7b` Tampilan dirapikan (perilaku bot tidak berubah): aktivitas menyebut akun dan nomor trade dan bisa dibuka ke Audit; Dashboard memberi tahu bila data gagal dimuat, sejak jam berapa, dengan tombol "Coba lagi"; Audit punya "Muat lebih lama", prompt dan jawaban AI lengkap, dan menyembunyikan jam yang dilewati filter tren; Performa punya grafik saldo per akun dan menulis "data belum cukup" sebelum AI dan T1 masing-masing punya 20 trade; istilah disamakan di semua halaman. Deploy: VPS sejak 28 Des 06:47
 - `0a81400` Dashboard punya tombol "Tutup posisi" dan "Batalkan order" untuk akun AI, dengan konfirmasi. Ditutup di harga pasar dengan fee dan slippage biasa, tercatat "Ditutup manual", tidak memicu cooldown atau entry ulang, dan ikut hitungan Daily Brake. Akun T1 dan T1-LONG tidak bisa diubah supaya tetap murni sebagai pembanding. Deploy: VPS sejak 28 Des 06:47
@@ -45,7 +46,6 @@ git log --oneline -- bot/risk_guard.py
 
 ### Dokumen
 
-- Desain akun paper keempat **AI Perencana** ditulis (Draft, belum ada kode): AI menyiapkan skenario, kode masuk saat terkonfirmasi, posisi dicek tiap 15 menit. Detail: [desain](superpowers/specs/2026-12-28-ai-perencana-design.md).
 - Daftar temuan pemeriksaan 28 Des beserta statusnya (aktif di VPS, di `main`, atau sengaja belum) ditulis di [`bug.md`](../bug.md).
 - Aturan kerja: sebelum deploy, pemilik ditanya dulu mau memakai Prompt 2 sendiri atau Claude yang deploy, dan membaca data di VPS juga selalu ditanya dulu. Detail: [`CLAUDE.md`](../CLAUDE.md).
 
