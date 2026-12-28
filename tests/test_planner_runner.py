@@ -99,7 +99,7 @@ async def test_without_a_planner(session_factory):
     assert list(r.ai_engines()) == ["AI"] and await r._planner_step(T0) is runner_mod.IDLE
 
 
-async def test_price_gap_drops_scenarios_and_asks_again(rig):
+async def test_price_gap_keeps_scenarios(rig):
     rig.ag.answers.append(plan(LONG))
     await rig.price(PRICE + 100, T0 + 1)
     await rig.step(T0 + 8)
@@ -107,21 +107,89 @@ async def test_price_gap_drops_scenarios_and_asks_again(rig):
     rig.feed.candles["Min1"] = flat("Min1", T0, T0 + 400, PRICE + 100)
     await rig.price(PRICE + 100, T0 + 300)
     await wait_synced(rig.r)
-    assert rig.planner.scenarios == [] and rig.states() == [("DROPPED", "data harga putus")]
+    assert rig.states() == [("WAITING", None)]
     assert rig.planner.gaps == 1 and rig.r.ai.gaps == 1
-    rig.ag.answers.append(plan(LONG))
     for t in range(T0 + 340, T0 + Q + 1, 50):
         await rig.price(PRICE + 100, t)
     await rig.step(T0 + Q + 8)
-    assert [c["trigger"] for c in rig.ag.calls] == ["HOUR_CLOSE", "PLAN_START"]
+    assert [c["trigger"] for c in rig.ag.calls] == ["HOUR_CLOSE"]
 
 
-async def test_start_forgets_old_scenarios(rig):
+async def test_price_gap_touch_is_seen_in_the_missed_minutes(rig):
     rig.ag.answers.append(plan(LONG))
     await rig.price(PRICE + 100, T0 + 1)
     await rig.step(T0 + 8)
-    rig.r._drop_scenarios("bot dimulai ulang")
-    assert rig.states() == [("DROPPED", "bot dimulai ulang")]
+    rig.feed.candles["Min1"] = flat("Min1", T0, T0 + 400, PRICE + 100)
+    rig.feed.candles["Min1"][2] = Candle(T0 + 120, 100_100, 100_100, 99_700, 99_900, 1.0)
+    await rig.price(PRICE + 100, T0 + 300)
+    await wait_synced(rig.r)
+    assert rig.states() == [("ARMED", None)] and rig.planner.scenarios[0].touched_ts == T0 + 179
+
+
+async def restart(rig, monkeypatch, at, minutes, price=100_050.0):
+    """The bot stopped after its last price; a new process starts at `at` and gets a live price."""
+    rig.t = at
+    rig.feed.candles["Min1"] = minutes
+    planner = PlannerRunner(rig.sf, rig.broker, rig.ag, rig.pm, rig.notifier, rig.hub, PlanMarket(), rig.planner.env)
+    r, feed, *_ = make_runner(rig.sf, planner=planner, planner_broker=rig.broker)
+    planner.trace = r.trace
+    feed.candles = rig.feed.candles
+    monkeypatch.setattr(r.stream, "run", lambda: asyncio.Event().wait(), raising=False)
+    monkeypatch.setattr(runner_mod, "JOBS", ())
+
+    async def no_t1(*a, **kw):
+        return True
+
+    monkeypatch.setattr(r, "_four_hour_step", no_t1)
+    await r.start()
+    for i in range(1, 4):
+        await r.on_price(price, at + i)
+        for _ in range(20):
+            await asyncio.sleep(0)
+    await r.stop()
+    return planner
+
+
+async def armed(rig):
+    rig.ag.answers.append(plan(LONG))
+    await rig.price(PRICE + 100, T0 + 1)
+    await rig.step(T0 + 8)
+    await rig.price(99_700.0, T0 + 40)
+    assert rig.states() == [("ARMED", None)]
+
+
+async def test_confirmation_during_a_restart_is_caught_up_at_once(rig, monkeypatch):
+    await armed(rig)
+    set_last_tick(rig.sf, T0 + Q - 5)
+    rig.feed.candles["Min15"] = [Candle(T0 - Q, PRICE, PRICE, PRICE, PRICE, 1.0),
+                                 Candle(T0, 100_100, 100_100, 99_700, 100_050, 1.0)]
+    await restart(rig, monkeypatch, T0 + Q + 20, flat("Min1", T0 + Q - 60, T0 + Q + 20, 100_050.0))
+    t = rig.broker.active_trade()
+    assert t is not None and t.category == "PLAN" and t.filled_ts < T0 + Q + 30 and rig.states() == [("ENTERED", None)]
+
+
+async def test_restart_between_two_checks_changes_nothing(rig, monkeypatch):
+    await armed(rig)
+    set_last_tick(rig.sf, T0 + 300)
+    planner = await restart(rig, monkeypatch, T0 + 320, flat("Min1", T0 + 300, T0 + 320, 99_900.0), 99_900.0)
+    assert rig.states() == [("ARMED", None)] and len(planner.scenarios) == 1 and len(rig.ag.calls) == 1
+
+
+async def test_confirmation_missed_long_ago_is_not_entered(rig, monkeypatch):
+    await armed(rig)
+    set_last_tick(rig.sf, T0 + 600)
+    rig.ag.answers.append(plan(action="NONE"))
+    await restart(rig, monkeypatch, T0 + 2 * Q + 20, flat("Min1", T0 + 600, T0 + 2 * Q + 20, 100_050.0))
+    assert rig.states() == [("DROPPED", "konfirmasi terlewat")] and rig.broker.active_trade() is None
+
+
+@pytest.mark.parametrize("minutes", [[], flat("Min1", T0 + 420, T0 + 620, 99_900.0),
+                                     flat("Min1", T0 + 300, T0 + 420, 99_900.0)])
+async def test_restart_without_every_missed_minute_drops_scenarios(rig, minutes):
+    await armed(rig)
+    set_last_tick(rig.sf, T0 + 300)
+    rig.r._replay_scenarios(minutes, T0 + 300, T0 + 620)
+    assert rig.states() == [("DROPPED", "data harga yang terlewat tidak lengkap")]
 
 
 async def test_added_position_hit_by_sl_while_the_bot_was_down(rig):

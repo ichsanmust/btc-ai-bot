@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 
 import pytest
 
@@ -394,12 +395,59 @@ async def test_price_gap_while_planning_throws_the_answer_away(rig):
     assert ag.calls[-1]["trigger"] == PLAN_START and len(r.scenarios) == 1
 
 
-async def test_restart_forgets_scenarios_of_the_previous_run(rig):
+def restarted(rig):
     r, broker, ag, pm, notifier, hub, market = rig
-    await ask(rig, plan(LONG))
     again = PlannerRunner(r.session_factory, broker, ag, pm, notifier, hub, market, r.env)
-    again.drop_scenarios("bot baru dimulai", T0 + 100)
-    assert [(x.state, x.end_reason, x.ended_ts) for x in rows(r)] == [("DROPPED", "bot baru dimulai", T0 + 100)]
+    again.restore_scenarios()
+    return again
+
+
+async def test_restart_keeps_scenarios_with_their_state(rig):
+    r, _, ag, *_ = rig
+    await ask(rig, plan(LONG, SHORT))
+    await r.on_tick(99_700.0, T0 + 60)
+    before = [replace(sc, last_price=None) for sc in r.scenarios]
+    again = restarted(rig)
+    assert again.scenarios == before and [sc.state for sc in before] == ["ARMED", "WAITING"]
+    await again.on_15m_close([], T0 + Q + 8, PRICE + 100)
+    assert len(ag.calls) == 1  # rencananya masih ada: tidak diminta lagi
+    await again.on_15m_close(c15(T0 + 2 * Q), T0 + 2 * Q + 8, 100_050.0)
+    assert rig[1].active_trade().side == "LONG" and [x.state for x in rows(r)] == ["ENTERED", "REPLACED"]
+
+
+async def test_restart_keeps_the_reference_of_a_big_move(rig):
+    r, _, ag, *_ = rig
+    await ask(rig, plan(LONG))
+    again = restarted(rig)
+    ag.answers.append(plan(LONG))
+    await again.on_tick(PRICE + 100 + 1.5 * ATR, T0 + Q + 60)
+    await again.drain()
+    assert [c["trigger"] for c in ag.calls] == [HOUR_CLOSE, PLAN_MOVE]
+
+
+@pytest.mark.parametrize("closed", [False, True])
+async def test_restart_right_after_an_entry_does_not_enter_again(rig, closed):
+    r, broker, *_ = rig
+    t = await enter(rig)
+    if closed:
+        broker.close(t.id, 100_100.0, T0 + Q + 30)
+    with r.session_factory() as s:  # berhenti sebelum skenarionya sempat dicatat
+        s.query(PlanScenario).update({"state": "ARMED", "ended_ts": None, "trade_id": None})
+        s.commit()
+    assert restarted(rig).scenarios == []
+    assert [(x.state, x.end_reason) for x in rows(r)] == [("DROPPED", "rencananya sudah dipakai untuk entry")]
+
+
+async def test_missed_minutes_end_a_scenario_and_ask_for_a_new_plan(rig):
+    r, _, ag, *_ = rig
+    await ask(rig, plan(LONG))
+    again = restarted(rig)
+    again.replay_scenarios([Candle(T0 + 60, 99_900.0, 99_900.0, 99_300.0, 99_600.0, 1.0)], T0 + 130)
+    assert again.scenarios == [] and [(x.state, x.end_reason, x.ended_ts) for x in rows(r)] == [
+        ("INVALID", "harga batal tertembus", T0 + 120)]
+    ag.answers.append(plan(LONG))
+    await again.on_15m_close([], T0 + Q + 8, PRICE + 100)
+    assert ag.calls[-1]["trigger"] == PLAN_START
 
 
 async def test_data_failure_keeps_scenarios_and_names_the_account(rig):

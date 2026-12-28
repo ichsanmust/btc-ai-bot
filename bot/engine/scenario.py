@@ -67,6 +67,33 @@ def on_price(sc: Scenario, price: float, now: int) -> str | None:
     return None
 
 
+def on_missed_minute(sc: Scenario, c: Candle, last_close: int) -> str | None:
+    """The rules of on_price for a 1m candle nobody watched (restart, price gap): the new state, else None. When one
+    candle touches both the zone and invalid_price, the scenario is over. `last_close`: the newest 15m close, still
+    checked by `confirmed`; an earlier close that confirmed is an entry that was missed, so the scenario is dropped."""
+    if sc.state not in LIVE:
+        return None
+    if c.time - sc.renewed_ts >= SCENARIO_TTL_S:
+        sc.state = EXPIRED
+        return EXPIRED
+    low, high = (c.low, c.high) if c.time >= sc.ts else (c.close, c.close)  # menit saat rencana ditulis: tutupnya saja
+    if sc.last_price is not None:
+        low, high = min(low, sc.last_price), max(high, sc.last_price)
+    sc.last_price = c.close
+    if broken(sc.side, low if sc.side == "LONG" else high, sc.invalid_price):
+        sc.state = INVALID
+        return INVALID
+    end, new = c.time + 60, None
+    if sc.state == WAITING and low <= sc.zone_high and high >= sc.zone_low:
+        _touch(sc, end - 1)
+        new = ARMED
+    if (end % CANDLE_S == 0 and end < last_close and sc.state == ARMED and sc.touched_ts < end
+            and beyond(sc.side, c.close, sc.confirm_price)):
+        sc.state = DROPPED
+        return DROPPED
+    return new
+
+
 def confirmed(sc: Scenario, c15: Candle) -> bool:
     """A closed 15m candle confirms: closed beyond confirm_price, and the zone was touched before that close.
     High and low only count when the whole candle came after the plan was written."""
