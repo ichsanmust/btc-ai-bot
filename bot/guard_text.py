@@ -34,6 +34,8 @@ GUARD_REASON_ID = {
     "add_not_enough_profit": "posisi baru boleh ditambah setelah untung minimal +1.0R",
     "add_done": "posisi hanya boleh ditambah sekali",
     "add_after_partial": "posisi yang sudah ditutup sebagian tidak boleh ditambah",
+    "planner_stop": "total hasil AI Perencana sudah mencapai batas berhenti",
+    "planner_disabled": "AI Perencana sedang dimatikan di Setting",
     "price_gap": "data harga sempat putus saat AI menjawab, jadi jawabannya sudah basi",
 }
 
@@ -179,6 +181,12 @@ def _zone_wide(d):
             f"{_g(d['limit_mult'])}\u00d7 (\u2264 {format_number(d['limit_dist'])})"), None, None
 
 
+def _planner_stop(d):
+    if not _need(d, "total_r", "limit_r"):
+        return None
+    return f"total hasil {_minus(_signed(d['total_r']))}R, batas berhenti {_minus(_g(d['limit_r']))}R", None, None
+
+
 def _add_profit(d):
     if not _need(d, "r_now", "min_r"):
         return None
@@ -226,6 +234,7 @@ _BUILDERS = {
     "not_enough_profit": _profit,
     "net_rr_too_low": _net_rr,
     "zone_too_wide": _zone_wide,
+    "planner_stop": _planner_stop,
     "add_not_enough_profit": _add_profit,
     "max_entries": _entries,
     "losing_streak": _streak,

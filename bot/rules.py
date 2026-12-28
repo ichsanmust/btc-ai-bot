@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from bot import broker, risk_guard, trailing
 from bot.ai import agents, prompts
-from bot.engine import scenario, spike, t1_baseline, trigger_watcher
+from bot.engine import planner, scenario, spike, t1_baseline, trigger_watcher
 from bot.market import context
 from bot.settings_store import BotSettings, get_state, load_settings, set_state
 
@@ -223,6 +223,35 @@ RULES: tuple[Rule, ...] = (
           "supaya hasil simulasi tidak terlalu bagus."),
     _setting("paper_start_equity", PAPER, "Equity awal paper", "{} USDT"),
     # ---- AI Perencana -----------------------------------------------------
+    Rule("planner_enabled", PLAN, "AI Perencana aktif", "setting",
+         lambda ctx: "Aktif" if ctx.settings.planner_enabled else "Nonaktif",
+         "Bila nonaktif, skenario dihapus dan tidak ada entry baru atau tambahan posisi. Posisi yang terbuka tetap "
+         "dijaga. Akun ini juga berhenti bila Bot aktif dimatikan.",
+         setting="planner_enabled", reasons=("planner_disabled",)),
+    _code("plan_schedule", PLAN, "Kapan AI ditanya",
+          lambda: (f"tiap jam, atau saat harga bergerak lebih dari {_num(planner.REPLAN_MOVE_ATR)}\u00d7 ATR 1 jam, jeda "
+                   f"{_num(planner.REPLAN_MIN_GAP_S / 60)} menit"),
+          "Rencana hanya diminta saat akun ini tidak punya posisi. Setelah bot mulai atau harga putus, rencana diminta "
+          "pada batas 15 menit berikutnya. Bila ada posisi, AI dipanggil tiap 15 menit untuk mengelolanya.",
+          covers=("planner.REPLAN_MOVE_ATR", "planner.REPLAN_MIN_GAP_S")),
+    _code("plan_risk", PLAN, "Risiko per trade", lambda: f"{_num(planner.PLAN_RISK_PCT)}% saldo",
+          "Terpisah dari Setting akun AI. Maks leverage, Min R:R, dan maks lama posisi mengikuti Setting.",
+          covers=("planner.PLAN_RISK_PCT",)),
+    _code("plan_limits", PLAN, "Batas entry",
+          lambda: f"{planner.PLAN_MAX_ENTRIES} entry atau {planner.PLAN_MAX_LOSING_STREAK} rugi berturut per hari",
+          "Dihitung per hari WIB. Maks rugi harian mengikuti Setting. Tidak ada cooldown setelah stop loss, karena "
+          "posisi baru selalu butuh rencana baru dan konfirmasi.",
+          covers=("planner.PLAN_MAX_ENTRIES", "planner.PLAN_MAX_LOSING_STREAK")),
+    _code("plan_stop", PLAN, "Berhenti total", lambda: f"total hasil {_num(planner.STOP_TOTAL_R)}R",
+          "Dihitung sejak akun ini dibuat dan tidak kembali nol di periode baru. Entry berhenti dan Telegram memberi "
+          "tahu sekali. Hanya bisa dilanjutkan lewat perubahan kode.",
+          covers=("planner.STOP_TOTAL_R",), reasons=("planner_stop",)),
+    _code("plan_review", PLAN, "Pengingat penilaian", lambda: f"setelah {planner.REVIEW_TRADES} trade",
+          "Telegram mengingatkan sekali bahwa sudah cukup trade untuk menilai metode ini diteruskan atau dihentikan.",
+          covers=("planner.REVIEW_TRADES",)),
+    _code("plan_target_rr", PLAN, "Target R:R untuk AI", lambda: f"Min R:R ditambah {_num(planner.TARGET_RR_MARGIN)}",
+          "AI diminta menulis TP sedikit lebih jauh dari batas, karena harga masuk bisa bergeser dari harga konfirmasi.",
+          covers=("planner.TARGET_RR_MARGIN",)),
     _prompt("plan_prompt", PLAN, "Instruksi AI Perencana", "PLAN_SYSTEM",
             "Instruksi yang dibaca AI saat menulis rencana: skenario baru, teruskan yang lama, atau tidak ada peluang. "
             "Boleh LONG, SHORT, atau dua arah. Filter tren tidak dipakai dan tidak ditunjukkan ke AI."),

@@ -1,0 +1,453 @@
+"""AI Perencana (akun AIP): the AI writes scenarios ahead of time, code watches them and enters on the 15m close that
+confirms one. An open position is checked every 15 minutes and may be added to once. The AI account is not touched:
+everything shared lives in AIRunner."""
+from __future__ import annotations
+
+import logging
+from dataclasses import replace
+
+from sqlalchemy import func
+
+from bot import risk_guard
+from bot.broker import BrokerEvent, entry_ref
+from bot.engine import scenario
+from bot.engine.ai_runner import AIRunner, _atr_ok, _guard_text
+from bot.engine.scenario import (
+    ARMED, DROPPED, ENTERED, EXPIRED, INVALID, LIVE, REJECTED, REPLACED, Scenario, confirmed, on_price,
+)
+from bot.engine.trigger_watcher import HOUR_CLOSE
+from bot.guard_text import format_number, guard_lines
+from bot.market.types import Candle
+from bot.models import Account, PlanScenario, Trade
+from bot.notifier import fmt_filled, fmt_order, fmt_rejected
+from bot.risk_guard import check_add, check_plan_entry, check_scenario
+from bot.settings_store import BotSettings, get_state, load_settings, set_state
+from bot.trailing import apply_trailing
+
+log = logging.getLogger(__name__)
+
+PLAN_RISK_PCT = 1.0          # risiko per trade, terpisah dari Setting akun AI
+PLAN_MAX_ENTRIES = 4         # per hari WIB
+PLAN_MAX_LOSING_STREAK = 3   # per hari WIB
+STOP_TOTAL_R = -10.0         # jumlah hasil sejak akun dibuat: entry berhenti, tidak kembali nol di periode baru
+REPLAN_MOVE_ATR = 1.0        # gerak harga sejak rencana terakhir yang meminta rencana baru
+REPLAN_MIN_GAP_S = 900
+REVIEW_TRADES = 30           # trade tertutup sebelum pemilik diingatkan menilai metode ini
+TARGET_RR_MARGIN = 0.2       # R:R yang diminta ke AI di atas batas, karena harga masuk bergeser
+
+M15_CLOSE = "M15_CLOSE"
+PLAN_MOVE = "PLAN_MOVE"
+PLAN_START = "PLAN_START"
+NAME = "AI Perencana"
+CATEGORY = "PLAN"
+_LEVELS = ("zone_low", "zone_high", "confirm_price", "stop_loss", "take_profit", "invalid_price")
+
+
+def _describe(sc: Scenario) -> str:
+    return (f"{sc.side} zona {format_number(sc.zone_low)} sampai {format_number(sc.zone_high)}, "
+            f"konfirmasi {format_number(sc.confirm_price)}")
+
+
+class PlannerRunner(AIRunner):
+    """Same concurrency contract as AIRunner. A confirmed scenario enters without waiting for the lock: the plan the
+    AI may be writing at that moment finds the position open and is thrown away."""
+
+    account = "AIP"
+    routine = M15_CLOSE
+
+    def __init__(self, session_factory, broker, planner_agent, position_manager, notifier, hub, market, env, trace=None):
+        super().__init__(session_factory, broker, planner_agent, position_manager, notifier, hub, market, env, trace)
+        self.scenarios: list[Scenario] = []
+        self._plan_at: tuple[int, float] | None = None  # (ts, price) saat rencana terakhir diminta
+        self._fresh = True  # minta rencana pada batas 15 menit berikutnya, tanpa menunggu pergantian jam
+
+    # ---- settings and limits ---------------------------------------------
+    def _settings(self, s) -> BotSettings:
+        st = load_settings(s)
+        return replace(st, bot_enabled=st.bot_enabled and st.planner_enabled, risk_per_trade_pct=PLAN_RISK_PCT,
+                       max_entries_per_day=PLAN_MAX_ENTRIES, max_losing_streak=PLAN_MAX_LOSING_STREAK)
+
+    def _off(self) -> str | None:
+        """Why this account may not add risk now, or None."""
+        with self.session_factory() as s:
+            st = load_settings(s)
+        return "bot_disabled" if not st.bot_enabled else None if st.planner_enabled else "planner_disabled"
+
+    def _results(self) -> tuple[int, float]:
+        """(closed trades, their total R) since the account exists."""
+        with self.session_factory() as s:
+            n, total = (s.query(func.count(Trade.id), func.sum(Trade.r_multiple))
+                        .filter(Trade.account == self.account, Trade.status == "CLOSED").one())
+        return n, round(total or 0.0, 6)
+
+    def _brake(self, category: str, now: int) -> tuple[str | None, dict | None, bool]:
+        total = self._results()[1]
+        if total <= STOP_TOTAL_R:  # dikabarkan sekali oleh _milestones
+            return "planner_stop", {"total_r": total, "limit_r": STOP_TOTAL_R}, False
+        return super()._brake(category, now)
+
+    async def _milestones(self, now: int) -> None:
+        """Telegram once each: the total stop, and enough trades to judge the method."""
+        n, total = self._results()
+        due = []
+        with self.session_factory() as s:
+            for hit, key, text, level in (
+                (total <= STOP_TOTAL_R, "planner_stop_notified",
+                 f"{NAME} berhenti membuka posisi\nTotal hasil {total:+.2f}R dari {n} trade, batasnya "
+                 f"{STOP_TOTAL_R:g}R. Posisi terbuka tetap dijaga.", "warn"),
+                (n >= REVIEW_TRADES, "planner_review_notified",
+                 f"{NAME} sudah {n} trade tertutup, total {total:+.2f}R\nSaatnya menilai: diteruskan atau dihentikan. "
+                 "Angkanya ada di halaman Performa.", "info"),
+            ):
+                if hit and not get_state(s, key):
+                    set_state(s, key, now)
+                    due.append((text, level))
+        for text, level in due:
+            await self._say(NAME, text, now, level)
+
+    # ---- triggers --------------------------------------------------------
+    async def on_hour_close(self, now: int, price: float) -> None:
+        raise NotImplementedError("AI Perencana memakai on_15m_close dan on_hour_trail")
+
+    async def on_5m_close(self, c5_closed: list[Candle], now: int, price: float) -> None:
+        """No volume emergency: the 15-minute check covers it."""
+
+    async def on_hour_trail(self, now: int) -> None:
+        atr = self.market.atr1h()
+        if _atr_ok(atr):
+            ev = apply_trailing(self.broker, atr, now)
+            if ev is not None:
+                await self._handle_events([ev])
+
+    async def on_tick(self, price: float, now: int) -> None:
+        await super().on_tick(price, now)
+        for sc in list(self.scenarios):
+            self._report(sc, on_price(sc, price, now), now)
+        if self._plan_at is None or self._busy.locked() or self.broker.active_trade() is not None:
+            return
+        ts, ref = self._plan_at
+        atr = self.market.atr1h()
+        if now - ts >= REPLAN_MIN_GAP_S and _atr_ok(atr) and abs(price - ref) > REPLAN_MOVE_ATR * atr:
+            self._plan_at = (now, price)
+            self._spawn(self._locked(self._plan(PLAN_MOVE, price, now)))
+
+    async def on_15m_close(self, c15_closed: list[Candle], now: int, price: float) -> None:
+        hour_turn = now % 3600 < scenario.CANDLE_S
+        entered = False
+        await self._milestones(now)
+        off = self._off()
+        if off is not None:
+            self.drop_scenarios(_guard_text(off, None), now)
+        elif self.broker.active_trade() is None:
+            now, price = self._latest(now, price)
+            entered = await self._confirm(c15_closed, now, price)
+        if entered:
+            return
+        async with self._busy:
+            now, price = self._latest(now, price)
+            t = self.broker.active_trade()
+            if t is not None:
+                if t.status == "OPEN":
+                    await self._manage(t.id, M15_CLOSE, price, now)
+            elif off is None and (hour_turn or self._fresh):
+                await self._plan(HOUR_CLOSE if hour_turn else PLAN_START, price, now)
+
+    # ---- scenarios -------------------------------------------------------
+    def _save(self, sc: Scenario, now: int, end_reason: str | None = None, trade_id: int | None = None) -> None:
+        """Write the scenario's state; one that has ended also leaves the watch list."""
+        with self.session_factory() as s:
+            row = s.get(PlanScenario, sc.row_id)
+            row.state, row.touched_ts, row.renewed_ts = sc.state, sc.touched_ts, sc.renewed_ts
+            if sc.state not in LIVE:
+                row.ended_ts, row.end_reason, row.trade_id = now, end_reason, trade_id
+            s.commit()
+        if sc.state not in LIVE:
+            self.scenarios = [x for x in self.scenarios if x is not sc]
+        self.publish_plan()
+
+    def _end(self, sc: Scenario, state: str, now: int, reason: str | None = None, trade_id: int | None = None) -> None:
+        sc.state = state
+        self._save(sc, now, reason, trade_id)
+
+    def _report(self, sc: Scenario, new: str | None, now: int) -> None:
+        """Store and announce a state the price itself changed."""
+        if new is None:
+            return
+        text, reason = {
+            ARMED: ("harga masuk zona, menunggu konfirmasi 15 menit", None),
+            INVALID: (f"batal, harga menembus {format_number(sc.invalid_price)}", "harga batal tertembus"),
+            EXPIRED: ("kedaluwarsa", "waktunya habis"),
+        }[new]
+        self._save(sc, now, reason)
+        self._activity(NAME, f"{_describe(sc)}: {text}", now)
+
+    def drop_scenarios(self, reason: str, now: int) -> None:
+        """Forget every live scenario, also those a previous run left in the database, and ask for a new plan at the
+        next 15-minute boundary."""
+        self._fresh, self._plan_at = True, None
+        for sc in self.scenarios:
+            sc.state = DROPPED
+        had, self.scenarios = len(self.scenarios), []
+        with self.session_factory() as s:
+            n = s.query(PlanScenario).filter(PlanScenario.state.in_(LIVE)).update(
+                {"state": DROPPED, "ended_ts": now, "end_reason": reason[:255]}, synchronize_session=False)
+            s.commit()
+        if had or n:
+            self.publish_plan()
+            self._activity(NAME, f"Skenario dihapus: {reason}", now)
+
+    def scenario_list(self, now: int) -> list[dict]:
+        """For the prompt and the web pages."""
+        return [{"side": sc.side, **{k: getattr(sc, k) for k in _LEVELS}, "state": sc.state, "reason": sc.reason,
+                 "age_minutes": max(0, now - sc.ts) // 60,
+                 "expires_in_minutes": max(0, sc.renewed_ts + scenario.SCENARIO_TTL_S - now) // 60} for sc in self.scenarios]
+
+    def publish_plan(self) -> None:
+        now = self._last_tick[0] if self._last_tick else max((sc.renewed_ts for sc in self.scenarios), default=0)
+        self.hub.publish("plan", {"account": self.account, "scenarios": self.scenario_list(now)})
+
+    # ---- entry -----------------------------------------------------------
+    async def _confirm(self, c15: list[Candle], now: int, price: float) -> bool:
+        """Check the candle that just closed against every scenario, the first written one first."""
+        if not c15 or not 0 <= now - (c15[-1].time + scenario.CANDLE_S) < scenario.CANDLE_S:
+            return False
+        for sc in list(self.scenarios):
+            before = sc.state
+            ok = confirmed(sc, c15[-1])
+            if sc.state != before:
+                self._report(sc, sc.state, now)
+            if ok and await self._enter(sc, price, now):
+                return True
+        return False
+
+    async def _enter(self, sc: Scenario, price: float, now: int) -> bool:
+        """Every limit and rule again at the live price, then broker.open with no await in between."""
+        now, price = self._latest(now, price)
+        quiet = self._busy.locked()  # AI sedang menulis rencana: tahap yang tampil milik pengecekan itu
+
+        def stage(*a):
+            if not quiet:
+                self._trace(*a)
+
+        stage("begin", "confirm", M15_CLOSE, now)
+        try:
+            with self.session_factory() as s:
+                settings = self._settings(s)
+                balance = s.get(Account, self.account).balance
+            atr = self.market.atr1h()
+            reason, detail, new_brake, trade = self._off(), None, False, None
+            if reason is None:
+                reason, detail, new_brake = self._brake(CATEGORY, now)
+            stage("stage", "brake", "pass" if reason is None else "stop",
+                  "Lolos" if reason is None else _guard_text(reason, detail), now)
+            if reason is None:
+                stage("stage", "confirm", "pass", f"{sc.side} terkonfirmasi", now)
+                if not _atr_ok(atr):
+                    reason = "atr_unavailable"
+                else:
+                    g = check_plan_entry(sc, price, atr, balance, settings, self.market.mmr, self.env.liq_buffer_pct,
+                                         self.broker.fees)
+                    reason, detail = g.reason, g.detail
+                if reason is None:
+                    try:
+                        trade = self.broker.open(g.order, CATEGORY, settings.max_hold_hours, now, ai_reason=sc.reason,
+                                                 decision_id=sc.decision_id, price=price)
+                    except RuntimeError:
+                        reason = "trade_active"
+                stage("stage", "guard", "pass" if reason is None else "stop",
+                      "Order dibuka" if reason is None else _guard_text(reason, detail), now)
+            if trade is None:
+                self._end(sc, REJECTED, now, reason)
+                self._activity("Risk Guard", "\n".join([f"{NAME} {sc.side}: entry skenario ditolak",
+                                                       *guard_lines(reason, detail)]), now, "warn",
+                               guard_reason=reason, guard_detail=detail)
+                await self._brake_notice(reason, new_brake, now, detail)
+                return False
+            self._end(sc, ENTERED, now, trade_id=trade.id)
+            for other in list(self.scenarios):
+                self._end(other, REPLACED, now, "skenario lain sudah masuk")
+            self.publish_position()
+            await self._emit([(NAME, fmt_order(trade), now, trade.id, True),
+                              ("Paper Broker", fmt_filled(trade), now, trade.id, True)])
+            return True
+        finally:
+            stage("end", now)
+
+    # ---- plan ------------------------------------------------------------
+    async def _plan(self, trigger: str, price: float, now: int) -> None:
+        self._plan_at = (now, price)
+        if self._off() is not None:
+            self._plan_at = None
+            return
+        self._fresh = False
+        self._trace("begin", "plan", trigger, now)
+        answered = False
+        try:
+            answered = await self._plan_steps(trigger, price, now)
+        finally:
+            if not answered and not self.scenarios:
+                self._fresh = True  # tanpa rencana sama sekali: coba lagi 15 menit lagi
+            self._trace("end", self._latest(now, price)[0])
+
+    async def _plan_steps(self, trigger: str, price: float, now: int) -> bool:
+        """False when there is no usable answer, so a plan is still needed."""
+        reason, detail, new = self._brake(CATEGORY, now)
+        if reason is not None:
+            text = _guard_text(reason, detail)
+            self._trace("stage", "brake", "stop", text, now)
+            if not new:
+                self._trace("event", "rule", f"Batas entry {NAME}: {text}", now)
+            await self._brake_notice(reason, new, now, detail)
+            return True
+        self._trace("stage", "brake", "pass", "Lolos", now)
+        self._trace("stage", "data", "run", "", now)
+        gaps = self.gaps
+        context = await self._context(self.entry_agent, "PLAN", trigger, now)
+        self._trace("stage", "data", "pass", "Lengkap", now)
+        with self.session_factory() as s:
+            model = self._model(self._settings(s))
+        self._trace("stage", "plan", "run", "", now)
+        d, did = await self._ask(NAME, trigger, model, now, None, self.entry_agent.decide(
+            context=context, status=self._status(now, CATEGORY), scenarios=self.scenario_list(now), trigger=trigger,
+            model=model, ts=lambda: self._latest(now, price)[0]))
+        await self._check_failures(self.entry_agent, NAME)
+        await self.wait_price()
+        now, price = self._latest(now, price)
+        if d is None:  # rencana lama tetap berlaku sampai waktunya habis
+            self._trace("stage", "plan", "stop", "AI gagal menjawab", now)
+            self._activity(NAME, "AI gagal menjawab", now, "warn")
+            return False
+        late = self._off() or ("price_gap" if self.gaps != gaps else None) \
+            or ("trade_active" if self.broker.active_trade() is not None else None)
+        if late is not None:
+            self.entry_agent.mark(did, "REJECTED", late)
+            self._trace("stage", "plan", "stop", _guard_text(late, None), now)
+            if late in ("bot_disabled", "planner_disabled"):
+                self.drop_scenarios(_guard_text(late, None), now)
+            return False
+        if d.action == "KEEP" and self.scenarios:
+            for sc in list(self.scenarios):
+                sc.renewed_ts = now
+                self._save(sc, now)
+            self._trace("stage", "plan", "pass", "KEEP", now)
+            self._trace("event", "ai", f"{NAME} meneruskan rencana. {d.reason}", now)
+            return True
+        if d.action != "REPLACE":  # NONE, atau KEEP tanpa skenario yang masih berlaku
+            for sc in list(self.scenarios):
+                self._end(sc, DROPPED, now, "AI tidak melihat peluang")
+            self._trace("stage", "plan", "stop", "NONE", now)
+            self._activity(NAME, f"Tidak ada peluang. {d.reason}", now)
+            return True
+        self._trace("stage", "plan", "pass", "REPLACE", now)
+        self._replace_plan(d, did, price, now)
+        return True
+
+    def _replace_plan(self, d, did: int, price: float, now: int) -> None:
+        """Old scenarios out, the ones that pass Risk Guard in. No await: no price can come in between."""
+        with self.session_factory() as s:
+            settings = self._settings(s)
+        for sc in list(self.scenarios):
+            self._end(sc, REPLACED, now, "rencana baru")
+        atr, rejected, kept = self.market.atr1h(), [], []
+        for x in d.scenarios:
+            sc = Scenario(side=x.side, **{k: getattr(x, k) for k in _LEVELS}, reason=x.reason, ts=now, renewed_ts=now,
+                          decision_id=did)
+            bad = check_scenario(sc, price, atr, settings, self.broker.fees)
+            if bad is not None:
+                sc.state = REJECTED
+                rejected.append((sc, *bad))
+            with self.session_factory() as s:
+                row = PlanScenario(decision_id=did, ts=now, renewed_ts=now, side=sc.side, reason=sc.reason,
+                                   state=sc.state, ended_ts=now if bad else None, end_reason=bad[0] if bad else None,
+                                   **{k: getattr(sc, k) for k in _LEVELS})
+                s.add(row)
+                s.commit()
+                sc.row_id = row.id
+            if bad is None:
+                kept.append(sc)
+        self.scenarios = kept
+        self.publish_plan()
+        first = rejected[0][1:] if rejected else (None, None)
+        self.entry_agent.mark(did, "ACCEPTED" if kept else "REJECTED", *(() if kept else first))
+        self._trace("stage", "guard", "pass" if kept else "stop",
+                    f"{len(kept)} skenario dipantau" if kept else _guard_text(*first), now)
+        if kept:
+            self._activity(NAME, "\n".join(["Rencana baru: " + "; ".join(_describe(sc) for sc in kept), d.reason]), now)
+        for sc, reason, detail in rejected:
+            self._activity("Risk Guard", "\n".join([f"{NAME}: skenario {_describe(sc)} ditolak",
+                                                   *guard_lines(reason, detail)]), now, "warn",
+                           guard_reason=reason, guard_detail=detail)
+
+    # ---- position --------------------------------------------------------
+    def _apply(self, trade_id: int, d, did: int, trigger: str, price: float,
+               now: int) -> tuple[str | None, dict | None, BrokerEvent | None]:
+        if d.action != "ADD":
+            return super()._apply(trade_id, d, did, trigger, price, now)
+        t = self.broker.active_trade()
+        if t is None or t.id != trade_id or t.status != "OPEN":
+            return "trade_closed", None, None
+        off = self._off()
+        if off is not None:  # menambah posisi berarti menambah ukuran, sama seperti entry
+            return off, None, None
+        rejected, order = self._check_add(t, price)
+        if rejected is not None:
+            return rejected[0], rejected[1], None
+        try:
+            return None, None, self.broker.add(t.id, price, order.new_sl, order.leverage, order.liq_price, now,
+                                               decision_id=did)
+        except ValueError:
+            return "trade_closed", None, None
+
+    def _check_add(self, t: Trade, price: float):
+        with self.session_factory() as s:
+            settings = self._settings(s)
+            balance = s.get(Account, self.account).balance
+        return check_add(t, price, self.market.atr1h(), balance, settings, self.market.mmr, self.env.liq_buffer_pct,
+                         self.broker.fees)
+
+    def _counterfactual(self, trade_id: int, action: str, now: int) -> None:
+        """"Position Manager vs hold" is measured on the AI account only."""
+
+    def _set_pending(self, value: dict) -> None:
+        """No re-entry after a stop hunt: a new position always needs a new plan."""
+
+    async def _rejected(self, decision, reason: str, now: int, trade_id: int | None = None,
+                        detail: dict | None = None, side: str | None = None) -> None:
+        """Every 15 minutes is too often for Telegram: activity only."""
+        self._activity("Risk Guard", fmt_rejected(decision, reason, trade_id=trade_id, detail=detail, side=side,
+                                                  account=self.account), now, "warn", trade_id,
+                       guard_reason=reason, guard_detail=detail)
+
+    async def _check_failures(self, agent, name: str) -> None:
+        await super()._check_failures(agent, name if name == NAME else f"{name} {NAME}")
+
+    # ---- prompt ----------------------------------------------------------
+    async def _market_context(self, now: int) -> dict:
+        return await self.market.plan_context(now)
+
+    def _risk_rules(self, settings: BotSettings) -> dict:
+        atr = self.market.atr1h()
+        ok = atr is not None and _atr_ok(atr)
+        fees, target = self.broker.fees, round(settings.min_rr + TARGET_RR_MARGIN, 2)
+
+        def dist(k: float) -> float | None:
+            return round(k * atr, 2) if ok else None
+
+        out = {"min_net_rr": settings.min_rr, "target_net_rr": target, "atr14_1h": dist(1),
+               "sl_dist_min": dist(risk_guard.SL_MIN_ATR), "sl_dist_max": dist(risk_guard.SL_MAX_ATR),
+               "zone_max_width": dist(risk_guard.ZONE_MAX_ATR),
+               "tighten_min_dist": dist(risk_guard.TIGHTEN_MIN_ATR),
+               "fee_pct_per_side": {"taker": fees.taker_pct, "maker": fees.maker_pct, "slippage": fees.slippage_pct}}
+        if self._last_tick is not None:
+            price, taker = self._last_tick[1], (fees.taker_pct + fees.slippage_pct) / 100
+            out["tp_extra_dist"] = round(price * (2 * target * taker + taker + fees.maker_pct / 100), 2)
+        return out
+
+    def _position(self, t: Trade, price: float, now: int) -> dict:
+        ref = entry_ref(t)
+        d = 1 if t.side == "LONG" else -1
+        blocked, _ = self._check_add(t, price)
+        return super()._position(t, price, now) | {
+            "entry": ref, "avg_entry": t.fill_price, "r_now": round(d * (price - ref) / abs(ref - t.sl_initial), 2),
+            "r_total_net": round(self.broker.unrealized_r(t, price), 2), "added": t.added_ts is not None,
+            "add_blocked": None if blocked is None else _guard_text(*blocked)}

@@ -10,10 +10,17 @@ log = logging.getLogger(__name__)
 
 # Urutan sama dengan urutan pemeriksaan di AIRunner.
 STAGES = (("brake", "Daily Brake"), ("data", "Data pasar"), ("trend", "Filter tren"), ("entry", "Entry Agent"),
-          ("guard", "Risk Guard"), ("manage", "Position Manager"))
+          ("plan", "AI Perencana"), ("confirm", "Konfirmasi 15 menit"), ("guard", "Risk Guard"),
+          ("manage", "Position Manager"))
+NOT_MINE = {"AI": ("plan", "confirm"), "AIP": ("trend", "entry")}  # tahap yang tidak dimiliki akun itu
 # Tahap yang tidak pernah dilewati sebuah jenis pengecekan: langsung "skip", bukan "wait".
-UNUSED = {"entry": ("manage",), "manage": ("brake", "trend", "entry")}
+UNUSED = {"entry": ("manage",), "manage": ("brake", "trend", "entry", "plan", "confirm"),
+          "plan": ("confirm", "manage"), "confirm": ("data", "plan", "manage")}
 MAX_EVENTS = 50
+
+
+def stages_of(account: str) -> tuple[tuple[str, str], ...]:
+    return tuple(st for st in STAGES if st[0] not in NOT_MINE.get(account, ()))
 
 
 def trace_call(trace, method: str, *args) -> None:
@@ -40,7 +47,7 @@ class ProcessLog:
             self._runs[account] = {
                 "account": account, "kind": kind, "trigger": trigger, "started_ts": now, "ended_ts": None,
                 "stages": {sid: {"state": "skip" if sid in UNUSED.get(kind, ()) else "wait", "text": "", "ts": None}
-                           for sid, _ in STAGES}}
+                           for sid, _ in stages_of(account)}}
             data = self._copy(self._runs[account])
         self._publish({"run": data})
 

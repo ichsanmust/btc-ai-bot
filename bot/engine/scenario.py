@@ -12,6 +12,8 @@ CANDLE_S = 900
 
 WAITING, ARMED = "WAITING", "ARMED"
 INVALID, EXPIRED = "INVALID", "EXPIRED"  # selesai tanpa entry
+ENTERED, REJECTED = "ENTERED", "REJECTED"  # jadi trade; ditolak Risk Guard atau Daily Brake
+REPLACED, DROPPED = "REPLACED", "DROPPED"  # diganti rencana atau entry lain; dihapus
 LIVE = (WAITING, ARMED)
 
 
@@ -31,6 +33,7 @@ class Scenario:
     touched_ts: int | None = None
     last_price: float | None = None
     row_id: int | None = None  # plan_scenarios.id
+    decision_id: int | None = None  # ai_decisions.id yang menulisnya
 
 
 def beyond(side: str, price: float, level: float) -> bool:

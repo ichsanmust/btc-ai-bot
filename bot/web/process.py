@@ -14,7 +14,7 @@ from bot.engine import trigger_watcher as tw
 from bot.engine.runner import FEED_STALE_S, JOBS
 from bot.guard_text import format_number, guard_lines
 from bot.models import AIDecision
-from bot.process_log import STAGES
+from bot.process_log import stages_of
 from bot.settings_store import BotSettings, load_settings
 from bot.timeutil import fmt_wib, next_boundary
 from bot.web.status import BRAKE_LABEL, build_status
@@ -150,12 +150,12 @@ def _position(runner, trade, now: int) -> dict | None:
 
 
 def _stage_list(stages: dict) -> list[dict]:
-    return [{"id": sid, "name": name} | stages[sid] for sid, name in STAGES]
+    return [{"id": sid, "name": name} | stages[sid] for sid, name in stages_of("AI")]
 
 
 def _stages_from_decision(d: AIDecision) -> dict:
     """Hanya tahap yang dibuktikan baris keputusan; sisanya tidak diketahui."""
-    stages = {sid: {"state": "skip", "text": UNKNOWN, "ts": None} for sid, _ in STAGES}
+    stages = {sid: {"state": "skip", "text": UNKNOWN, "ts": None} for sid, _ in stages_of("AI")}
 
     def put(sid: str, state: str, text: str) -> None:
         stages[sid] = {"state": state, "text": text, "ts": d.ts}

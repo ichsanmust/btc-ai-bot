@@ -109,8 +109,13 @@ class QueuedNotifier(Notifier):
 _CATEGORY_NOTE = {"REENTRY": " (entry ulang)", "FLIP": " (balik arah)"}
 
 
+ACCOUNT_NAME = {"AIP": "AI Perencana"}  # akun lain memakai kodenya
+
+
 def _who(trade) -> str:
-    return "T1-LONG" if trade.account == "T1L" else f"{trade.account} {trade.side}"  # T1L selalu LONG
+    if trade.account == "T1L":
+        return "T1-LONG"  # selalu LONG
+    return f"{ACCOUNT_NAME.get(trade.account, trade.account)} {trade.side}"
 
 
 def _px(v) -> str:
@@ -224,8 +229,19 @@ def fmt_manage(trade, decision) -> str:
         what = f"SL diperketat ke {_px(decision.new_stop_loss)}"
     else:
         what = {"CLOSE_NOW": "ditutup Position Manager", "PARTIAL_CLOSE": "tutup 50%",
-                "RELEASE_TP": "TP dilepas"}.get(act, act)
+                "RELEASE_TP": "TP dilepas", "ADD": "posisi ditambah"}.get(act, act)
     return _with_pm_reason(_head(trade, what), decision)
+
+
+def fmt_added(trade, price: float) -> str:
+    """Kejadian broker ADDED; `trade` sudah berisi ukuran gabungan."""
+    return "\n".join([
+        _head(trade, f"tambahan terisi di {_px(price)}"),
+        f"Harga masuk rata-rata: {_px(trade.fill_price)}",
+        f"SL: {_px(trade.sl_current)}",
+        f"TP: {'trailing' if trade.tp is None else _px(trade.tp)}",
+        *[x for x in _size_lines(trade, trade.fill_price) if not x.startswith("Risiko")],
+    ])
 
 
 def fmt_hold(trade, decision, trigger: str) -> str:
@@ -251,23 +267,23 @@ def _rejected_action(decision, reason: str) -> str:
         return f"{word} {_px(decision.entry)}"
     if act == "TIGHTEN_SL":
         return f"perketat SL ke {_px(decision.new_stop_loss)}"
-    return {"CLOSE_NOW": "tutup posisi", "PARTIAL_CLOSE": "tutup 50%", "RELEASE_TP": "lepas TP"}.get(act, act)
+    return {"CLOSE_NOW": "tutup posisi", "PARTIAL_CLOSE": "tutup 50%", "RELEASE_TP": "lepas TP", "ADD": "tambah posisi"}.get(act, act)
 
 
 def fmt_rejected(decision, reason: str, trade_id: int | None = None, detail: dict | None = None,
-                 side: str | None = None) -> str:
+                 side: str | None = None, account: str = "AI") -> str:
     """`side`: arah posisi yang dikelola; untuk entry, arahnya dari keputusan itu sendiri."""
     is_entry = decision.action in ("LONG", "SHORT")
     tid = f"#{trade_id}" if trade_id is not None else None
-    who = " ".join(x for x in ("AI", decision.action if is_entry else side, tid) if x)
+    who = " ".join(x for x in (ACCOUNT_NAME.get(account, account), decision.action if is_entry else side, tid) if x)
     lines = [f"{who}: {_rejected_action(decision, reason)} ditolak Risk Guard", *guard_lines(reason, detail)]
     if is_entry:
         lines += [f"SL: {_px(decision.stop_loss)}", f"TP: {_px(decision.take_profit)}"]
     return "\n".join(lines)
 
 
-def fmt_brakes(reason: str, detail: dict | None = None) -> str:
-    return "\n".join(["AI: entry ditahan Daily Brake", *guard_lines(reason, detail)])
+def fmt_brakes(reason: str, detail: dict | None = None, account: str = "AI") -> str:
+    return "\n".join([f"{ACCOUNT_NAME.get(account, account)}: entry ditahan Daily Brake", *guard_lines(reason, detail)])
 
 
 def fmt_spike(spike) -> str:

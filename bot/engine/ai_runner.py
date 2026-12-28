@@ -8,7 +8,7 @@ import math
 from typing import Protocol
 
 from bot.ai.agents import FAILURE_ALERT
-from bot.broker import BrokerEvent, PaperBroker
+from bot.broker import BrokerEvent, PaperBroker, entry_ref
 from bot.daily_brake import brakes_block, load_day_state
 from bot.engine.trigger_watcher import (
     ADVERSE_WINDOW_S,
@@ -21,7 +21,7 @@ from bot.guard_text import guard_lines
 from bot.market.types import Candle
 from bot.models import Account, Counterfactual, Trade
 from bot.notifier import (
-    Notifier, fmt_brakes, fmt_cancelled, fmt_closed, fmt_error, fmt_expired, fmt_filled, fmt_hold, fmt_manage,
+    ACCOUNT_NAME, Notifier, fmt_added, fmt_brakes, fmt_cancelled, fmt_closed, fmt_error, fmt_expired, fmt_filled, fmt_hold, fmt_manage,
     fmt_order, fmt_rejected, fmt_tp_released,
 )
 from bot.process_log import ProcessLog, trace_call
@@ -41,7 +41,7 @@ HOUR, FIVE_MIN = 3600, 300
 _TRADE_FIELDS = ("id", "category", "side", "order_type", "status", "entry_price", "fill_price", "sl_initial",
                  "sl_current", "tp_initial", "tp", "trail_active", "qty", "qty_open", "leverage", "liq_price",
                  "risk_usdt", "created_ts", "expires_ts", "filled_ts", "deadline_ts", "partial_done",
-                 "ai_reason")
+                 "ai_reason", "base_price", "added_ts")
 
 
 def _guard_text(reason: str, detail: dict | None) -> str:
@@ -82,6 +82,7 @@ class AIRunner:
     """
 
     account = ACCOUNT
+    routine = HOUR_CLOSE  # pemicu cek rutin, yang aturan TIGHTEN_SL-nya lebih ketat
 
     def __init__(self, session_factory, broker: PaperBroker, entry_agent, position_manager,
                  notifier: Notifier, hub: EventHub, market: MarketView, env,
@@ -146,7 +147,7 @@ class AIRunner:
             recent = [x for x in self._ticks if x[0] >= t.filled_ts]  # harga sebelum posisi ada tidak dihitung
             if adverse_move(t.side, recent, price, self.market.atr1h()):
                 self._dispatch_emergency(t, EMERGENCY_MOVE, price, now)
-            elif near_sl(t.side, t.fill_price, t.sl_current, price):
+            elif near_sl(t.side, entry_ref(t), t.sl_current, price):
                 self._dispatch_emergency(t, EMERGENCY_NEAR_SL, price, now)
         elif t is None and self._pending is not None and not self._pending["used"]:
             pr = self._pending
@@ -352,7 +353,7 @@ class AIRunner:
 
     async def _brake_notice(self, reason: str, new: bool, now: int, detail: dict | None = None) -> None:
         if new:
-            await self._say("Daily Brake", fmt_brakes(reason, detail), now, level="warn")
+            await self._say("Daily Brake", fmt_brakes(reason, detail, **self._named()), now, level="warn")
 
     # ---- Position Manager ------------------------------------------------
     async def _manage(self, trade_id: int, trigger: str, price: float, now: int) -> None:
@@ -421,14 +422,14 @@ class AIRunner:
         if t is None or t.id != trade_id or t.status != "OPEN":
             return "trade_closed", None, None
         atr = self.market.atr1h()
-        entry = t.fill_price
+        entry = entry_ref(t)
         if d.action == "PARTIAL_CLOSE" and t.partial_done:
             return "partial_done", None, None
         if d.action == "TIGHTEN_SL":
             if not _atr_ok(atr):
                 return "atr_unavailable", None, None
             rejected = check_tighten_sl(t.side, entry, t.sl_initial, t.sl_current, d.new_stop_loss, price, atr,
-                                        emergency=trigger != HOUR_CLOSE)
+                                        emergency=trigger != self.routine)
             if rejected is not None:
                 return rejected[0], rejected[1], None
         if d.action == "RELEASE_TP":
@@ -481,6 +482,8 @@ class AIRunner:
                 msgs.append((ev.actor, fmt_expired(t), ev.ts, t.id, True))
             elif ev.kind == "CANCELLED":
                 msgs.append((ev.actor, fmt_cancelled(t), ev.ts, t.id, True))
+            elif ev.kind == "ADDED":
+                msgs.append((ev.actor, fmt_added(t, ev.price), ev.ts, t.id, True))
             elif ev.kind in CLOSE_KINDS:
                 msgs.append((ev.actor, fmt_closed(t, balance=balance), ev.ts, t.id, True))
                 locked = t.sl_current >= t.fill_price if t.side == "LONG" else t.sl_current <= t.fill_price
@@ -518,20 +521,30 @@ class AIRunner:
             self.hub.publish("process", {"ai": None, "account": self.account})
 
     # ---- context ---------------------------------------------------------
+    @property
+    def label(self) -> str:
+        return ACCOUNT_NAME.get(self.account, self.account)
+
+    def _named(self) -> dict:
+        return {} if self.account == ACCOUNT else {"account": self.account}
+
+    async def _market_context(self, now: int) -> dict:
+        return await self.market.context(now)
+
     async def _context(self, agent, role: str, trigger: str, now: int, trade_id: int | None = None) -> dict:
         """Market Context; a failed fetch is logged as a FAILED decision and announced once per outage."""
         try:
-            context = await self.market.context(now)
+            context = await self._market_context(now)
         except Exception as e:
             self._trace("stage", "data", "stop", "Data pasar gagal diambil", now)
             agent.record_no_data(role, trigger, f"Data pasar gagal diambil: {e}", now, trade_id)
             if not self._no_data:
                 self._no_data = True
-                await self.notifier.send(fmt_error("data pasar gagal diambil, cek AI dilewati"))
+                await self.notifier.send(fmt_error(f"data pasar gagal diambil, cek {self.label} dilewati"))
             raise
         if self._no_data:
             self._no_data = False
-            await self.notifier.send("Data pasar pulih, cek AI jalan lagi")
+            await self.notifier.send(f"Data pasar pulih, cek {self.label} jalan lagi")
         return context
 
     def _model(self, settings: BotSettings) -> str:
@@ -579,19 +592,20 @@ class AIRunner:
         """Valid [min, max] price interval for routine HOUR_CLOSE TIGHTEN_SL: None below +1R open profit,
         else SL locking > +0.5R and >= 0.3x ATR from price (same rules as check_tighten_sl)."""
         atr = self.market.atr1h()
-        risk = abs(t.fill_price - t.sl_initial)
+        ref = entry_ref(t)
+        risk = abs(ref - t.sl_initial)
         if not _atr_ok(atr) or risk <= 0:
             return None
-        r_now = ((price - t.fill_price) if t.side == "LONG" else (t.fill_price - price)) / risk
+        r_now = ((price - ref) if t.side == "LONG" else (ref - price)) / risk
         if r_now < ROUTINE_TIGHTEN_MIN_R:
             return None
         lock = (BEP_MIN_R + 0.01) * risk
         if t.side == "LONG":
-            lo = max(t.sl_current + 0.1, t.fill_price + lock)
+            lo = max(t.sl_current + 0.1, ref + lock)
             hi = price - 0.31 * atr
         else:
             lo = price + 0.31 * atr
-            hi = min(t.sl_current - 0.1, t.fill_price - lock)
+            hi = min(t.sl_current - 0.1, ref - lock)
         if lo > hi:
             return None
         return [round(lo, 1), round(hi, 1)]
@@ -616,7 +630,8 @@ class AIRunner:
 
     async def _rejected(self, decision, reason: str, now: int, trade_id: int | None = None,
                         detail: dict | None = None, side: str | None = None) -> None:
-        await self._say("Risk Guard", fmt_rejected(decision, reason, trade_id=trade_id, detail=detail, side=side),
+        await self._say("Risk Guard", fmt_rejected(decision, reason, trade_id=trade_id, detail=detail, side=side,
+                                                        **self._named()),
                         now, "warn", trade_id, guard_reason=reason, guard_detail=detail)
 
     async def _say(self, actor: str, text: str, now: int, level: str = "info", trade_id: int | None = None,

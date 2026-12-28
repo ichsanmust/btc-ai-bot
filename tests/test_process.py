@@ -8,7 +8,7 @@ from bot import rules
 from bot.config import Env
 from bot.engine.runner import JOBS
 from bot.models import AIDecision, Trade
-from bot.process_log import STAGES, ProcessLog
+from bot.process_log import ProcessLog, stages_of
 from bot.settings_store import save_settings, set_state
 from bot.timeutil import next_boundary
 from bot.web import process
@@ -251,7 +251,7 @@ def test_live_run_from_memory(session_factory):
     data = build(session_factory, make(trace=log))
     run = data["run"]
     assert run["from_db"] is False and run["kind"] == "entry" and run["started_ts"] == T0 - 5
-    assert [st["id"] for st in run["stages"]] == [i for i, _ in STAGES]
+    assert [st["id"] for st in run["stages"]] == [i for i, _ in stages_of("AI")]
     assert run["stages"][0] == {"id": "brake", "name": "Daily Brake", "state": "pass", "text": "Lolos",
                                 "ts": T0 - 5}
     assert data["events"] == [{"kind": "ai", "text": "Entry Agent dipanggil", "ts": T0 - 4, "account": None}]
