@@ -1,6 +1,6 @@
 # Penanda chart tertinggal saat skala harga digeser
 
-Status: Diperbaiki, belum di-deploy
+Status: Aktif di VPS sejak 28 Des 20:09 (tanpa restart bot)
 
 Dilaporkan pemilik pada 2026-12-28.
 
