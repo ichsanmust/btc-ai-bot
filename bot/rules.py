@@ -235,14 +235,9 @@ RULES: tuple[Rule, ...] = (
           "skenario yang menunggu konfirmasi, dan jawabannya dibuang bila zona tersentuh saat AI menjawab. Setelah bot mulai atau harga putus, rencana diminta "
           "pada batas 15 menit berikutnya. Bila ada posisi, AI dipanggil tiap 15 menit untuk mengelolanya.",
           covers=("planner.REPLAN_MOVE_ATR", "planner.REPLAN_MIN_GAP_S"), reasons=("scenario_armed",)),
-    _code("plan_risk", PLAN, "Risiko per trade", lambda: f"{_num(planner.PLAN_RISK_PCT)}% saldo",
-          "Terpisah dari Setting akun AI. Maks leverage, Min R:R, dan maks lama posisi mengikuti Setting.",
-          covers=("planner.PLAN_RISK_PCT",)),
-    _code("plan_limits", PLAN, "Batas entry",
-          lambda: f"{planner.PLAN_MAX_ENTRIES} entry atau {planner.PLAN_MAX_LOSING_STREAK} rugi berturut per hari",
-          "Dihitung per hari WIB. Maks rugi harian mengikuti Setting. Tidak ada cooldown setelah stop loss, karena "
-          "posisi baru selalu butuh rencana baru dan konfirmasi.",
-          covers=("planner.PLAN_MAX_ENTRIES", "planner.PLAN_MAX_LOSING_STREAK")),
+    _setting("planner_risk_pct", PLAN, "Risiko per trade AI Perencana", "{}%"),
+    _setting("planner_max_entries", PLAN, "Maks entry per hari AI Perencana"),
+    _setting("planner_max_losing_streak", PLAN, "Maks rugi berturut AI Perencana"),
     _code("plan_stop", PLAN, "Berhenti total", lambda: f"total hasil {_num(planner.STOP_TOTAL_R)}R",
           "Dihitung sejak akun ini dibuat dan tidak kembali nol di periode baru. Entry berhenti dan Telegram memberi "
           "tahu sekali. Hanya bisa dilanjutkan lewat perubahan kode.",

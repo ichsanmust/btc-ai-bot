@@ -77,7 +77,7 @@ AI tidak bisa melewati aturan ini; jawaban yang melanggar dibuang. Nilai di bawa
 
 Risiko 3% berlaku mulai trade AI #14 (24 Des 14:00 WIB) sampai diturunkan lagi ke 1% pada 27 Des; hasil lama dan baru dibandingkan dengan R, bukan USDT.
 
-**AI Perencana** punya batas sendiri di kode: risiko 1% per trade, maks 4 entry dan 3 rugi berturut per hari, tanpa cooldown, R:R minimal dihitung setelah fee dan slippage, dan berhenti total bila jumlah hasilnya mencapai −10R sejak awal (tidak kembali nol di periode baru). Rugi harian, maks leverage, R:R minimal, dan lama posisi mengikuti Setting.
+**AI Perencana** punya batas sendiri yang diatur di Setting, grup AI Perencana (bawaan: risiko 1% per trade, maks 4 entry dan 3 rugi berturut per hari). Yang tetap di kode: tanpa cooldown, R:R minimal dihitung setelah fee dan slippage, dan berhenti total bila jumlah hasilnya mencapai −10R sejak awal (tidak kembali nol di periode baru). Rugi harian, maks leverage, R:R minimal, dan lama posisi mengikuti Setting.
 
 Hari dihitung per hari WIB. Biaya simulasi default: taker 0,02%, maker 0%, slippage 0,02%, funding dihitung. Biaya bisa diubah di Setting dan langsung dipakai semua akun, termasuk saat menutup posisi yang sudah terbuka, jadi catat tanggalnya kalau diubah di tengah paper test. Replay baru juga memakai biaya, buffer likuidasi, dan MMR cadangan dari Setting (tercatat di `meta.json`); bandingkan dua replay hanya kalau biayanya sama.
 

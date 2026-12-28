@@ -530,18 +530,19 @@ def test_planner_run_live_and_from_db(session_factory):
 
 
 def test_planner_live_rule_values(session_factory):
-    assert by_id(build(session_factory, make()))["plan_limits"]["live"] is None
+    assert by_id(build(session_factory, make()))["planner_max_entries"]["live"] is None
     r, *_ = make_aip(session_factory)
     with session_factory() as s:
         add_trade(s, account="AIP", category="PLAN", exit_reason="TP", r_multiple=1.2, realized_pnl_usdt=12.0)
         s.commit()
     for data in (build(session_factory, r), aip(session_factory, r)):
         got = by_id(data)
-        assert got["plan_limits"]["live"] == "1 dari 4 entry, 0 dari 3 rugi berturut"
+        assert got["planner_max_entries"]["live"] == "1 dari 4"
+        assert got["planner_max_losing_streak"]["live"] == "0 dari 3"
         assert got["plan_stop"]["live"] == "total +1,2R"
     assert by_id(build(session_factory, r))["max_entries_per_day"]["live"] == "0 dari 5"
     own = {i for i, rule in by_id(aip(session_factory, r)).items() if rule["live"] is not None}
-    assert own == {"max_daily_loss_pct", "plan_limits", "plan_stop"}
+    assert own == {"max_daily_loss_pct", "planner_max_entries", "planner_max_losing_streak", "plan_stop"}
 
 
 def test_api_process_account(rig, sf):  # noqa: F811

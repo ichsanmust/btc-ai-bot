@@ -291,8 +291,8 @@ def _planner_values(s: Session, planner, now: int) -> dict[str, str]:
         return {}
     settings, day = planner_day(s, planner, now)
     total = f"{planner_total(planner):+.1f}".replace(".", ",")
-    return {"plan_limits": (f"{day.entries} dari {settings.max_entries_per_day} entry, "
-                            f"{day.losing_streak} dari {settings.max_losing_streak} rugi berturut"),
+    return {"planner_max_entries": f"{day.entries} dari {settings.max_entries_per_day}",
+            "planner_max_losing_streak": f"{day.losing_streak} dari {settings.max_losing_streak}",
             "plan_stop": f"total {total}R"}
 
 

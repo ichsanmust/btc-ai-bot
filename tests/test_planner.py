@@ -507,3 +507,16 @@ async def test_answer_to_a_move_is_dropped_when_the_zone_was_touched_meanwhile(r
     await r.drain()
     assert [(sc.side, sc.state) for sc in r.scenarios] == [("LONG", "ARMED")]
     assert ag.marks[2] == ("REJECTED", "scenario_armed")
+
+
+async def test_own_limits_come_from_settings(rig, session_factory):
+    r, broker, *_ = rig
+    with session_factory() as s:
+        save_settings(s, {"planner_risk_pct": 2, "planner_max_entries": 1, "planner_max_losing_streak": 2,
+                          "risk_per_trade_pct": 0.5, "max_entries_per_day": 9})
+        st = r._settings(s)
+    assert (st.risk_per_trade_pct, st.max_entries_per_day, st.max_losing_streak) == (2.0, 1, 2)
+    t = await enter(rig)
+    assert t.risk_usdt == pytest.approx(20, rel=0.02)
+    broker.close(t.id, 100_500.0, T0 + 2 * Q)
+    assert r._brake("PLAN", T0 + 2 * Q + 60)[0] == "max_entries"

@@ -21,6 +21,9 @@ class BotSettings:
     llm_model: str = ""
     paper_start_equity: float = 1000.0
     planner_enabled: bool = False  # akun AI Perencana (AIP)
+    planner_risk_pct: float = 1.0
+    planner_max_entries: int = 4
+    planner_max_losing_streak: int = 3
 
 
 _RANGES = {
@@ -34,6 +37,9 @@ _RANGES = {
     "reentry_window_minutes": (0, 720),
     "max_leverage": (1, 100),
     "paper_start_equity": (100, 1_000_000),
+    "planner_risk_pct": (0.1, 5),
+    "planner_max_entries": (1, 20),
+    "planner_max_losing_streak": (1, 10),
 }
 _BOOL_FIELDS = {"bot_enabled", "planner_enabled"}
 _INT_FIELDS = {f.name for f in fields(BotSettings) if f.type in (int, "int")}

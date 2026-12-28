@@ -1,8 +1,6 @@
 """Status card (Dashboard): what the bot is doing now and what it checks next. Read-only, no secrets."""
 from __future__ import annotations
 
-from dataclasses import replace
-
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -59,12 +57,7 @@ def planner_info(s: Session, planner, now: int) -> dict:
 
 def planner_day(s: Session, planner, now: int) -> tuple[BotSettings, DayState]:
     """Batas dan hitungan hari ini untuk akun AIP. Tanpa PlannerRunner._brake, yang menulis bot_state."""
-    if planner is None:
-        settings = replace(load_settings(s), max_entries_per_day=plan.PLAN_MAX_ENTRIES,
-                           max_losing_streak=plan.PLAN_MAX_LOSING_STREAK)
-    else:
-        settings = planner._settings(s)
-    return settings, load_day_state(s, "AIP", now)
+    return plan.account_settings(load_settings(s)), load_day_state(s, "AIP", now)
 
 
 def planner_total(planner) -> float:

@@ -5,7 +5,7 @@ const pct = (v) => `${v}%`;
 export const GROUPS = [
   { title: "Risiko", summary: (s) => `${pct(s.risk_per_trade_pct)} per trade, leverage maks ${s.max_leverage}×`, fields: [
     { key: "risk_per_trade_pct", label: "Risk per trade (%)", min: 0.1, max: 5, step: 0.1,
-      info: "Berapa persen saldo akun AI yang hilang kalau satu trade kena stop loss (belum termasuk fee dan slippage). Contoh: saldo 1.000 USDT dan risk 1% berarti rugi sekitar 10 USDT. Ukuran posisi dihitung otomatis dari angka ini. Akun AI Perencana, T1, dan T1-LONG tetap memakai 1%." },
+      info: "Berapa persen saldo akun AI yang hilang kalau satu trade kena stop loss (belum termasuk fee dan slippage). Contoh: saldo 1.000 USDT dan risk 1% berarti rugi sekitar 10 USDT. Ukuran posisi dihitung otomatis dari angka ini. AI Perencana punya angka sendiri. Akun T1 dan T1-LONG tetap memakai 1%." },
     { key: "max_leverage", label: "Maks leverage", min: 1, max: 100, int: true,
       info: "Batas leverage tertinggi untuk semua akun. Bot memilih leverage terendah yang cukup untuk ukuran posisinya. Kalau butuh lebih dari batas ini, entry dibatalkan." },
     { key: "min_rr", label: "Min R:R", min: 1, max: 5, step: 0.1,
@@ -24,6 +24,15 @@ export const GROUPS = [
       info: "Waktu tunggu setelah AI kena stop loss dan rugi, sebelum boleh membuka posisi baru biasa. Re-entry tidak ikut menunggu. Isi 0 untuk tanpa jeda." },
     { key: "reentry_window_minutes", label: "Jendela re-entry (menit)", min: 0, max: 720, int: true,
       info: "Setelah kena stop loss yang belum digeser melewati harga masuk, harga kadang cepat berbalik ke arah semula. Selama waktu ini, kalau harga kembali melewati level SL, AI ditanya sekali lagi apakah mau masuk lagi. Makin besar angkanya, makin lama peluang itu ditunggu." },
+  ] },
+  { title: "AI Perencana", summary: (s) => `${pct(s.planner_risk_pct)} per trade, maks ${s.planner_max_entries} entry`,
+    note: "Hanya untuk akun AI Perencana. Leverage, R:R, rugi harian, dan lama posisi mengikuti grup Risiko dan Waktu.", fields: [
+    { key: "planner_risk_pct", label: "Risk per trade AI Perencana (%)", min: 0.1, max: 5, step: 0.1,
+      info: "Berapa persen saldo akun AI Perencana yang hilang kalau satu trade kena stop loss awal (belum termasuk fee dan slippage). Berlaku mulai entry berikutnya. Berhenti total di -10R tetap dihitung dalam R, jadi risiko lebih besar berarti rugi USDT sampai batas itu juga lebih besar." },
+    { key: "planner_max_entries", label: "Maks entry per hari AI Perencana", min: 1, max: 20, int: true,
+      info: "Jumlah entry AI Perencana paling banyak dalam satu hari WIB. Menambah posisi yang sudah terbuka tidak dihitung sebagai entry." },
+    { key: "planner_max_losing_streak", label: "Maks rugi berturut AI Perencana", min: 1, max: 10, int: true,
+      info: "Kalau AI Perencana rugi sebanyak ini berturut-turut dalam satu hari WIB, entry baru dihentikan sampai hari berganti. Satu trade yang tidak rugi mengulang hitungan dari nol. Akun ini tidak punya cooldown setelah stop loss, karena posisi baru selalu butuh rencana baru dan konfirmasi." },
   ] },
   { title: "Simulasi paper", summary: (s) => `taker ${pct(s.taker_fee_pct)}, maker ${pct(s.maker_fee_pct)}, slippage ${pct(s.slippage_pct)}`,
     note: "Biaya baru langsung dipakai semua akun, termasuk saat posisi yang sudah terbuka ditutup.", fields: [

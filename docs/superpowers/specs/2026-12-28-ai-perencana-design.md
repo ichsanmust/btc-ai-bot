@@ -91,16 +91,16 @@ Skenario yang melanggar dibuang satu per satu, dengan alasan yang tercatat:
 
 ## 6. Ukuran posisi dan R:R bersih
 
-- Risiko 1% saldo per trade, konstanta kode terpisah dari Setting akun AI. Rumus ukuran posisi sama dengan akun AI, supaya R-nya sebanding. Maks leverage dan buffer likuidasi mengikuti Setting.
+- Risiko bawaan 1% saldo per trade, diatur di Setting (`planner_risk_pct`), terpisah dari risiko akun AI. Sebelumnya direncanakan sebagai konstanta kode; dipindah atas permintaan pemilik 28 Des. Rumus ukuran posisi sama dengan akun AI, supaya R-nya sebanding. Maks leverage dan buffer likuidasi mengikuti Setting.
 - R:R bersih = (jarak TP − biaya keluar masuk saat TP) ÷ (jarak SL + biaya keluar masuk saat SL), dengan fee dan slippage dari Setting. Minimal `min_rr` (sekarang 1,5). Akun AI tetap memakai R:R sebelum biaya.
 
 ## 7. Batas entry
 
 | Batas | Nilai | Keterangan |
 |---|---|---|
-| Entry per hari WIB | 4 | konstanta kode |
-| Rugi berturut-turut | 3 | konstanta kode |
-| Rugi harian | mengikuti Setting | hampir tidak tercapai, karena 4 entry × 1% sudah berhenti lebih dulu |
+| Entry per hari WIB | 4 (bawaan) | Setting `planner_max_entries` |
+| Rugi berturut-turut | 3 (bawaan) | Setting `planner_max_losing_streak` |
+| Rugi harian | mengikuti Setting | hampir tidak tercapai dengan nilai bawaan, karena 4 entry × 1% sudah berhenti lebih dulu |
 | Jeda setelah SL | tidak ada | posisi baru tetap butuh rencana baru dari AI dan konfirmasi 15m |
 | Berhenti total | jumlah hasil ≤ −10R | dihitung sejak akun dibuat, tidak kembali nol saat periode baru |
 

@@ -158,7 +158,7 @@ Tingkat: sulit · Model: opus
 
 **Interfaces:**
 - Consumes: Task 1–4.
-- Produces: `PlannerRunner(AIRunner)` dengan `account = "AIP"`; `scenarios: list[Scenario]`; `async on_15m_close(c15_closed: list[Candle], now: int, price: float) -> None`; `on_hour_trail(now: int) -> None`; `drop_scenarios(reason: str, now: int) -> None`; konstanta `PLAN_RISK_PCT = 1.0`, `PLAN_MAX_ENTRIES = 4`, `PLAN_MAX_LOSING_STREAK = 3`, `STOP_TOTAL_R = -10.0`, `REPLAN_MOVE_ATR = 1.0`, `REPLAN_MIN_GAP_S = 900`, `REVIEW_TRADES = 30`; kode `planner_stop`, `planner_disabled`; pemicu `M15_CLOSE`, `PLAN_MOVE`, `PLAN_START`
+- Produces: `PlannerRunner(AIRunner)` dengan `account = "AIP"`; `scenarios: list[Scenario]`; `async on_15m_close(c15_closed: list[Candle], now: int, price: float) -> None`; `on_hour_trail(now: int) -> None`; `drop_scenarios(reason: str, now: int) -> None`; Setting `planner_risk_pct`, `planner_max_entries`, `planner_max_losing_streak` (semula konstanta kode, dipindah 28 Des); konstanta `STOP_TOTAL_R = -10.0`, `REPLAN_MOVE_ATR = 1.0`, `REPLAN_MIN_GAP_S = 900`, `REVIEW_TRADES = 30`; kode `planner_stop`, `planner_disabled`; pemicu `M15_CLOSE`, `PLAN_MOVE`, `PLAN_START`
 
 Urutan `on_15m_close`: (1) posisi terbuka → `_manage(M15_CLOSE)` lalu selesai; (2) periksa konfirmasi tiap skenario menurut urutan, masuk pada yang pertama lolos; (3) bila tidak masuk, dan sekarang pergantian jam atau rencana diminta ulang → minta rencana.
 

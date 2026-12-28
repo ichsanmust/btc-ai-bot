@@ -21,6 +21,7 @@ def test_defaults(session):
 
 
 def test_save_reload_and_validation(session):
+    assert (load_settings(session).planner_risk_pct, load_settings(session).planner_max_entries, load_settings(session).planner_max_losing_streak) == (1.0, 4, 3)
     save_settings(session, {"max_entries_per_day": 7})
     assert load_settings(session).max_entries_per_day == 7
     with pytest.raises(ValueError, match="risk_per_trade_pct"):

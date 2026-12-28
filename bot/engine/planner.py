@@ -26,9 +26,6 @@ from bot.trailing import apply_trailing
 
 log = logging.getLogger(__name__)
 
-PLAN_RISK_PCT = 1.0          # risiko per trade, terpisah dari Setting akun AI
-PLAN_MAX_ENTRIES = 4         # per hari WIB
-PLAN_MAX_LOSING_STREAK = 3   # per hari WIB
 STOP_TOTAL_R = -10.0         # jumlah hasil sejak akun dibuat: entry berhenti, tidak kembali nol di periode baru
 REPLAN_MOVE_ATR = 1.0        # gerak harga sejak rencana terakhir yang meminta rencana baru
 REPLAN_MIN_GAP_S = 900
@@ -43,6 +40,12 @@ PLAN_START = "PLAN_START"
 NAME = "AI Perencana"
 CATEGORY = "PLAN"
 _LEVELS = ("zone_low", "zone_high", "confirm_price", "stop_loss", "take_profit", "invalid_price")
+
+
+def account_settings(st: BotSettings) -> BotSettings:
+    """Setting seperti dilihat akun AIP: batasnya sendiri di tempat batas akun AI, sisanya sama."""
+    return replace(st, bot_enabled=st.bot_enabled and st.planner_enabled, risk_per_trade_pct=st.planner_risk_pct,
+                   max_entries_per_day=st.planner_max_entries, max_losing_streak=st.planner_max_losing_streak)
 
 
 def describe(sc: Scenario | PlanScenario) -> str:
@@ -65,9 +68,7 @@ class PlannerRunner(AIRunner):
 
     # ---- settings and limits ---------------------------------------------
     def _settings(self, s) -> BotSettings:
-        st = load_settings(s)
-        return replace(st, bot_enabled=st.bot_enabled and st.planner_enabled, risk_per_trade_pct=PLAN_RISK_PCT,
-                       max_entries_per_day=PLAN_MAX_ENTRIES, max_losing_streak=PLAN_MAX_LOSING_STREAK)
+        return account_settings(load_settings(s))
 
     def _off(self) -> str | None:
         """Why this account may not add risk now, or None."""

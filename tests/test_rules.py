@@ -197,6 +197,19 @@ def test_settings_save_logs_change_with_live_env(rig, sf):  # noqa: F811
     assert [e["text"] for e in rig.runner.trace.snapshot()["events"]] == [rules.event_text(c)]
 
 
+def test_planner_limits_show_up_in_the_live_activity(rig, sf):  # noqa: F811
+    with sf() as s:
+        sync_rules(s, rig.env, NOW)
+    login(rig.client)
+    body = {"planner_risk_pct": 1.5, "planner_max_entries": 6, "planner_max_losing_streak": 2}
+    assert rig.client.post("/api/settings", json=body, headers=ORIGIN).status_code == 200
+    want = {"Risiko per trade AI Perencana: 1% menjadi 1,5%", "Maks entry per hari AI Perencana: 4 menjadi 6",
+            "Maks rugi berturut AI Perencana: 3 menjadi 2"}
+    for account in ("AI", "AIP"):
+        events = rig.client.get(f"/api/process?account={account}").json()["events"]
+        assert {e["text"] for e in events if e["kind"] == "setting"} == want
+
+
 def test_llm_changes_are_logged(rig, sf):  # noqa: F811
     login(rig.client)
 
