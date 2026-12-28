@@ -45,6 +45,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Dokumen
 
+- Desain akun paper keempat **AI Perencana** ditulis (Draft, belum ada kode): AI menyiapkan skenario, kode masuk saat terkonfirmasi, posisi dicek tiap 15 menit. Detail: [desain](superpowers/specs/2026-12-28-ai-perencana-design.md).
 - Daftar temuan pemeriksaan 28 Des beserta statusnya (aktif di VPS, di `main`, atau sengaja belum) ditulis di [`bug.md`](../bug.md).
 - Aturan kerja: sebelum deploy, pemilik ditanya dulu mau memakai Prompt 2 sendiri atau Claude yang deploy, dan membaca data di VPS juga selalu ditanya dulu. Detail: [`CLAUDE.md`](../CLAUDE.md).
 

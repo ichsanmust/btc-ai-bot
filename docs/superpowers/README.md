@@ -69,6 +69,7 @@ Bug fix:
 | 2026-12-26 | Akun paper keempat: re-entry dengan konfirmasi 15 menit | [design](specs/2026-12-26-paper-reentry-design.md) | — | Draft (cek cepat tidak lolos: −0,48R di 22 kasus replay, −0,09R di 1.601 kasus 2020–2025; disarankan batal, menunggu keputusan pemilik) | — |
 | 2026-12-27 | Menu Proses: keadaan bot sekarang, keterangan aturan (Setting atau kode), dan catatan pembaruan otomatis | [design](specs/2026-12-27-menu-proses-design.md) | [plan](plans/2026-12-27-menu-proses.md) | Selesai (2026-12-27; ruang kontrol 3D; VPS sejak 27 Des 12:20 WIB) | `3922b0d`..`5f17932` |
 | 2026-12-28 | Backtest tren harian gabungan (TREN-1D: breakout 20/50/100 hari, varian LONG dan LONG+SHORT, tanpa AI) | [design](specs/2026-12-28-backtest-tren-harian-design.md) | — | Selesai (2026-12-28; LONG dan LONG+SHORT tidak lolos) | `68f9a4a..cf3495a` |
+| 2026-12-28 | Akun paper keempat AI Perencana: AI menulis skenario, kode masuk saat terkonfirmasi, posisi dicek tiap 15 menit dan bisa ditambah sekali | [design](specs/2026-12-28-ai-perencana-design.md) | — | Draft (menunggu persetujuan pemilik) | — |
 
 ## Daftar bug fix
 
