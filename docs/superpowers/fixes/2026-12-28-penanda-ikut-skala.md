@@ -1,6 +1,6 @@
 # Penanda chart tertinggal saat skala harga digeser
 
-Status: Diperbaiki di branch `fix/penanda-ikut-skala`, menunggu merge
+Status: Diperbaiki, belum di-deploy
 
 Dilaporkan pemilik pada 2026-12-28.
 
