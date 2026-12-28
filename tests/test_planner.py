@@ -569,3 +569,37 @@ async def test_own_limits_come_from_settings(rig, session_factory):
     assert t.risk_usdt == pytest.approx(20, rel=0.02)
     broker.close(t.id, 100_500.0, T0 + 2 * Q)
     assert r._brake("PLAN", T0 + 2 * Q + 60)[0] == "max_entries"
+
+
+async def test_plan_cut_off_by_a_restart_is_asked_again(rig):
+    r, _, ag, *_ = rig
+    await ask(rig, plan(LONG))
+    ag.gate = asyncio.Event()
+    ag.answers.append(plan(LONG))
+    hour = T0 + 3600
+    task = asyncio.create_task(r.on_15m_close([], hour + 8, PRICE + 100))
+    while len(ag.calls) < 2:
+        await asyncio.sleep(0)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    assert restarted(rig).missed_15m(hour + 40)
+    ag.gate = None
+    await ask(rig, plan(action="KEEP"), now=hour + 45)
+    assert not restarted(rig).missed_15m(hour + 60)
+
+
+async def test_answer_lost_to_a_price_gap_is_asked_again_at_the_next_close(rig):
+    r, _, ag, *_ = rig
+    await ask(rig, plan(LONG))
+    ag.gate = asyncio.Event()
+    ag.answers.append(plan(SHORT))
+    task = asyncio.create_task(r.on_15m_close([], T0 + 3608, PRICE + 100))
+    while len(ag.calls) < 2:
+        await asyncio.sleep(0)
+    r.gaps += 1
+    ag.gate.set()
+    await task
+    ag.gate = None
+    assert [sc.side for sc in r.scenarios] == ["LONG"]
+    await ask(rig, plan(SHORT), now=T0 + 3608 + Q)
+    assert ag.calls[-1]["trigger"] == PLAN_START and [sc.side for sc in r.scenarios] == ["SHORT"]

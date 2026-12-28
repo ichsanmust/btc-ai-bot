@@ -135,6 +135,13 @@ def test_missed_jump_between_two_minutes_counts_as_touch(side):
 
 
 @both
+def test_minute_before_the_plan_is_ignored(side):
+    sc = make(side)
+    sc.ts = sc.renewed_ts = T + 62
+    assert on_missed_minute(sc, candle(99, 102, 97, 97.5, T, side), LATER) is None and sc.state == WAITING
+
+
+@both
 def test_minute_the_plan_was_written_counts_its_close_only(side):
     sc = make(side)
     sc.ts = sc.renewed_ts = T + 20

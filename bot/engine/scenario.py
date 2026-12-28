@@ -71,7 +71,7 @@ def on_missed_minute(sc: Scenario, c: Candle, last_close: int) -> str | None:
     """The rules of on_price for a 1m candle nobody watched (restart, price gap): the new state, else None. When one
     candle touches both the zone and invalid_price, the scenario is over. `last_close`: the newest 15m close, still
     checked by `confirmed`; an earlier close that confirmed is an entry that was missed, so the scenario is dropped."""
-    if sc.state not in LIVE:
+    if sc.state not in LIVE or c.time + 60 <= sc.ts:
         return None
     if c.time - sc.renewed_ts >= SCENARIO_TTL_S:
         sc.state = EXPIRED

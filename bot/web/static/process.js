@@ -768,10 +768,11 @@ $("scene-pause").addEventListener("click", (ev) => {
   ev.currentTarget.textContent = view.scenePaused ? "Putar gambar" : "Jeda gambar";
   if ($("scene-box").classList.contains("is-off")) {
     $("scene-box").classList.remove("is-off");
+    showPause();
     loadScene();
   } else syncScene();
 });
-const showPause = () => { $("scene-pause").hidden = reduceMotion.matches; };  // gambar diam: tidak ada yang dijeda
+const showPause = () => { $("scene-pause").hidden = reduceMotion.matches && !$("scene-box").classList.contains("is-off"); };  // gambar diam: tidak ada yang dijeda
 reduceMotion.addEventListener("change", showPause);
 if (view.scenePaused) $("scene-pause").textContent = "Putar gambar";
 showPause();

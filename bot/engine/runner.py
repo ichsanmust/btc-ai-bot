@@ -285,7 +285,7 @@ class BotRunner:
             task.add_done_callback(self._loop_done)
         self.loops_ok = True
         if self.planner is not None:
-            self._spawn(self._catch_up_15m(now), "15m catch-up")
+            self._spawn(self._catch_up_15m(_now()), "15m catch-up")  # waktu loop dijadwalkan, bukan awal start
 
     def sync_rules(self, now: int | None = None) -> None:
         """Catat perubahan aturan (start, dan setelah Setting atau koneksi AI disimpan). Panggil di event loop."""
@@ -512,8 +512,10 @@ class BotRunner:
             self._replay_scenarios([], 0, now)
             return
         start = last // 60 * 60
-        got = await asyncio.wait_for(self.feed.klines("Min1", start, now), FETCH_TIMEOUT_S)
-        candles = [c for c in got if c.time <= now]
+        first = self._scenario_start(start)
+        got = [c for c in await asyncio.wait_for(self.feed.klines("Min1", first, now), FETCH_TIMEOUT_S)
+               if c.time <= now]
+        candles = [c for c in got if c.time >= start]
         if strict and now - last >= 60:
             check_fresh(closed_only(candles, 60, now), 60, now)
             if has_holes(candles, 60) or candles[0].time > start:
@@ -547,7 +549,7 @@ class BotRunner:
                         planner_ok = False
             for f in due if candles else ():  # jatuh di menit yang candle-nya belum ada
                 self._settle(f, candles[-1].close, now)
-            self._replay_scenarios(candles, start, now)
+            self._replay_scenarios(got, first, now)
         finally:  # a trade closed before a failure is not replayed again, so its message goes out now
             log.info("recovery: %d 1m candles, %d events", len(candles), len(msgs))
             if msgs:
@@ -563,6 +565,13 @@ class BotRunner:
             if self.planner is not None and not planner_ok:
                 await self.notifier.send(fmt_error("pemulihan akun AI Perencana gagal, SL dan TP di jeda itu mungkin "
                                                    "terlewat"))
+
+    def _scenario_start(self, start: int) -> int:
+        try:
+            return start if self.planner is None else self.planner.replay_start(start)
+        except Exception:
+            log.exception("scenario replay start failed")
+            return start
 
     def _replay_scenarios(self, candles: list[Candle], start: int, now: int) -> None:
         """Scenarios survive a restart or price gap only when every minute since `start` can be checked; the minute
@@ -679,8 +688,9 @@ class BotRunner:
         self._spawn(self.ai.on_5m_close(c5, now, self.price), "AI 5m close")
         return PENDING
 
-    async def _planner_step(self, now: int):
-        """AI Perencana: the 15m candle that just closed, then its position or a new plan (in the background)."""
+    async def _planner_step(self, now: int, only: int | None = None):
+        """AI Perencana: the 15m candle that just closed, then its position or a new plan (in the background).
+        `only`: give up when waiting took it past this 15m close, the next one has its own run."""
         if self.planner is None:
             return IDLE
         if self.price is None:
@@ -702,18 +712,22 @@ class BotRunner:
                 now = max(now, _now())
             if now // CANDLE_S * CANDLE_S == boundary:
                 break
+        if only is not None and now // CANDLE_S * CANDLE_S != only:
+            return False
         self._spawn(self.planner.on_15m_close(c15, now, self.price), "AI Perencana 15m")
         return PENDING
 
     async def _catch_up_15m(self, started: int) -> None:
         """A 15m close that fell while the bot was restarting is checked at the first live price, not 15 minutes later.
-        One the regular job still has to run is left to it."""
+        `started`: when the regular jobs were scheduled; their first run is the close after this one."""
         boundary = started // CANDLE_S * CANDLE_S
-        if started < boundary + PLANNER_DELAY_S or not self.planner.missed_15m(started):
+        if not self.planner.missed_15m(started):
             return
+        if started < boundary + PLANNER_DELAY_S:
+            await _sleep(boundary + PLANNER_DELAY_S - started)
         await self.wait_price()
         if self.price is not None and _now() < boundary + CANDLE_S:
-            await self._planner_step(max(started, _now()))
+            await self._planner_step(max(started, _now()), only=boundary)
 
     async def _spike_step(self, now: int) -> None:
         """Notifikasi lonjakan harga di candle 15m tutup, maksimal satu per arah tiap COOLDOWN_S. Tidak ada order."""

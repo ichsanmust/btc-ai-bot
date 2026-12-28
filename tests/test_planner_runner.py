@@ -168,6 +168,34 @@ async def test_confirmation_during_a_restart_is_caught_up_at_once(rig, monkeypat
     assert t is not None and t.category == "PLAN" and t.filled_ts < T0 + Q + 30 and rig.states() == [("ENTERED", None)]
 
 
+@pytest.mark.parametrize("begin,end", [(-3, 9), (3, 10), (3, 4)])
+async def test_start_that_runs_across_a_15m_close_still_checks_it(rig, monkeypatch, begin, end):
+    await armed(rig)
+    set_last_tick(rig.sf, T0 + Q - 20)
+    rig.feed.candles["Min15"] = [Candle(T0 - Q, PRICE, PRICE, PRICE, PRICE, 1.0),
+                                 Candle(T0, 100_100, 100_100, 99_700, 100_050, 1.0)]
+    sync = runner_mod.BotRunner.sync_rules
+
+    def slow(self, now=None):
+        rig.t = T0 + Q + end  # start selesai setelah batas 15 menit
+        sync(self, now)
+
+    monkeypatch.setattr(runner_mod.BotRunner, "sync_rules", slow)
+    await restart(rig, monkeypatch, T0 + Q + begin, flat("Min1", T0 + Q - 60, T0 + Q + begin, 100_050.0))
+    t = rig.broker.active_trade()
+    assert t is not None and T0 + Q + 8 <= t.filled_ts < T0 + Q + 30
+
+
+async def test_close_left_unchecked_just_before_the_stop_is_not_entered_late(rig, monkeypatch):
+    await armed(rig)
+    set_last_tick(rig.sf, T0 + Q + 2)
+    rig.ag.answers.append(plan(action="NONE"))
+    rig.feed.candles["Min15"] = [Candle(T0, 100_100, 100_100, 99_700, 100_050, 1.0),
+                                 Candle(T0 + Q, 100_050, 100_060, 100_040, 100_050, 1.0)]
+    await restart(rig, monkeypatch, T0 + 2 * Q + 20, flat("Min1", T0 + 60, T0 + 2 * Q + 20, 100_050.0))
+    assert rig.states() == [("DROPPED", "konfirmasi terlewat")] and rig.broker.active_trade() is None
+
+
 async def test_restart_between_two_checks_changes_nothing(rig, monkeypatch):
     await armed(rig)
     set_last_tick(rig.sf, T0 + 300)

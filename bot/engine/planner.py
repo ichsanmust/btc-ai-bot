@@ -140,6 +140,7 @@ class PlannerRunner(AIRunner):
 
     async def on_15m_close(self, c15_closed: list[Candle], now: int, price: float) -> None:
         hour_turn = now % 3600 < scenario.CANDLE_S
+        boundary = now // scenario.CANDLE_S * scenario.CANDLE_S
         entered = False
         await self._milestones(now)
         off = self._off()
@@ -148,8 +149,8 @@ class PlannerRunner(AIRunner):
         elif self.broker.active_trade() is None:
             now, price = self._latest(now, price)
             entered = await self._confirm(c15_closed, now, price)
-        self._remember(CHECKED_15M, now // scenario.CANDLE_S * scenario.CANDLE_S)
         if entered:
+            self._remember(CHECKED_15M, boundary)
             return
         async with self._busy:
             now, price = self._latest(now, price)
@@ -159,6 +160,7 @@ class PlannerRunner(AIRunner):
                     await self._manage(t.id, M15_CLOSE, price, now)
             elif off is None and (hour_turn or self._fresh):
                 await self._plan(HOUR_CLOSE if hour_turn else PLAN_START, price, now)
+        self._remember(CHECKED_15M, boundary)  # terakhir: cek yang terputus oleh restart diulang
 
     # ---- scenarios -------------------------------------------------------
     def _save(self, sc: Scenario, now: int, end_reason: str | None = None, trade_id: int | None = None) -> None:
@@ -244,10 +246,18 @@ class PlannerRunner(AIRunner):
             self._fresh, self._plan_at = True, None
 
     def missed_15m(self, now: int) -> bool:
-        """The newest 15m close was not checked: the bot was down at that moment."""
+        """The newest 15m close was not (completely) checked: the bot was down at that moment."""
         with self.session_factory() as s:
             done = get_state(s, CHECKED_15M)
-        return done is not None and done < now // scenario.CANDLE_S * scenario.CANDLE_S
+        return bool(self.scenarios) if done is None else done < now // scenario.CANDLE_S * scenario.CANDLE_S
+
+    def replay_start(self, start: int) -> int:
+        """First minute replay_scenarios needs: `start`, or the minute that ended at the first unchecked 15m close."""
+        with self.session_factory() as s:
+            done = get_state(s, CHECKED_15M)
+        if done is None or not self.scenarios:
+            return start
+        return min(start, max(done + scenario.CANDLE_S - 60, min(sc.ts for sc in self.scenarios) // 60 * 60))
 
     def scenario_list(self, now: int) -> list[dict]:
         """For the prompt and the web pages."""
@@ -382,6 +392,8 @@ class PlannerRunner(AIRunner):
         if late is not None:
             self.entry_agent.mark(did, "REJECTED", late)
             self._trace("stage", "plan", "stop", _guard_text(late, None), now)
+            if late == "price_gap":
+                self._fresh = True  # ditanya lagi di batas 15 menit berikutnya
             if late in ("bot_disabled", "planner_disabled"):
                 self.drop_scenarios(_guard_text(late, None), now)
             return False
