@@ -1,6 +1,6 @@
 # AI Perencana: akun paper keempat dengan AI yang lebih aktif
 
-Status: Selesai 2026-12-28 (`45d8b6b..45c826c`), sudah di `main`; belum di-deploy, bawaan mati
+Status: Selesai 2026-12-28 (`45d8b6b..45c826c`), di VPS sejak 28 Des 15:04, bawaan mati
 
 ## 1. Maksud
 
