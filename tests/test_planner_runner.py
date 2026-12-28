@@ -205,3 +205,31 @@ async def test_ai_and_planner_may_hold_opposite_positions(rig):
     with rig.sf() as s:
         assert s.query(Trade).filter(Trade.status == "OPEN").count() == 2
         assert s.get(Account, "AIP").balance == s.get(Account, "AI").balance == 1000
+
+
+@pytest.mark.parametrize("part", ["replay_candle", "changed_ts"])
+async def test_broken_planner_recovery_does_not_stop_other_accounts(rig, monkeypatch, part):
+    rig.broker.open(order(), "PLAN", 24, T0 - 60)
+    ids = [b.open(order(), "FIRST", 24, T0 - 60).id for b in (rig.r.ai_broker, rig.r.t1_broker)]
+    set_last_tick(rig.sf, T0)
+
+    def boom(*a):
+        raise RuntimeError("x")
+    monkeypatch.setattr(rig.broker, part, boom)
+    monkeypatch.setattr(rig.planner, "publish_position", boom)
+    rig.feed.candles["Min1"] = flat("Min1", T0, T0 + 120) + [Candle(T0 + 120, PRICE, PRICE, 99_400, PRICE, 1.0)]
+    await rig.r.recover(T0 + 200)
+    assert [reload(rig.sf, i).exit_reason for i in ids] == ["SL", "SL"]
+    assert sum("AI Perencana gagal" in m for m in rig.r.notifier.sent) == 1
+
+
+async def test_late_context_does_not_undo_a_newer_atr(session_factory):
+    view = runner_mod.LiveMarketView(None, session_factory)
+
+    def bars(end, size):
+        return [Candle(end - (20 - i) * 3600, PRICE, PRICE + size, PRICE, PRICE, 1.0) for i in range(20)]
+    view._cache_atr(bars(T0, 700))
+    view._cache_atr(bars(T0 - 3600, 20))
+    assert view.atr1h() == pytest.approx(700)
+    view._cache_atr(bars(T0 + 3600, 300))
+    assert view.atr1h() == pytest.approx(300)

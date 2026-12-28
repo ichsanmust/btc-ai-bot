@@ -231,7 +231,8 @@ RULES: tuple[Rule, ...] = (
     _code("plan_schedule", PLAN, "Kapan AI ditanya",
           lambda: (f"tiap jam, atau saat harga bergerak lebih dari {_num(planner.REPLAN_MOVE_ATR)}\u00d7 ATR 1 jam, jeda "
                    f"{_num(planner.REPLAN_MIN_GAP_S / 60)} menit"),
-          "Rencana hanya diminta saat akun ini tidak punya posisi. Setelah bot mulai atau harga putus, rencana diminta "
+          "Rencana hanya diminta saat akun ini tidak punya posisi. Gerak harga tidak meminta rencana baru selama ada "
+          "skenario yang menunggu konfirmasi. Setelah bot mulai atau harga putus, rencana diminta "
           "pada batas 15 menit berikutnya. Bila ada posisi, AI dipanggil tiap 15 menit untuk mengelolanya.",
           covers=("planner.REPLAN_MOVE_ATR", "planner.REPLAN_MIN_GAP_S")),
     _code("plan_risk", PLAN, "Risiko per trade", lambda: f"{_num(planner.PLAN_RISK_PCT)}% saldo",
@@ -252,6 +253,10 @@ RULES: tuple[Rule, ...] = (
     _code("plan_target_rr", PLAN, "Target R:R untuk AI", lambda: f"Min R:R ditambah {_num(planner.TARGET_RR_MARGIN)}",
           "AI diminta menulis TP sedikit lebih jauh dari batas, karena harga masuk bisa bergeser dari harga konfirmasi.",
           covers=("planner.TARGET_RR_MARGIN",)),
+    _code("plan_slip", PLAN, "Cadangan geser harga masuk", lambda: f"{_num(planner.ENTRY_SLIP_ATR)}\u00d7 ATR 1 jam",
+          "Candle konfirmasi selalu tutup sedikit melewati harga konfirmasi. AI diminta memberi ruang sebesar ini pada "
+          "TP dan batas SL, supaya entry yang sah tidak ditolak karena R:R. Batas Risk Guard sendiri tidak berubah.",
+          covers=("planner.ENTRY_SLIP_ATR",)),
     _prompt("plan_prompt", PLAN, "Instruksi AI Perencana", "PLAN_SYSTEM",
             "Instruksi yang dibaca AI saat menulis rencana: skenario baru, teruskan yang lama, atau tidak ada peluang. "
             "Boleh LONG, SHORT, atau dua arah. Filter tren tidak dipakai dan tidak ditunjukkan ke AI."),

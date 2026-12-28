@@ -43,7 +43,7 @@ Pemilik memilih B pada 2026-12-28, di akun paper terpisah.
 
 Hanya saat akun tidak punya posisi dan tidak ditahan batas di §7:
 1. Setiap candle 1h tutup.
-2. Saat harga bergerak lebih dari 1× ATR 1h sejak rencana terakhir, minimal 15 menit setelah rencana itu.
+2. Saat harga bergerak lebih dari 1× ATR 1h sejak rencana terakhir, minimal 15 menit setelah rencana itu. Tidak berlaku selama ada skenario Siap, supaya entry yang sudah sah tidak terhapus (temuan review 28 Des).
 3. Pada batas 15 menit berikutnya setelah bot start atau setelah harga putus lebih dari 60 detik.
 
 ### 4.2 Yang dilihat AI
@@ -71,6 +71,7 @@ Skenario yang melanggar dibuang satu per satu, dengan alasan yang tercatat:
 - Semua angka valid, `zone_low` < `zone_high`, lebar zona maksimal 1× ATR 1h.
 - LONG: SL ≤ `invalid_price` ≤ `zone_low`, dan `confirm_price` di antara `zone_low` dan TP. SHORT kebalikannya.
 - Dihitung dari `confirm_price`: jarak SL 0,5–3× ATR 1h, dan R:R bersih minimal `min_rr` (§6).
+- Candle konfirmasi selalu tutup sedikit melewati `confirm_price`, jadi angka yang diberikan ke AI sudah memuat cadangan geser 0,25× ATR untuk TP dan batas SL. Batas di kode tidak berubah.
 
 ## 5. Dari skenario ke posisi (kode, tanpa AI)
 

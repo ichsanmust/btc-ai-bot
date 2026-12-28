@@ -35,6 +35,8 @@ REPLAN_MIN_GAP_S = 900
 REVIEW_TRADES = 30           # trade tertutup sebelum pemilik diingatkan menilai metode ini
 TARGET_RR_MARGIN = 0.2       # R:R yang diminta ke AI di atas batas, karena harga masuk bergeser
 
+ENTRY_SLIP_ATR = 0.25        # cadangan geser: candle konfirmasi selalu tutup melewati confirm_price
+
 M15_CLOSE = "M15_CLOSE"
 PLAN_MOVE = "PLAN_MOVE"
 PLAN_START = "PLAN_START"
@@ -125,6 +127,8 @@ class PlannerRunner(AIRunner):
             self._report(sc, on_price(sc, price, now), now)
         if self._plan_at is None or self._busy.locked() or self.broker.active_trade() is not None:
             return
+        if any(sc.state == ARMED for sc in self.scenarios):
+            return  # menunggu candle konfirmasi: rencana baru di saat ini bisa menghapus entry yang sudah sah
         ts, ref = self._plan_at
         atr = self.market.atr1h()
         if now - ts >= REPLAN_MIN_GAP_S and _atr_ok(atr) and abs(price - ref) > REPLAN_MOVE_ATR * atr:
@@ -263,9 +267,13 @@ class PlannerRunner(AIRunner):
                                guard_reason=reason, guard_detail=detail)
                 await self._brake_notice(reason, new_brake, now, detail)
                 return False
-            self._end(sc, ENTERED, now, trade_id=trade.id)
-            for other in list(self.scenarios):
-                self._end(other, REPLACED, now, "skenario lain sudah masuk")
+            try:  # posisi sudah terbuka: gagal mencatat skenario tidak boleh menahan kabarnya
+                self._end(sc, ENTERED, now, trade_id=trade.id)
+                for other in list(self.scenarios):
+                    self._end(other, REPLACED, now, "skenario lain sudah masuk")
+            except Exception:
+                log.exception("scenario bookkeeping failed after entry #%d", trade.id)
+                self.scenarios = []
             self.publish_position()
             await self._emit([(NAME, fmt_order(trade), now, trade.id, True),
                               ("Paper Broker", fmt_filled(trade), now, trade.id, True)])
@@ -332,7 +340,11 @@ class PlannerRunner(AIRunner):
             self._trace("stage", "plan", "pass", "KEEP", now)
             self._trace("event", "ai", f"{NAME} meneruskan rencana. {d.reason}", now)
             return True
-        if d.action != "REPLACE":  # NONE, atau KEEP tanpa skenario yang masih berlaku
+        if d.action == "KEEP":  # skenarionya berakhir saat AI menjawab
+            self._trace("stage", "plan", "stop", "Skenario lama sudah berakhir", now)
+            self._activity(NAME, "Skenario lama berakhir saat AI menjawab, rencana diminta lagi", now)
+            return False
+        if d.action == "NONE":
             for sc in list(self.scenarios):
                 self._end(sc, DROPPED, now, "AI tidak melihat peluang")
             self._trace("stage", "plan", "stop", "NONE", now)
@@ -434,13 +446,15 @@ class PlannerRunner(AIRunner):
             return round(k * atr, 2) if ok else None
 
         out = {"min_net_rr": settings.min_rr, "target_net_rr": target, "atr14_1h": dist(1),
-               "sl_dist_min": dist(risk_guard.SL_MIN_ATR), "sl_dist_max": dist(risk_guard.SL_MAX_ATR),
+               "sl_dist_min": dist(risk_guard.SL_MIN_ATR), "sl_dist_max": dist(risk_guard.SL_MAX_ATR - ENTRY_SLIP_ATR),
                "zone_max_width": dist(risk_guard.ZONE_MAX_ATR),
                "tighten_min_dist": dist(risk_guard.TIGHTEN_MIN_ATR),
                "fee_pct_per_side": {"taker": fees.taker_pct, "maker": fees.maker_pct, "slippage": fees.slippage_pct}}
         if self._last_tick is not None:
             price, taker = self._last_tick[1], (fees.taker_pct + fees.slippage_pct) / 100
-            out["tp_extra_dist"] = round(price * (2 * target * taker + taker + fees.maker_pct / 100), 2)
+            slip = ENTRY_SLIP_ATR * atr if ok else 0.0  # menambah risiko dan sekaligus mengurangi jarak ke TP
+            out["tp_extra_dist"] = round(price * (2 * target * taker + taker + fees.maker_pct / 100)
+                                         + slip * (target + 1), 2)
         return out
 
     def _position(self, t: Trade, price: float, now: int) -> dict:

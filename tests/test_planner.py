@@ -358,12 +358,12 @@ async def test_switched_off_drops_scenarios_but_keeps_managing(rig, session_fact
 async def test_confirmation_does_not_wait_for_a_plan_being_written(rig):
     r, broker, ag, *_ = rig
     await ask(rig, plan(LONG), price=PRICE)
-    await r.on_tick(99_700.0, T0 + 60)
     ag.gate = asyncio.Event()
     ag.answers.append(plan(SHORT))
-    await r.on_tick(PRICE - 1.1 * ATR, T0 + Q + 9)  # 99.450: di dalam zona, gerak > 1x ATR
+    await r.on_tick(PRICE + 1.1 * ATR, T0 + Q + 9)  # zona belum disentuh, gerak > 1x ATR
     while len(ag.calls) < 2:
         await asyncio.sleep(0)
+    await r.on_tick(99_700.0, T0 + Q + 60)
     await r.on_tick(100_050.0, T0 + 2 * Q + 7)
     task = asyncio.create_task(r.on_15m_close(c15(T0 + 2 * Q + 8), T0 + 2 * Q + 8, 100_050.0))
     for _ in range(20):
@@ -430,11 +430,12 @@ async def test_the_ai_sees_net_rr_numbers_that_really_pass(rig):
     await r.on_tick(PRICE + 100, T0 + 1)
     await ask(rig, plan(LONG), price=PRICE + 100)
     rules = ag.calls[0]["status"]["risk_rules"]
-    assert rules["zone_max_width"] == ATR and rules["sl_dist_min"] == ATR / 2
+    assert rules["zone_max_width"] == ATR and rules["sl_dist_min"] == ATR / 2 and rules["sl_dist_max"] == 2.75 * ATR
     dist = LONG["confirm_price"] - LONG["stop_loss"]
     tp = LONG["confirm_price"] + rules["target_net_rr"] * dist + rules["tp_extra_dist"]
     from bot.risk_guard import net_rr
-    got = net_rr("LONG", LONG["confirm_price"], LONG["stop_loss"], tp, r.broker.fees)
+    entry = LONG["confirm_price"] + 0.25 * ATR  # candle konfirmasi tutup sejauh cadangan gesernya
+    got = net_rr("LONG", entry, LONG["stop_loss"], tp, r.broker.fees)
     assert got == pytest.approx(rules["target_net_rr"], abs=0.02)
 
 
@@ -452,3 +453,41 @@ def test_accounts_are_separate(session_factory):
     with session_factory() as s:
         assert s.get(Account, "AIP").balance == s.get(Account, "AI").balance
     assert PlannerRunner.account == "AIP"
+
+
+async def test_no_new_plan_on_a_move_while_waiting_for_confirmation(rig):
+    r, broker, ag, *_ = rig
+    await ask(rig, plan(LONG), price=PRICE)
+    await r.on_tick(PRICE - 1.1 * ATR, T0 + Q + 9)  # pullback ke zona sekaligus gerak > 1x ATR
+    await r.on_tick(PRICE - 1.1 * ATR, T0 + Q + 20)
+    await r.drain()
+    assert len(ag.calls) == 1 and r.scenarios[0].state == "ARMED"
+
+
+async def test_keep_without_a_live_scenario_asks_again(rig):
+    r, _, ag, _, _, hub, _ = rig
+    await ask(rig, plan(LONG))
+    ag.gate = asyncio.Event()
+    ag.answers.append(plan(action="KEEP"))
+    task = asyncio.create_task(r.on_15m_close([], T0 + 3608, PRICE))
+    while len(ag.calls) < 2:
+        await asyncio.sleep(0)
+    await r.on_tick(99_300.0, T0 + 3610)
+    ag.gate.set()
+    await task
+    assert r.scenarios == [] and "diminta lagi" in activity(hub)[-1]["text"]
+    ag.gate = None
+    await ask(rig, plan(LONG), now=T0 + 3608 + Q)
+    assert ag.calls[-1]["trigger"] == PLAN_START
+
+
+async def test_entry_is_announced_when_scenario_bookkeeping_fails(rig, monkeypatch):
+    r, broker, _, _, notifier, *_ = rig
+    await ask(rig, plan(LONG, SHORT))
+    await r.on_tick(99_700.0, T0 + 60)
+
+    def boom(*a, **kw):
+        raise RuntimeError("db")
+    monkeypatch.setattr(r, "_save", boom)
+    await r.on_15m_close(c15(T0 + Q + 8), T0 + Q + 8, 100_050.0)
+    assert broker.active_trade() is not None and len(notifier.sent) == 2 and r.scenarios == []

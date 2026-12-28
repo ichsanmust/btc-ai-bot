@@ -143,12 +143,17 @@ class LiveMarketView:
         self.session_factory = session_factory
         self.mmr = math.nan  # set by BotRunner
         self._atr = math.nan
+        self._atr_ts = 0  # candle 1h terbaru di balik ATR itu
 
     async def _closed(self, interval: str, n: int, now: int) -> list[Candle]:
         step = STEP[interval]
         return closed_only(await self.feed.klines(interval, now - n * step, now), step, now)
 
     def _cache_atr(self, c1h: list[Candle]) -> None:
+        """Two accounts fetch at the same time: an answer from before the hour turned must not undo a newer ATR."""
+        if c1h and c1h[-1].time < self._atr_ts:
+            return
+        self._atr_ts = c1h[-1].time if c1h else 0
         atr = atr_simple(c1h, 14)
         self._atr = atr[-1] if atr and atr[-1] is not None else math.nan
 
@@ -361,10 +366,8 @@ class BotRunner:
 
     def _brokers(self) -> list[PaperBroker]:
         """Every paper account."""
-        return self._ai_brokers() + [eng.broker for eng in self._t1_engines()]
-
-    def _ai_brokers(self) -> list[PaperBroker]:
-        return [self.ai_broker] + ([self.planner_broker] if self.planner is not None else [])
+        return [self.ai_broker, *([self.planner_broker] if self.planner is not None else []),
+                *(eng.broker for eng in self._t1_engines())]
 
     def _drop_scenarios(self, reason: str) -> None:
         """AI Perencana never acts on prices nobody watched. Must not stop the other accounts."""
@@ -507,30 +510,45 @@ class BotRunner:
                                                    "mungkin terlewat"))
         due = await self._missed_funding(last, now)
         msgs: list[tuple[str, str, int, int, str]] = []
+        planner_ok = self.planner is not None
         try:
             for c in candles:
                 while due and due[0].next_settle_ts <= c.time:
                     self._settle(due.pop(0), c.open, c.time)
                 end = min(c.time + 60, now)
-                for broker in self._ai_brokers():
-                    part = _replayable(broker, c)
-                    if part is not None:
-                        msgs += self._recovery_msgs("Paper Broker", broker.replay_candle(part, end), note)
+                part = _replayable(self.ai_broker, c)
+                if part is not None:
+                    msgs += self._recovery_msgs("Paper Broker", self.ai_broker.replay_candle(part, end), note)
                 for eng in self._t1_engines():
                     part = _replayable(eng.broker, c)
                     if part is not None:
                         msgs += self._recovery_msgs(eng.label, eng.replay_candle(part, end), note)
+                if planner_ok:  # paling akhir dan terpisah: gagalnya tidak boleh menahan akun lain
+                    try:
+                        part = _replayable(self.planner_broker, c)
+                        if part is not None:
+                            msgs += self._recovery_msgs("Paper Broker", self.planner_broker.replay_candle(part, end),
+                                                        note)
+                    except Exception:
+                        log.exception("AIP recovery failed")
+                        planner_ok = False
             for f in due if candles else ():  # jatuh di menit yang candle-nya belum ada
                 self._settle(f, candles[-1].close, now)
         finally:  # a trade closed before a failure is not replayed again, so its message goes out now
             log.info("recovery: %d 1m candles, %d events", len(candles), len(msgs))
             if msgs:
-                for eng in self.ai_engines().values():
-                    eng.publish_position()
+                for account, eng in self.ai_engines().items():
+                    try:
+                        eng.publish_position()
+                    except Exception:
+                        log.exception("%s publish failed", account)
             for actor, text_, ts, trade_id, account in msgs:
                 await self.notifier.send(text_)
                 self.hub.publish("activity", activity(actor, text_, ts, trade_id=trade_id, account=account))
                 trace_call(self.trace, "event", "order", text_.split("\n")[0], ts, account)
+            if self.planner is not None and not planner_ok:
+                await self.notifier.send(fmt_error("pemulihan akun AI Perencana gagal, SL dan TP di jeda itu mungkin "
+                                                   "terlewat"))
 
     async def _missed_funding(self, last: int, now: int) -> list[Funding]:
         """Settlements not charged yet up to `now`, oldest first, with the rates MEXC settled. Never raises: SL and

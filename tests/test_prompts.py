@@ -172,8 +172,9 @@ def test_plan_prompt_numbers_match_the_code():
     assert f"habis setelah {scenario.SCENARIO_TTL_S // 3600} jam" in PLAN_SYSTEM
     assert f"1 atau {scenario.MAX_SCENARIOS} skenario" in PLAN_SYSTEM
     assert f"({risk_guard.ZONE_MAX_ATR:g}x ATR14 1h)" in PLAN_SYSTEM
-    assert f"({risk_guard.SL_MIN_ATR:g}x sampai {risk_guard.SL_MAX_ATR:g}x ATR14 1h)" in PLAN_SYSTEM
+    assert f"batas kode {risk_guard.SL_MIN_ATR:g}x sampai {risk_guard.SL_MAX_ATR:g}x ATR14 1h)" in PLAN_SYSTEM
     assert f"minimal {risk_guard.TIGHTEN_MIN_ATR:g}x ATR14 1h" in PLAN_MANAGE_SYSTEM
+    assert "ARMED" in PLAN_SYSTEM and "+0.25R" in PLAN_MANAGE_SYSTEM
     assert broker.ADD_FRACTION == 0.5 and "setengah ukuran awal" in PLAN_MANAGE_SYSTEM
     assert f"minimal +{risk_guard.ADD_MIN_R:.1f}R, dan tidak" in PLAN_MANAGE_SYSTEM
     assert f"mengunci minimal +{risk_guard.ADD_LOCK_R}R" in PLAN_MANAGE_SYSTEM
