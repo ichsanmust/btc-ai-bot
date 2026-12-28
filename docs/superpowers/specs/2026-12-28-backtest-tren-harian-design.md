@@ -1,6 +1,6 @@
 # Backtest tren harian gabungan (TREN-1D) tanpa AI
 
-Status: Draft (2026-12-28; menunggu persetujuan pemilik, belum ada kode dan belum ada hasil yang dilihat)
+Status: Disetujui (2026-12-28; kode sedang diperiksa, backtest belum dijalankan)
 
 ## 1. Maksud
 

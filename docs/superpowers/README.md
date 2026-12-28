@@ -68,7 +68,7 @@ Bug fix:
 | 2026-12-24 | Backtest scalp tanpa AI (SWEEP dan PULLBACK) | [design](specs/2026-12-24-backtest-scalp-design.md) | — | Selesai (2026-12-24; tidak lolos: PF OOS 0,54 dan 0,60) | `b368aaf` |
 | 2026-12-26 | Akun paper keempat: re-entry dengan konfirmasi 15 menit | [design](specs/2026-12-26-paper-reentry-design.md) | — | Draft (cek cepat tidak lolos: −0,48R di 22 kasus replay, −0,09R di 1.601 kasus 2020–2025; disarankan batal, menunggu keputusan pemilik) | — |
 | 2026-12-27 | Menu Proses: keadaan bot sekarang, keterangan aturan (Setting atau kode), dan catatan pembaruan otomatis | [design](specs/2026-12-27-menu-proses-design.md) | [plan](plans/2026-12-27-menu-proses.md) | Selesai (2026-12-27; ruang kontrol 3D; VPS sejak 27 Des 12:20 WIB) | `3922b0d`..`5f17932` |
-| 2026-12-28 | Backtest tren harian gabungan (TREN-1D: breakout 20/50/100 hari, varian LONG dan LONG+SHORT, tanpa AI) | [design](specs/2026-12-28-backtest-tren-harian-design.md) | — | Draft (menunggu persetujuan pemilik) | — |
+| 2026-12-28 | Backtest tren harian gabungan (TREN-1D: breakout 20/50/100 hari, varian LONG dan LONG+SHORT, tanpa AI) | [design](specs/2026-12-28-backtest-tren-harian-design.md) | — | Disetujui (2026-12-28) | — |
 
 ## Daftar bug fix
 

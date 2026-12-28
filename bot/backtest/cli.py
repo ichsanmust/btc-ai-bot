@@ -323,6 +323,23 @@ def cmd_scalp(a, p: argparse.ArgumentParser) -> Path:
     return out
 
 
+def cmd_trend_daily(a, p: argparse.ArgumentParser) -> Path:
+    from bot.backtest.trend_daily import evaluate
+    out = _new_dir(Path(a.out), "trend-daily")
+    r = evaluate(out)
+    for name, v in {**r["variants"], "KONTROL": r["control"], "BELI-TAHAN": r["buy_hold"]}.items():
+        print(name + ("" if "passed" not in v else " LOLOS" if v["passed"] else " TIDAK LOLOS"))
+        for k in ("A", "B", "C", "all"):
+            s = v[k]
+            print(f"  {k}: total {s['total_pct']:+.1f}%, per tahun {s['cagr_pct']:+.1f}%, Sharpe {s['sharpe']:.2f}, "
+                  f"DD {s['max_dd_pct']:.1f}%, bobot {s['avg_weight']:+.2f}, ubah {s['changes']}")
+        for w in v.get("why", []):
+            print(f"  - {w}")
+    print("Terpilih:", r["picked"] or "tidak ada")
+    print(out)
+    return out
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m bot.backtest", description="Backtest strategi tanpa AI")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -351,6 +368,8 @@ def build_parser() -> argparse.ArgumentParser:
     al.add_argument("--out", default=str(OUT))
     sc = sub.add_parser("scalp", help="uji scalp SWEEP dan PULLBACK (sweep IS, lalu OOS sekali)")
     sc.add_argument("--out", default=str(OUT))
+    td = sub.add_parser("trend-daily", help="uji tren harian gabungan 20/50/100 hari, LONG dan LONG+SHORT")
+    td.add_argument("--out", default=str(OUT))
     return p
 
 
@@ -358,7 +377,7 @@ def main(argv: list[str] | None = None):
     p = build_parser()
     a = p.parse_args(argv)
     commands = {"run": cmd_run, "sweep": cmd_sweep, "report": cmd_report, "parity": cmd_parity,
-                "alt-data": cmd_alt_data, "alt-run": cmd_alt_run, "scalp": cmd_scalp}
+                "alt-data": cmd_alt_data, "alt-run": cmd_alt_run, "scalp": cmd_scalp, "trend-daily": cmd_trend_daily}
     return commands[a.cmd](a, p)
 
 
