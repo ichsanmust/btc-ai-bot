@@ -1,5 +1,5 @@
-"""BotRunner: the process-level loop driving both paper accounts live (market data, timers, restart
-recovery, funding, feed health) plus LiveMarketView, the Market Context source for the AI account."""
+"""BotRunner: the process-level loop driving every paper account live (market data, timers, restart
+recovery, funding, feed health) plus LiveMarketView, the Market Context source for the AI accounts."""
 from __future__ import annotations
 
 import asyncio
@@ -13,6 +13,7 @@ from sqlalchemy import text
 from bot import env_settings, rules
 from bot.broker import BrokerEvent, FeeConfig, PaperBroker
 from bot.engine.ai_runner import AIRunner
+from bot.engine.planner import PlannerRunner
 from bot.engine.spike import COOLDOWN_S, N_15M, spike_signal
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub, activity
@@ -25,7 +26,7 @@ from bot.models import Account, EquitySnapshot, OISnapshot, Trade
 from bot.notifier import Notifier, fmt_closed, fmt_error, fmt_expired, fmt_filled, fmt_spike
 from bot.performance import resolve_counterfactuals
 from bot.process_log import ProcessLog, trace_call
-from bot.settings_store import get_state, set_state
+from bot.settings_store import get_state, load_settings, set_state
 from bot.timeutil import next_boundary
 
 log = logging.getLogger(__name__)
@@ -34,6 +35,7 @@ H = 3600
 HOLE_WINDOW = 260  # candle terbaru yang harus lengkap sebelum AI ditanya
 N_4H, N_1D = 260, 30  # candles requested: >= 250 closed (T1 levels) / >= 20 closed
 N_5M = 30  # volume_spike needs 21 closed 5m candles
+N_PLAN_15M = 3  # candle 15m untuk konfirmasi skenario: cukup yang baru tutup
 N_ATR = 30  # ATR14(1h) needs 15 closed 1h candles
 OI_EVERY = 300
 OI_WINDOW = 4 * H
@@ -50,7 +52,7 @@ FUNDING_TIMEOUT_S = 15  # mengambil riwayat funding saat pemulihan
 FUNDING_LOOKBACK_S = 8 * H  # jarak antar funding paling lama di MEXC
 HOLE_TRIES = 3  # candle 1 menit yang bolong diminta ulang, lalu dilewati dengan peringatan
 _TF_NAME = {v: k for k, v in TF.items()}
-_TASK_JOB = {"AI hour close": "1h", "AI 5m close": "5m"}  # tugas latar yang dimulai sebuah pekerjaan berkala
+_TASK_JOB = {"AI hour close": "1h", "AI 5m close": "5m", "AI Perencana 15m": "15m"}  # tugas latar yang dimulai sebuah pekerjaan berkala
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,9 @@ JOBS = (
     Job("5m", 300, "_five_min_step", 5, "Cek volume",
         "Saat ada posisi AI, volume 5 menit yang melonjak memanggil Position Manager lebih cepat, bila harganya "
         "melawan posisi."),
+    Job("15m", 900, "_planner_step", 8, "AI Perencana",
+        "Skenario diperiksa terhadap candle 15 menit yang baru tutup, posisi AI Perencana dinilai, dan rencana baru "
+        "diminta tiap jam."),
     Job("spike", 900, "_spike_step", 10, "Cek lonjakan harga",
         "Mengirim notifikasi bila harga bergerak sangat cepat. Tidak membuka order."),
     Job("funding", 60, "_funding_step", 1, "Funding",
@@ -84,6 +89,7 @@ JOBS = (
         "Menghitung hasil trade seandainya Position Manager tidak mengubahnya."),
 )
 QUIET_JOB_S = 900  # pekerjaan yang lebih sering dari ini masuk daftar kejadian hanya bila gagal
+IDLE = object()  # hasil langkah yang memang tidak punya pekerjaan: tidak masuk daftar kejadian
 PENDING = object()  # hasil langkah yang meneruskan kerjanya ke tugas latar: dicatat saat tugas itu selesai
 
 
@@ -177,7 +183,8 @@ class BotRunner:
     def __init__(self, env, session_factory, feed: MarketFeed, market: LiveMarketView, ai: AIRunner,
                  t1: T1Baseline, ai_broker: PaperBroker, t1_broker: PaperBroker, notifier: Notifier,
                  hub: EventHub, t1l: T1Baseline | None = None, t1l_broker: PaperBroker | None = None,
-                 trace: ProcessLog | None = None):
+                 trace: ProcessLog | None = None, planner: PlannerRunner | None = None,
+                 planner_broker: PaperBroker | None = None):
         self.env = env
         self.session_factory = session_factory
         self.feed = feed
@@ -188,6 +195,8 @@ class BotRunner:
         self.t1_broker = t1_broker
         self.t1l = t1l  # T1-LONG (akun T1L), opsional
         self.t1l_broker = t1l_broker
+        self.planner = planner  # AI Perencana (akun AIP), opsional
+        self.planner_broker = planner_broker
         self.notifier = notifier
         self.hub = hub
         self.trace = trace if trace is not None else ProcessLog()
@@ -209,7 +218,8 @@ class BotRunner:
         self._gap_task: asyncio.Task | None = None  # celah harga sedang diperiksa
         self._held: list[tuple[float, int]] = []  # harga yang datang selama itu
         self._waiters: list[asyncio.Future] = []  # langkah yang menunggu harga live berikutnya
-        self.ai.wait_price = self.wait_price
+        for eng in self.ai_engines().values():
+            eng.wait_price = self.wait_price
         self._pub_ts = 0
         self._stopping = False
         self._stop_in_gap = False
@@ -220,7 +230,7 @@ class BotRunner:
         for key, value in changes.items():
             if key not in env_settings.RESTART:
                 setattr(env, key, value)
-        for broker in (self.ai_broker, *(eng.broker for eng in self._t1_engines())):
+        for broker in self._brokers():
             broker.fees = FeeConfig(env.taker_fee_pct, env.maker_fee_pct, env.slippage_pct)
         self.notifier.configure(env.telegram_bot_token, env.telegram_chat_id)
 
@@ -255,6 +265,7 @@ class BotRunner:
                 self._spawn(self._four_hour_step(now), "4h")
         else:  # level T1 baru menunggu celahnya diperiksa dengan level lama
             self._spawn(self._four_hour_step(now), "4h")
+        self._drop_scenarios("bot dimulai ulang")
         self.sync_rules(now)
         self._loops = [asyncio.create_task(self.stream.run())]
         self._loops += [asyncio.create_task(self._every(j.name, j.every, getattr(self, j.step), j.delay)) for j in JOBS]
@@ -292,12 +303,14 @@ class BotRunner:
         for task in list(self._tasks):
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
-        await self.ai.cancel()
+        for eng in self.ai_engines().values():
+            await eng.cancel()
         await self.notifier.close()
 
     async def _drain_all(self) -> None:
         await self._drain_tasks()
-        await self.ai.drain()
+        for eng in self.ai_engines().values():
+            await eng.drain()
 
     async def _drain_tasks(self) -> None:
         while self._tasks:
@@ -333,14 +346,34 @@ class BotRunner:
                 log.exception("%s loop failed", name)
                 result = False
             if result is not PENDING:
-                self._job_done(name, result is not False)
+                self._job_done(name, result is not False, quiet=result is IDLE)
 
-    def _job_done(self, name: str, ok: bool) -> None:
+    def _job_done(self, name: str, ok: bool, quiet: bool = False) -> None:
         now = _now()
         trace_call(self.trace, "job", name, now, ok)
         job = next((j for j in JOBS if j.name == name), None)
-        if job is not None and (job.every >= QUIET_JOB_S or not ok):
+        if job is not None and not quiet and (job.every >= QUIET_JOB_S or not ok):
             trace_call(self.trace, "event", "job", f"{job.label} {'selesai' if ok else 'gagal'}", now)
+
+    def ai_engines(self) -> dict[str, AIRunner]:
+        """Accounts traded by an AI, by account code."""
+        return {"AI": self.ai} | ({"AIP": self.planner} if self.planner is not None else {})
+
+    def _brokers(self) -> list[PaperBroker]:
+        """Every paper account."""
+        return self._ai_brokers() + [eng.broker for eng in self._t1_engines()]
+
+    def _ai_brokers(self) -> list[PaperBroker]:
+        return [self.ai_broker] + ([self.planner_broker] if self.planner is not None else [])
+
+    def _drop_scenarios(self, reason: str) -> None:
+        """AI Perencana never acts on prices nobody watched. Must not stop the other accounts."""
+        if self.planner is None:
+            return
+        try:
+            self.planner.drop_scenarios(reason, _now())
+        except Exception:
+            log.exception("dropping scenarios failed")
 
     def _t1_engines(self) -> list[T1Baseline]:
         return [self.t1] + ([self.t1l] if self.t1l is not None else [])
@@ -372,7 +405,7 @@ class BotRunner:
                     set_state(s, "last_tick_ts", now)
             except Exception:
                 log.exception("last_tick_ts write failed")
-        for name, handler in (("AI", self.ai.on_tick), *self._t1_ticks()):
+        for name, handler in (*((k, eng.on_tick) for k, eng in self.ai_engines().items()), *self._t1_ticks()):
             try:
                 await handler(price, now)
             except Exception:
@@ -410,7 +443,9 @@ class BotRunner:
                 fut.cancel() if cancel else fut.set_result(None)
 
     def _start_gap(self, last: int | None, note: str) -> None:
-        self.ai.gaps += 1
+        for eng in self.ai_engines().values():
+            eng.gaps += 1
+        self._drop_scenarios("data harga putus")
         self._gap_task = asyncio.create_task(self._fill_gap(last, note))
 
     async def _fill_gap(self, last: int | None, note: str) -> None:
@@ -471,15 +506,16 @@ class BotRunner:
                 await self.notifier.send(fmt_error("sebagian candle 1 menit tidak tersedia, SL dan TP di menit itu "
                                                    "mungkin terlewat"))
         due = await self._missed_funding(last, now)
-        msgs: list[tuple[str, str, int, int]] = []
+        msgs: list[tuple[str, str, int, int, str]] = []
         try:
             for c in candles:
                 while due and due[0].next_settle_ts <= c.time:
                     self._settle(due.pop(0), c.open, c.time)
                 end = min(c.time + 60, now)
-                part = _replayable(self.ai_broker, c)
-                if part is not None:
-                    msgs += self._recovery_msgs("Paper Broker", self.ai_broker.replay_candle(part, end), note)
+                for broker in self._ai_brokers():
+                    part = _replayable(broker, c)
+                    if part is not None:
+                        msgs += self._recovery_msgs("Paper Broker", broker.replay_candle(part, end), note)
                 for eng in self._t1_engines():
                     part = _replayable(eng.broker, c)
                     if part is not None:
@@ -489,11 +525,12 @@ class BotRunner:
         finally:  # a trade closed before a failure is not replayed again, so its message goes out now
             log.info("recovery: %d 1m candles, %d events", len(candles), len(msgs))
             if msgs:
-                self.ai.publish_position()
-            for actor, text_, ts, trade_id in msgs:
+                for eng in self.ai_engines().values():
+                    eng.publish_position()
+            for actor, text_, ts, trade_id, account in msgs:
                 await self.notifier.send(text_)
-                self.hub.publish("activity", activity(actor, text_, ts, trade_id=trade_id))
-                trace_call(self.trace, "event", "order", text_.split("\n")[0], ts)
+                self.hub.publish("activity", activity(actor, text_, ts, trade_id=trade_id, account=account))
+                trace_call(self.trace, "event", "order", text_.split("\n")[0], ts, account)
 
     async def _missed_funding(self, last: int, now: int) -> list[Funding]:
         """Settlements not charged yet up to `now`, oldest first, with the rates MEXC settled. Never raises: SL and
@@ -515,7 +552,7 @@ class BotRunner:
         return got + [f for f in fallback if all(f.next_settle_ts != g.next_settle_ts for g in got)]
 
     def _recovery_msgs(self, actor: str, events: list[BrokerEvent],
-                       note: str) -> list[tuple[str, str, int, int]]:
+                       note: str) -> list[tuple[str, str, int, int, str]]:
         """Synchronous snapshot of each event's message, marked with `note` (why it is late)."""
         out = []
         for ev in events:
@@ -530,7 +567,7 @@ class BotRunner:
                 msg = fmt_closed(t, balance=balance)
             else:
                 msg = f"{ev.kind} @ {ev.price:.1f}"
-            out.append((actor, f"{msg}\n{note}", ev.ts, t.id))
+            out.append((actor, f"{msg}\n{note}", ev.ts, t.id, t.account))
         return out
 
     # ---- timed steps -----------------------------------------------------
@@ -553,6 +590,11 @@ class BotRunner:
                 now = max(now, _now())
             if self.ai.gaps == gaps:
                 break  # harga tidak putus selama menunggu, jadi ATR masih baru
+        if self.planner is not None:
+            try:  # sebelum akun AI, yang bisa menunggu jawaban lama
+                await self.planner.on_hour_trail(now)
+            except Exception:
+                log.exception("AI Perencana trailing failed")
         await self.ai.on_hour_close(now, self.price)
 
     async def _four_hour_step(self, now: int, tries: int = ARM_TRIES, wait: bool = True) -> bool:
@@ -588,6 +630,28 @@ class BotRunner:
             return False
         c5 = closed_only(await self.feed.klines("Min5", now - N_5M * 300, now), 300, now)
         self._spawn(self.ai.on_5m_close(c5, now, self.price), "AI 5m close")
+        return PENDING
+
+    async def _planner_step(self, now: int):
+        """AI Perencana: the 15m candle that just closed, then its position or a new plan (in the background)."""
+        if self.planner is None:
+            return IDLE
+        if self.price is None:
+            return False
+        with self.session_factory() as s:
+            settings = load_settings(s)
+        if not (settings.bot_enabled and settings.planner_enabled) and self.planner_broker.active_trade() is None:
+            self._drop_scenarios("AI Perencana sedang dimatikan")
+            return IDLE
+        c15: list[Candle] = []
+        if self.planner.scenarios:
+            try:
+                c15 = await fetch_closed(self.feed, "Min15", N_PLAN_15M, now, CONTEXT_TRIES)
+            except Exception:  # tidak ada yang bisa dikonfirmasi, tetapi posisi dan rencana tetap diurus
+                log.exception("15m candles for AI Perencana failed")
+        if await self.wait_price():
+            now = max(now, _now())
+        self._spawn(self.planner.on_15m_close(c15, now, self.price), "AI Perencana 15m")
         return PENDING
 
     async def _spike_step(self, now: int) -> None:
@@ -632,11 +696,11 @@ class BotRunner:
             done = get_state(s, "funding_settled_ts") or 0
             if f.next_settle_ts > done:
                 self.ai_broker.apply_funding(f.rate, price, now, f.next_settle_ts)
-                for eng in self._t1_engines():
+                for broker in self._brokers()[1:]:
                     try:  # gagal di satu akun: lewati akun itu, jangan ulang (dobel) funding akun lain
-                        eng.broker.apply_funding(f.rate, price, now, f.next_settle_ts)
+                        broker.apply_funding(f.rate, price, now, f.next_settle_ts)
                     except Exception:
-                        log.exception("%s funding failed", eng.account)
+                        log.exception("%s funding failed", broker.account)
                 set_state(s, "funding_settled_ts", f.next_settle_ts)
                 log.info("funding %.6f applied at %d", f.rate, f.next_settle_ts)
 
@@ -661,12 +725,13 @@ class BotRunner:
     async def _equity_step(self, now: int) -> bool | None:
         if self.price is None:
             return False
+        unreal = {}  # dibaca sebelum transaksi dibuka: tiap broker memakai sesinya sendiri
+        for broker in self._brokers():
+            t = broker.active_trade()
+            unreal[broker.account] = broker.unrealized_r(t, self.price) * t.risk_usdt if t is not None else 0.0
         with self.session_factory() as s:
-            for broker in (self.ai_broker, *(eng.broker for eng in self._t1_engines())):
-                t = broker.active_trade()
-                unreal = broker.unrealized_r(t, self.price) * t.risk_usdt if t is not None else 0.0
-                s.add(EquitySnapshot(ts=now, account=broker.account,
-                                     balance=s.get(Account, broker.account).balance, unrealized=unreal))
+            for account, value in unreal.items():
+                s.add(EquitySnapshot(ts=now, account=account, balance=s.get(Account, account).balance, unrealized=value))
             s.commit()
 
     async def _counterfactual_step(self, now: int) -> None:

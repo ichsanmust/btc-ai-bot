@@ -76,3 +76,10 @@ def test_removed_cycle_setting_left_in_db_is_ignored(session):
     session.add(Setting(key="cycle_alert_telegram", value="true"))
     session.commit()
     assert not hasattr(load_settings(session), "cycle_alert_telegram")
+
+
+def test_planner_is_off_by_default(session):
+    assert load_settings(session).planner_enabled is False
+    assert save_settings(session, {"planner_enabled": True}).planner_enabled is True
+    with pytest.raises(ValueError):
+        save_settings(session, {"planner_enabled": 1})

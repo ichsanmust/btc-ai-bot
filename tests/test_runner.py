@@ -89,7 +89,7 @@ class RecAI:
         self.calls.append(("position",))
 
 
-def make_runner(session_factory, ai=None, ai_broker=None, with_t1l=False):
+def make_runner(session_factory, ai=None, ai_broker=None, with_t1l=False, planner=None, planner_broker=None):
     env = Env(_env_file=None, liq_buffer_pct=0.2, mmr_fallback=0.004)
     feed, notifier, hub = FakeFeed(), RecNotifier(), RecHub()
     market = LiveMarketView(feed, session_factory)
@@ -101,7 +101,7 @@ def make_runner(session_factory, ai=None, ai_broker=None, with_t1l=False):
         t1l_broker = PaperBroker("T1L", session_factory, FEES)
         t1l = T1Baseline(session_factory, t1l_broker, notifier, hub, lambda: market.mmr, env, long_only=True)
     r = BotRunner(env, session_factory, feed, market, ai or RecAI(), t1, ai_broker, t1_broker, notifier, hub,
-                  t1l, t1l_broker)
+                  t1l, t1l_broker, planner=planner, planner_broker=planner_broker)
     return r, feed, notifier, hub
 
 
@@ -529,7 +529,7 @@ async def test_hour_job_without_price_is_not_a_success(session_factory):
 async def test_job_list_matches_steps_and_schedule(session_factory):
     r, *_ = make_runner(session_factory)
     assert [(j.name, j.every, j.delay) for j in runner_mod.JOBS] == [
-        ("1h", 3600, 5), ("4h", 14400, 5), ("5m", 300, 5), ("spike", 900, 10), ("funding", 60, 1), ("feed", 5, 0),
+        ("1h", 3600, 5), ("4h", 14400, 5), ("5m", 300, 5), ("15m", 900, 8), ("spike", 900, 10), ("funding", 60, 1), ("feed", 5, 0),
         ("oi", 300, 5), ("equity", 3600, 10), ("counterfactual", 3600, 60)]
     assert all(callable(getattr(r, j.step)) and j.label and j.info for j in runner_mod.JOBS)
 
