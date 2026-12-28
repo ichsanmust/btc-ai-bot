@@ -232,9 +232,9 @@ RULES: tuple[Rule, ...] = (
           lambda: (f"tiap jam, atau saat harga bergerak lebih dari {_num(planner.REPLAN_MOVE_ATR)}\u00d7 ATR 1 jam, jeda "
                    f"{_num(planner.REPLAN_MIN_GAP_S / 60)} menit"),
           "Rencana hanya diminta saat akun ini tidak punya posisi. Gerak harga tidak meminta rencana baru selama ada "
-          "skenario yang menunggu konfirmasi. Setelah bot mulai atau harga putus, rencana diminta "
+          "skenario yang menunggu konfirmasi, dan jawabannya dibuang bila zona tersentuh saat AI menjawab. Setelah bot mulai atau harga putus, rencana diminta "
           "pada batas 15 menit berikutnya. Bila ada posisi, AI dipanggil tiap 15 menit untuk mengelolanya.",
-          covers=("planner.REPLAN_MOVE_ATR", "planner.REPLAN_MIN_GAP_S")),
+          covers=("planner.REPLAN_MOVE_ATR", "planner.REPLAN_MIN_GAP_S"), reasons=("scenario_armed",)),
     _code("plan_risk", PLAN, "Risiko per trade", lambda: f"{_num(planner.PLAN_RISK_PCT)}% saldo",
           "Terpisah dari Setting akun AI. Maks leverage, Min R:R, dan maks lama posisi mengikuti Setting.",
           covers=("planner.PLAN_RISK_PCT",)),

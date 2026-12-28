@@ -80,7 +80,7 @@ class ProcessLog:
         self._publish({"job": {"name": name, "last_ts": now, "ok": ok}})
 
     def event(self, kind: str, text: str, now: int, account: str | None = None) -> None:
-        """kind: job | ai | rule | order | setting. account: whose event it is, None when it is nobody's."""
+        """kind: job | ai | rule | order | setting | scenario (its own row even when a run covers its time). account: whose event it is, None when it is nobody's."""
         ev = {"kind": kind, "text": text, "ts": now, "account": account}
         with self._lock:
             self._events.appendleft(ev)

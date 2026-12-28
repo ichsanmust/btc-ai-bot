@@ -183,7 +183,7 @@ class PlannerRunner(AIRunner):
             EXPIRED: ("kedaluwarsa", "waktunya habis"),
         }[new]
         self._save(sc, now, reason)
-        self._activity(NAME, f"{describe(sc)}: {text}", now)
+        self._activity(NAME, f"{describe(sc)}: {text}", now, kind="scenario")
 
     def drop_scenarios(self, reason: str, now: int) -> None:
         """Forget every live scenario, also those a previous run left in the database, and ask for a new plan at the
@@ -198,7 +198,7 @@ class PlannerRunner(AIRunner):
             s.commit()
         if had or n:
             self.publish_plan()
-            self._activity(NAME, f"Skenario dihapus: {reason}", now)
+            self._activity(NAME, f"Skenario dihapus: {reason}", now, kind="scenario")
 
     def scenario_list(self, now: int) -> list[dict]:
         """For the prompt and the web pages."""
@@ -264,7 +264,7 @@ class PlannerRunner(AIRunner):
                 self._end(sc, REJECTED, now, reason)
                 self._activity("Risk Guard", "\n".join([f"{NAME} {sc.side}: entry skenario ditolak",
                                                        *guard_lines(reason, detail)]), now, "warn",
-                               guard_reason=reason, guard_detail=detail)
+                               guard_reason=reason, guard_detail=detail, kind="scenario" if quiet else None)
                 await self._brake_notice(reason, new_brake, now, detail)
                 return False
             try:  # posisi sudah terbuka: gagal mencatat skenario tidak boleh menahan kabarnya
@@ -309,7 +309,7 @@ class PlannerRunner(AIRunner):
             return True
         self._trace("stage", "brake", "pass", "Lolos", now)
         self._trace("stage", "data", "run", "", now)
-        gaps = self.gaps
+        gaps, waiting = self.gaps, [sc for sc in self.scenarios if sc.state == scenario.WAITING]
         context = await self._context(self.entry_agent, "PLAN", trigger, now)
         self._trace("stage", "data", "pass", "Lengkap", now)
         with self.session_factory() as s:
@@ -327,6 +327,8 @@ class PlannerRunner(AIRunner):
             return False
         late = self._off() or ("price_gap" if self.gaps != gaps else None) \
             or ("trade_active" if self.broker.active_trade() is not None else None)
+        if late is None and trigger == PLAN_MOVE and d.action != "KEEP" and any(sc.state == ARMED for sc in waiting):
+            late = "scenario_armed"  # AI belum tahu zonanya sudah disentuh
         if late is not None:
             self.entry_agent.mark(did, "REJECTED", late)
             self._trace("stage", "plan", "stop", _guard_text(late, None), now)
@@ -388,7 +390,7 @@ class PlannerRunner(AIRunner):
         for sc, reason, detail in rejected:
             self._activity("Risk Guard", "\n".join([f"{NAME}: skenario {describe(sc)} ditolak",
                                                    *guard_lines(reason, detail)]), now, "warn",
-                           guard_reason=reason, guard_detail=detail)
+                           guard_reason=reason, guard_detail=detail, kind="scenario")
 
     # ---- position --------------------------------------------------------
     def _apply(self, trade_id: int, d, did: int, trigger: str, price: float,

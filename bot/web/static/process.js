@@ -23,7 +23,7 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const HEADLINE_LABEL = { load: "Memuat", problem: "Masalah", ai: "AI menjawab", off: "Nonaktif", blocked: "Ditahan",
   position: "Posisi terbuka", order: "Order menunggu", wait: "Menunggu" };
 const STAGE_LABEL = { wait: "Menunggu", run: "Berjalan", pass: "Lolos", stop: "Berhenti", skip: "Dilewati" };
-const EVENT_LABEL = { job: "Jadwal", ai: "AI", rule: "Aturan", order: "Order", setting: "Setting" };
+const EVENT_LABEL = { job: "Jadwal", ai: "AI", rule: "Aturan", order: "Order", scenario: "Skenario", setting: "Setting" };
 const SOURCE_LABEL = { setting: "Setting", code: "Kode", ai: "Kode, dinilai AI" };
 const AI_STAGES = ["entry", "plan", "manage"];
 const LOADING = { state: "load", title: "Memuat\u2026", detail: "", next_ts: null };
@@ -41,6 +41,7 @@ const view = {
   both: true,       // pengambilan berikutnya memuat kedua akun
   live: { AI: null, AIP: null },   // {account, kind, trigger, started_ts, ended_ts, stages: [{id, name, state, text, ts}]}
   names: { AI: null, AIP: null },  // urutan dan nama tahap tiap akun, dari API
+  busyMsgs: { AI: 0, AIP: 0 },     // jumlah pesan `process`: jawaban API yang tersusul tidak mengubah busy
   busy: { AI: null, AIP: null },   // pemanggilan AI yang sedang berjalan
   runs: new Map(),  // run yang sudah selesai, untuk linimasa
   events: [],       // dari server, terbaru dulu
@@ -562,12 +563,13 @@ const traced = messageTracker();
 const fetchAccount = (account) => api(`/api/process?account=${account}`);
 
 /** Simpan run dan keadaan sibuk satu akun dari jawaban API. */
-function absorb(data, stale) {
+function absorb(data, stale, msgs) {
   const account = data.account;
   const run = data.run && { ...data.run, account };
   if (run) view.names[account] = run.stages.map(({ id, name }) => ({ id, name }));
   view.live[account] = pickRun(view.live[account], run, stale);
   rememberRun(view.runs, run, MAX_RUNS);
+  if (msgs[account] !== view.busyMsgs[account]) return;
   if (data.headline.state === "ai") view.busy[account] ??= { agent: null, started_ts: null };
   else if (data.headline.state !== "problem") view.busy[account] = null;  // "problem" menutupi keadaan AI
 }
@@ -576,6 +578,7 @@ async function refetch() {
   const mine = ++seq;
   fetchedAt = Date.now();
   const overtaken = traced.since();
+  const msgs = { ...view.busyMsgs };
   const both = view.both || !view.account;
   let data;
   let other = null;
@@ -603,8 +606,8 @@ async function refetch() {
   view.offset = data.now - Date.now() / 1000;
   view.lastData = data.now;
   const stale = overtaken();
-  if (other) absorb(other, stale);
-  absorb(data, stale);
+  if (other) absorb(other, stale, msgs);
+  absorb(data, stale, msgs);
   if (stale) refetchSoon();
   view.events = data.events;
   view.price = data.position?.price ?? view.price;
@@ -697,6 +700,10 @@ function onMessage({ type, data }) {
   }
   const message = type === "trace" && (data.run || data.stage);
   if (message && (!view.account || message.account === view.account)) traced.note();
+  if (type === "process") {
+    view.busyMsgs[data.account] += 1;
+    view.busy[data.account] = data.ai;
+  }
   if (!view.data) return;
   view.lastData = serverNow();
   if (type === "tick") {
@@ -709,7 +716,6 @@ function onMessage({ type, data }) {
   } else if (type === "trace") {
     onTrace(data);
   } else if (type === "process") {
-    view.busy[data.account] = data.ai;
     view.scene?.setBusy(aiBusy());  // judul keadaan menyusul lewat ambil ulang
     renderLiveRow();
     refetchSoon();

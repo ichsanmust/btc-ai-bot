@@ -1,6 +1,6 @@
 # AI Perencana: akun paper keempat dengan AI yang lebih aktif
 
-Status: Sedang dikerjakan (disetujui pemilik 2026-12-28; Task 8–11)
+Status: Selesai dikerjakan 2026-12-28 (`45d8b6b` dan commit berikutnya di `feat/ai-perencana`), menunggu persetujuan merge; belum aktif
 
 ## 1. Maksud
 
@@ -43,7 +43,7 @@ Pemilik memilih B pada 2026-12-28, di akun paper terpisah.
 
 Hanya saat akun tidak punya posisi dan tidak ditahan batas di §7:
 1. Setiap candle 1h tutup.
-2. Saat harga bergerak lebih dari 1× ATR 1h sejak rencana terakhir, minimal 15 menit setelah rencana itu. Tidak berlaku selama ada skenario Siap, supaya entry yang sudah sah tidak terhapus (temuan review 28 Des).
+2. Saat harga bergerak lebih dari 1× ATR 1h sejak rencana terakhir, minimal 15 menit setelah rencana itu. Tidak berlaku selama ada skenario Siap, supaya entry yang sudah sah tidak terhapus. Bila zona tersentuh saat AI sedang menjawab pemicu ini, jawabannya dibuang (temuan review 28 Des).
 3. Pada batas 15 menit berikutnya setelah bot start atau setelah harga putus lebih dari 60 detik.
 
 ### 4.2 Yang dilihat AI

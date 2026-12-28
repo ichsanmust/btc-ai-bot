@@ -491,3 +491,19 @@ async def test_entry_is_announced_when_scenario_bookkeeping_fails(rig, monkeypat
     monkeypatch.setattr(r, "_save", boom)
     await r.on_15m_close(c15(T0 + Q + 8), T0 + Q + 8, 100_050.0)
     assert broker.active_trade() is not None and len(notifier.sent) == 2 and r.scenarios == []
+
+
+@pytest.mark.parametrize("action", ["REPLACE", "NONE"])
+async def test_answer_to_a_move_is_dropped_when_the_zone_was_touched_meanwhile(rig, action):
+    r, _, ag, *_ = rig
+    await ask(rig, plan(LONG), price=PRICE)
+    ag.gate = asyncio.Event()
+    ag.answers.append(plan(SHORT) if action == "REPLACE" else plan(action="NONE"))
+    await r.on_tick(PRICE + 1.1 * ATR, T0 + Q + 9)  # gerak menjauh: AI ditanya, skenario masih menunggu zona
+    while len(ag.calls) < 2:
+        await asyncio.sleep(0)
+    await r.on_tick(99_700.0, T0 + Q + 20)
+    ag.gate.set()
+    await r.drain()
+    assert [(sc.side, sc.state) for sc in r.scenarios] == [("LONG", "ARMED")]
+    assert ag.marks[2] == ("REJECTED", "scenario_armed")

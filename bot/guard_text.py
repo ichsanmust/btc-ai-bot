@@ -36,6 +36,7 @@ GUARD_REASON_ID = {
     "add_after_partial": "posisi yang sudah ditutup sebagian tidak boleh ditambah",
     "planner_stop": "total hasil AI Perencana sudah mencapai batas berhenti",
     "planner_disabled": "AI Perencana sedang dimatikan di Setting",
+    "scenario_armed": "harga sudah masuk zona saat AI menjawab, jadi skenario lama tetap menunggu konfirmasi",
     "price_gap": "data harga sempat putus saat AI menjawab, jadi jawabannya sudah basi",
 }
 
