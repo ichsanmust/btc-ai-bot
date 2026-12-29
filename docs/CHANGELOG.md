@@ -27,6 +27,10 @@ git log --oneline -- bot/risk_guard.py
 
 ## 2026-12-29
 
+### Perbaikan bug
+
+- `2ffcd49` Bot menunggu jawaban AI sampai 120 detik (sebelumnya 60) kecuali thinking dimatikan, supaya rencana AI Perencana tidak gagal saat Haiku berpikir lama. Detail: [batas-tunggu-ai](superpowers/fixes/2026-12-29-batas-tunggu-ai.md). Deploy: belum
+
 ### Fitur
 
 - `a37fbc9` Menu Proses: tombol "Nama" di Ruang kontrol untuk menampilkan atau menyembunyikan nama di samping bulatan. Bawaan mati dan pilihannya diingat di browser itu; keterangan warna di bawah gambar tetap tampil (hanya tampilan, perilaku bot tidak berubah). Deploy: VPS 29 Des 08:04
