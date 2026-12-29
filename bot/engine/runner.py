@@ -426,8 +426,11 @@ class BotRunner:
             self._pub_ts = now
             self.hub.publish("tick", {"price": price, "ts": now})
 
-    async def on_blind(self, last: int, now: int) -> None:
-        """The deal stream missed last..now while REST prices kept coming. The next price starts the check."""
+    async def on_blind(self, last: int, now: int, resumed: bool = False) -> None:
+        """The deal stream missed last..now while REST prices kept coming. The next price starts the check, also
+        during a retry delay when the stream has just resumed."""
+        if resumed:
+            self._blind_next = 0
         last -= CLOCK_SLACK_S
         self._blind_from = last if self._blind_from is None else min(self._blind_from, last)
         self._blind_to = max(self._blind_to, now)
@@ -761,7 +764,7 @@ class BotRunner:
         if self.price is None:
             return False
         if not self.synced():
-            if not self._blind_run:
+            if self._gap_task is None or not self._blind_run:
                 return False
             await self.wait_price()  # pemeriksaan singkat, bukan harga yang putus
             now = max(now, _now())

@@ -159,13 +159,13 @@ def parse_kline_message(payload: dict) -> tuple[str, Candle] | None:
 
 class FeedStream:
     """Live prices come from the deal stream, so a wick between two tickers (2-4 s apart) still reaches SL and TP.
-    The ticker only fills in when no deal arrives. `on_blind(last, now)` reports a stretch the deal stream missed
-    (WS down): REST prices are only samples of it."""
+    The ticker only fills in when no deal arrives. `on_blind(last, now, resumed)` reports a stretch the deal stream
+    missed (WS down): REST prices are only samples of it. `resumed`: deals are back."""
 
     def __init__(self, ws_url: str, rest: MarketFeed,
                  on_price: Callable[[float, int], Awaitable[None]],
                  on_kline: Callable[[str, Candle], Awaitable[None]], poll_seconds: float = 5,
-                 on_blind: Callable[[int, int], Awaitable[None]] | None = None):
+                 on_blind: Callable[..., Awaitable[None]] | None = None):
         self._url, self._rest = ws_url, rest
         self._on_price, self._on_kline, self._on_blind = on_price, on_kline, on_blind
         self._poll = poll_seconds
@@ -176,26 +176,26 @@ class FeedStream:
         self._last_price: float | None = None
         self.seen_ts = 0  # every deal up to here was seen, or its stretch was reported as blind
         self._blind_ts = 0  # end of the last reported stretch
+        self._new_session = False  # nothing reported yet since this connection started
         self._resuming = False  # the next deal is the first one after a blind stretch
 
     async def _price(self, price: float, ts: int) -> None:
         self.last_tick_ts, self._last_price = ts, price
         await self._on_price(price, ts)
 
-    async def _blind(self, now: int) -> None:
+    async def _blind(self, now: int, resumed: bool = False) -> None:
         if self._on_blind is not None and self.seen_ts:
-            await self._on_blind(min(self.seen_ts, now), now)
+            await self._on_blind(min(self.seen_ts, now), now, resumed)
         self.seen_ts = max(self.seen_ts, now)
-        self._blind_ts, self._resuming = now, True
+        self._blind_ts, self._resuming, self._new_session = now, not resumed, False
 
     async def _deals(self, deals: list[tuple[float, int]]) -> None:
-        self.ws_tick_at = self._deal_at = time.time()
         if self._resuming:  # a stuck socket delivers old deals first; their candles are checked already
             deals = [d for d in deals if d[1] >= self._blind_ts - CLOCK_SLACK_S]
             if not deals:
                 return
-            await self._blind(deals[0][1])
-            self._resuming = False
+            await self._blind(deals[0][1], resumed=True)
+        self.ws_tick_at = self._deal_at = time.time()
         for price, ts in deals:
             ts = max(ts, self.last_tick_ts)  # a deal can arrive late; its price counts, time never goes back
             if price != self._last_price or ts != self.last_tick_ts:
@@ -228,7 +228,7 @@ class FeedStream:
             await ws.send(json.dumps({"method": "sub.deal", "param": {"symbol": SYMBOL}}))
             for iv in WS_INTERVALS:
                 await ws.send(json.dumps({"method": "sub.kline", "param": {"symbol": SYMBOL, "interval": iv}}))
-            self.connected = self._resuming = True
+            self.connected = self._resuming = self._new_session = True
             self._backoff = 1.0
             ping = asyncio.create_task(self._ping_loop(ws))
             try:
@@ -244,9 +244,9 @@ class FeedStream:
                     elif (t := parse_ticker_message(msg)) is not None:
                         self.ws_tick_at = time.time()
                         silent = self.ws_tick_at - self._deal_at
-                        if silent > BLIND_AFTER_S and t[1] - self.seen_ts >= BLIND_EVERY_S:
-                            await self._blind(t[1])
                         if silent > DEAL_SILENT_S:
+                            if self._new_session or (silent > BLIND_AFTER_S and t[1] - self.seen_ts >= BLIND_EVERY_S):
+                                await self._blind(t[1])
                             await self._price(*t)
                     elif (k := parse_kline_message(msg)) is not None:
                         await self._on_kline(*k)

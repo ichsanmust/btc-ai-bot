@@ -550,3 +550,24 @@ async def test_volume_check_waits_for_a_blind_check(gap):
     assert await asyncio.wait_for(step, 1) is not False
     await spin()
     assert len(asked) == 1
+
+
+async def test_resumed_stream_is_checked_without_waiting_for_the_retry_delay(gap):
+    t = gap.open()
+    await gap.price(PRICE, M + 60)
+    gap.r._blind_from, gap.r._blind_next = M + 60, M + 160
+    gap.feed.candles["Min1"] = with_low(flat("Min1", M, M + 120), 1, 99_000.0)
+    await gap.r.on_blind(M + 95, M + 100, resumed=True)
+    await gap.price(PRICE, M + 100)
+    await wait_synced(gap.r)
+    assert reload(gap.sf, t.id).exit_reason == "SL"
+
+
+async def test_volume_check_is_skipped_when_prices_are_dead(gap):
+    await gap.price(PRICE, M + 300)
+    gap.feed.candles["Min1"] = flat("Min1", M, M + 360)
+    await gap.r.on_blind(M + 300, M + 305)
+    await gap.price(PRICE, M + 305)
+    await wait_synced(gap.r)
+    gap.t = M + 600  # harga mati total, tidak ada pemeriksaan yang berjalan
+    assert await asyncio.wait_for(gap.r._five_min_step(M + 600), 1) is False
