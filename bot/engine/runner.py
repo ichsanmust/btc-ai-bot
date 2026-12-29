@@ -21,7 +21,8 @@ from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub, activity
 from bot.exits import CLOSE_KINDS
 from bot.market.context import N_EMA, PLAN_15M, build_market_context, with_15m
-from bot.market.feed import STEP, TF, FeedStream, MarketFeed, check_fresh, closed_only, has_holes
+from bot.market.feed import (
+    CLOCK_SLACK_S, STEP, TF, FeedStream, MarketFeed, check_fresh, closed_only, has_holes)
 from bot.market.indicators import atr_simple
 from bot.market.types import Candle, Funding
 from bot.models import Account, EquitySnapshot, OISnapshot, Trade
@@ -54,6 +55,7 @@ ARM_TRIES = 20  # candle 4 jam untuk level T1
 GAP_WAIT_S = 300  # harga live paling lama ditahan segini untuk memeriksa celah, lalu diproses lagi
 FETCH_TIMEOUT_S = 60  # satu kali mengambil candle 1 menit
 BLIND_FETCH_S = 10  # sama, saat harga REST tetap datang: harga live tidak boleh lama tertahan
+BLIND_RETRY_S = (5, 15, 30, 60)  # jeda setelah pemeriksaan itu gagal, makin lama
 FUNDING_TIMEOUT_S = 15  # mengambil riwayat funding saat pemulihan
 FUNDING_LOOKBACK_S = 8 * H  # jarak antar funding paling lama di MEXC
 HOLE_TRIES = 3  # candle 1 menit yang bolong diminta ulang, lalu dilewati dengan peringatan
@@ -228,7 +230,11 @@ class BotRunner:
         self._price_at = 0  # jam server saat harga itu diproses (jam MEXC bisa berbeda)
         self._gap_task: asyncio.Task | None = None  # celah harga sedang diperiksa
         self._blind_from: int | None = None  # sejak ini aliran transaksi putus dan candle 1 menitnya belum diperiksa
-        self._blind_to = self._blind_try = self._blind_fails = 0
+        self._blind_to = 0
+        self._blind_next = 0  # percobaan berikutnya paling cepat (jam server)
+        self._blind_fails = self._blind_holes = 0
+        self._blind_since: int | None = None  # gagal sejak
+        self._blind_told = self._blind_run = False
         self._held: list[tuple[float, int]] = []  # harga yang datang selama itu
         self._waiters: list[asyncio.Future] = []  # langkah yang menunggu harga live berikutnya
         for eng in self.ai_engines().values():
@@ -409,8 +415,7 @@ class BotRunner:
         self.price = price
         if self._gap_task is None and self._price_ts and now - self._price_ts > FEED_STALE_S:
             self._start_gap(self._price_ts, GAP)
-        elif self._gap_task is None and self._blind_from is not None and now - self._blind_try >= RETRY_S:
-            self._blind_try = now
+        elif self._gap_task is None and self._blind_from is not None and _now() >= self._blind_next:
             self._start_gap(self._blind_from, GAP, blind=True)
         if self._gap_task is not None:  # broker menunggu sampai celahnya diperiksa
             self._held.append((price, now))
@@ -423,8 +428,26 @@ class BotRunner:
 
     async def on_blind(self, last: int, now: int) -> None:
         """The deal stream missed last..now while REST prices kept coming. The next price starts the check."""
+        last -= CLOCK_SLACK_S
         self._blind_from = last if self._blind_from is None else min(self._blind_from, last)
-        self._blind_to, self._blind_try = max(self._blind_to, now), 0
+        self._blind_to = max(self._blind_to, now)
+
+    async def _blind_failed(self, e: Exception) -> None:
+        log.warning("blind stretch check failed: %s: %s", type(e).__name__, e)
+        now = _now()
+        self._blind_next = now + BLIND_RETRY_S[min(self._blind_fails, len(BLIND_RETRY_S) - 1)]
+        self._blind_fails += 1
+        self._blind_holes += isinstance(e, CandleHoles)
+        self._blind_since = now if self._blind_since is None else self._blind_since
+        if now - self._blind_since >= GAP_WAIT_S and not self._blind_told:
+            self._blind_told = True
+            await self.notifier.send(fmt_error("aliran transaksi MEXC putus dan candle 1 menit gagal diambil, SL dan "
+                                               "TP yang tersentuh sebentar mungkin terlewat. Bot terus mencoba"))
+
+    def _blind_done(self, now: int) -> None:
+        self._blind_from = None if now >= self._blind_to else now - CLOCK_SLACK_S
+        self._blind_next = self._blind_fails = self._blind_holes = 0
+        self._blind_since, self._blind_told = None, False
 
     async def _process_price(self, price: float, now: int) -> None:
         self._price_ts = max(self._price_ts, now)
@@ -433,7 +456,8 @@ class BotRunner:
             self._state_ts = now
             try:
                 with self.session_factory() as s:
-                    set_state(s, "last_tick_ts", now)
+                    checked = now if self._blind_from is None else min(now, self._blind_from)
+                    set_state(s, "last_tick_ts", checked)  # restart: masa yang belum diperiksa ikut diputar ulang
             except Exception:
                 log.exception("last_tick_ts write failed")
         for name, handler in (*((k, eng.on_tick) for k, eng in self.ai_engines().items()), *self._t1_ticks()):
@@ -476,6 +500,7 @@ class BotRunner:
     def _start_gap(self, last: int | None, note: str, blind: bool = False) -> None:
         if last is not None and self._blind_from is not None:
             last = min(last, self._blind_from)
+        self._blind_run = blind
         if not blind:  # harga REST tetap datang: jawaban AI yang sedang ditunggu masih berlaku
             for eng in self.ai_engines().values():
                 eng.gaps += 1
@@ -493,17 +518,15 @@ class BotRunner:
                     live_at = _now()
                 now = max(ts for _, ts in self._held) if self._held else _now()
                 try:
-                    fails = self._blind_fails if blind else holes
+                    fails = self._blind_holes if blind else holes
                     await self.recover(now, last, note, strict=True, holes_ok=fails >= HOLE_TRIES - 1, blind=blind)
                     first = max(0, seen - 1)  # yang lebih awal sudah tercakup candle-nya
-                    self._blind_from = None if now >= self._blind_to else now
-                    self._blind_fails = 0
+                    self._blind_done(now)
                     break
                 except Exception as e:
                     holes += isinstance(e, CandleHoles)
                     if blind:
-                        self._blind_fails += isinstance(e, CandleHoles)
-                        log.warning("blind stretch check failed: %s: %s", type(e).__name__, e)
+                        await self._blind_failed(e)
                         break
                     log.warning("price gap recovery failed: %s: %s", type(e).__name__, e)
                 if live_at is not None and _now() - live_at >= GAP_WAIT_S:
@@ -738,7 +761,10 @@ class BotRunner:
         if self.price is None:
             return False
         if not self.synced():
-            return False
+            if not self._blind_run:
+                return False
+            await self.wait_price()  # pemeriksaan singkat, bukan harga yang putus
+            now = max(now, _now())
         c5 = closed_only(await self.feed.klines("Min5", now - N_5M * 300, now), 300, now)
         self._spawn(self.ai.on_5m_close(c5, now, self.price), "AI 5m close")
         return PENDING

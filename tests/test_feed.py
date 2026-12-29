@@ -426,7 +426,7 @@ async def test_reconnect_reports_the_unseen_stretch_before_the_new_price(monkeyp
     assert seen[0][2] == 96.0
 
 
-async def test_long_outage_is_reported_every_15_seconds_while_rest_runs(monkeypatch):
+async def test_every_rest_price_waits_for_the_stretch_before_it(monkeypatch):
     ts, seen, prices = iter(range(105, 1000, 5)), [], []
 
     class Rest:
@@ -437,7 +437,7 @@ async def test_long_outage_is_reported_every_15_seconds_while_rest_runs(monkeypa
         prices.append(t)
 
     async def on_blind(last, now):
-        seen.append((last, now))
+        seen.append((last, now, len(prices)))
 
     stream = FeedStream("ws://x", Rest(), on_price, None, poll_seconds=0.25, on_blind=on_blind)
     stream.seen_ts = 100
@@ -448,7 +448,44 @@ async def test_long_outage_is_reported_every_15_seconds_while_rest_runs(monkeypa
 
     monkeypatch.setattr("bot.market.feed.asyncio.sleep", fast)
     task = asyncio.create_task(stream._poll_loop())
-    while len(prices) < 7:
+    while len(prices) < 3:
         await real_sleep(0)
     task.cancel()
-    assert seen[:2] == [(100, 115), (115, 130)]
+    assert seen[:3] == [(100, 105, 0), (105, 110, 1), (110, 115, 2)]
+
+
+def blind_stream(seen_ts):
+    prices, seen = [], []
+
+    async def on_price(p, t):
+        prices.append((p, t))
+
+    async def on_blind(last, now):
+        seen.append((last, now))
+
+    stream = FeedStream("ws://x", FakeRest(), on_price, None, on_blind=on_blind)
+    stream.seen_ts = seen_ts
+    return stream, prices, seen
+
+
+async def test_ticker_without_deals_is_reported(monkeypatch):
+    """Kanal transaksi mati tetapi ticker jalan: sama butanya dengan sebelum perbaikan trade #24."""
+    t = T_MS // 1000
+    stream, prices, seen = blind_stream(t)
+    ws = FakeWS([tick_msg(100, T_MS + ms) for ms in (2000, 5000, 7000, 10_000)])
+    monkeypatch.setattr("bot.market.feed.websockets.connect", lambda url, **kw: ws)
+    with pytest.raises(ConnectionError):
+        await stream._session()
+    assert seen == [(t, t + 5), (t + 5, t + 10)] and len(prices) == 4
+
+
+async def test_old_deals_from_a_stuck_socket_are_not_the_price_now():
+    stream, prices, seen = blind_stream(100)
+    await stream._deals([(95.0, 100)])
+    await stream._blind(118)
+    await stream._deals([(94.0, 103), (93.0, 104)])  # candle-nya sudah diperiksa lewat laporan di atas
+    assert prices == [(95.0, 100)]
+    await stream._deals([(96.0, 121)])
+    assert prices[-1] == (96.0, 121) and seen == [(100, 118), (118, 121)]
+    await stream._deals([(97.0, 150)])
+    assert len(seen) == 2  # aliran sudah normal lagi

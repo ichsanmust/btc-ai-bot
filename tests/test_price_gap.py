@@ -426,13 +426,13 @@ async def test_missing_newest_minute_is_not_accepted(gap):
     await gap.r.on_blind(M + 50, M + 55)
     await gap.price(PRICE, M + 55)
     await wait_synced(gap.r)
-    assert gap.r._blind_from == M + 50
+    assert gap.r._blind_from == M + 45  # 5 detik lebih awal: jam server dan MEXC bisa berbeda
     await gap.price(PRICE, M + 100)
     await wait_synced(gap.r)
     gap.feed.candles["Min1"] = flat("Min1", M, M + 60)  # menit yang baru tutup (M+60) belum ada di jawaban MEXC
     await gap.price(PRICE, M + 121)
     await wait_synced(gap.r)
-    assert gap.r._blind_from == M + 50
+    assert gap.r._blind_from == M + 45
 
 
 async def test_wick_from_before_the_sl_moved_does_not_count(gap):
@@ -461,8 +461,92 @@ async def test_real_gap_after_a_blind_stretch_covers_both(gap):
     t = gap.open()
     await gap.price(PRICE, M + 60)
     gap.r._blind_from = M + 60
-    gap.r._blind_try = M + 100
+    gap.r._blind_next = M + 105
     await gap.price(PRICE, M + 100)
     gaps = gap.r.ai.gaps
     await gap.back(PRICE, M + 300, with_low(flat("Min1", M, M + 300), 1, 99_000.0))
     assert reload(gap.sf, t.id).exit_reason == "SL" and gap.r.ai.gaps == gaps + 1 and gap.r._blind_from is None
+
+
+async def test_slow_candles_do_not_hold_live_prices_all_the_time(gap):
+    gap.open()
+    await gap.price(PRICE, M + 60)
+    tries = []
+
+    async def slow(*a):
+        tries.append(gap.t)
+        gap.t += 10
+        raise asyncio.TimeoutError
+
+    gap.feed.klines = slow
+    for t in range(M + 65, M + 400, 5):
+        await gap.r.on_blind(t - 5, t)
+        await gap.price(PRICE, t)
+        await wait_synced(gap.r)
+    assert [b - a for a, b in zip(tries, tries[1:])][:3] == [15, 25, 40] and len(tries) <= 9
+    assert gap.r._blind_from == M + 55
+    assert sum("candle" in m for m in gap.notifier.sent) == 0
+    for t in range(M + 400, M + 900, 5):
+        await gap.price(PRICE, t)
+        await wait_synced(gap.r)
+    assert sum("candle" in m for m in gap.notifier.sent) == 1  # satu peringatan per gangguan
+
+
+async def test_restart_does_not_forget_an_unchecked_stretch(gap):
+    gap.open()
+    await gap.price(PRICE, M + 60)
+    gap.feed.candles["Min1"] = []
+    for t in range(M + 65, M + 200, 5):
+        await gap.r.on_blind(t - 5, t)
+        await gap.price(PRICE, t)
+        await wait_synced(gap.r)
+    with gap.sf() as s:
+        assert get_state(s, "last_tick_ts") <= M + 60
+
+
+async def test_stretch_reported_during_a_check_is_checked_too(gap):
+    t = gap.open()
+    await gap.price(PRICE, M + 60)
+    gate, good = asyncio.Event(), gap.feed.klines
+
+    async def slow(*a):
+        got = await good(*a)
+        await gate.wait()
+        return got
+
+    gap.feed.klines = slow
+    gap.feed.candles["Min1"] = flat("Min1", M, M + 120)
+    await gap.r.on_blind(M + 60, M + 70)
+    await gap.price(PRICE, M + 70)
+    await spin()
+    await gap.r.on_blind(M + 70, M + 80)
+    gap.feed.candles["Min1"] = with_low(flat("Min1", M, M + 120), 1, 99_000.0)
+    gate.set()
+    await wait_synced(gap.r)
+    await gap.price(PRICE, M + 80)
+    await wait_synced(gap.r)
+    assert reload(gap.sf, t.id).exit_reason == "SL"
+
+
+async def test_volume_check_waits_for_a_blind_check(gap):
+    await gap.price(PRICE, M + 300)
+    gate, good, asked = asyncio.Event(), gap.feed.klines, []
+
+    async def slow(*a):
+        if a[0] == "Min1":
+            await gate.wait()
+        return await good(*a)
+
+    async def on_5m_close(c5, now, price):
+        asked.append(now)
+
+    gap.feed.klines, gap.r.ai.on_5m_close = slow, on_5m_close
+    gap.feed.candles["Min1"] = flat("Min1", M, M + 360)
+    await gap.r.on_blind(M + 300, M + 305)
+    await gap.price(PRICE, M + 305)
+    step = asyncio.create_task(gap.r._five_min_step(M + 305))
+    await spin()
+    gate.set()
+    assert await asyncio.wait_for(step, 1) is not False
+    await spin()
+    assert len(asked) == 1
