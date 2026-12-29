@@ -35,7 +35,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
-- `6c80004`, `d51500b` Halaman Performa: Rapor keputusan untuk AI Perencana. Skenario yang masuk dibandingkan dengan yang ditolak atau batal dan dengan aturan tanpa AI, dan setiap rally atau crash dicatat tertangkap, salah arah, ditolak, atau terlewat. Dihitung tiap jam ke dua tabel baru (migrasi `0007`). Trading tidak berubah. Detail: [design](superpowers/specs/2026-12-29-rapor-keputusan-design.md). Deploy: belum
+- `6c80004`..`c6afa69` Halaman Performa: Rapor keputusan untuk AI Perencana. Skenario yang masuk dibandingkan dengan yang ditolak atau batal dan dengan aturan tanpa AI, dan setiap rally atau crash dicatat tertangkap, salah arah, ditolak, atau terlewat. Dihitung tiap jam ke dua tabel baru (migrasi `0007`). Trading tidak berubah. Detail: [design](superpowers/specs/2026-12-29-rapor-keputusan-design.md). Deploy: belum
 - `a21741b` Halaman Performa: "Progres kriteria evaluasi" menjadi Rapor untuk akun AI dan AI Perencana. Yang dinilai rata-rata R dengan fee API MEXC, dan AI Perencana juga harus lebih baik dari akun AI di tanggal yang sama. T1 dan T1-LONG hanya pembanding, bukan syarat lagi. Trading tidak berubah. Deploy: VPS 29 Des 19:04
 - `a37fbc9` Menu Proses: tombol "Nama" di Ruang kontrol untuk menampilkan atau menyembunyikan nama di samping bulatan. Bawaan mati dan pilihannya diingat di browser itu; keterangan warna di bawah gambar tetap tampil (hanya tampilan, perilaku bot tidak berubah). Deploy: VPS 29 Des 08:04
 
