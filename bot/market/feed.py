@@ -247,7 +247,7 @@ class FeedStream:
                         if silent > DEAL_SILENT_S:
                             if self._new_session or (silent > BLIND_AFTER_S and t[1] - self.seen_ts >= BLIND_EVERY_S):
                                 await self._blind(t[1])
-                            await self._price(*t)
+                            await self._price(t[0], max(t[1], self.last_tick_ts))
                     elif (k := parse_kline_message(msg)) is not None:
                         await self._on_kline(*k)
             finally:

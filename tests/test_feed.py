@@ -520,3 +520,15 @@ async def test_only_the_first_deal_reports_a_resumed_stream():
     await stream._blind(105)
     await stream._deals([(95.0, 110)])
     assert flags == [False, True]
+
+
+async def test_ticker_after_a_rest_price_does_not_turn_time_back(monkeypatch):
+    """Harga REST memakai jam server, ticker memakai jam MEXC."""
+    t = T_MS // 1000
+    stream, prices, _ = blind_stream(t)
+    await stream._price(99.0, t + 1)
+    ws = FakeWS([tick_msg(100, T_MS)])
+    monkeypatch.setattr("bot.market.feed.websockets.connect", lambda url, **kw: ws)
+    with pytest.raises(ConnectionError):
+        await stream._session()
+    assert prices == [(99.0, t + 1), (100.0, t + 1)]
