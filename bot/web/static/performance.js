@@ -1,6 +1,7 @@
 // Performa (spec 6.10): period picker, cumulative R curve AI vs T1, stats table, managed vs held,
-// progress toward the evaluation criteria, LLM cost.
+// report of each AI account, LLM cost.
 import { createLineChart } from "/static/chart.js";
+import { accountLabel, reportVerdict } from "/static/labels.js";
 import { api, connectWs, el, fmtNum, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
 
 const ACTION_LABEL = { CLOSE_NOW: "Tutup sekarang", PARTIAL_CLOSE: "Tutup 50%", TIGHTEN_SL: "Perketat SL", RELEASE_TP: "Lepas TP", ADD: "Tambah posisi" };
@@ -152,31 +153,30 @@ function progressBar(value, target) {
   return el("div", { class: "bar" }, el("i", { style: `width:${p.toFixed(1)}%` }));
 }
 
-function renderProgress(p) {
-  const few = Math.min(p.ai_trades, p.t1_trades) < p.compare_min;
-  const beats = few ? `data belum cukup (AI ${p.ai_trades}, T1 ${p.t1_trades}, perlu ${p.compare_min})`
-    : p.beats_t1 == null ? "belum bisa dinilai" : p.beats_t1 ? "ya" : "belum";
-  const box = $("progress");
-  box.className = "sec-body";
+/** Rapor akun yang dipilih. T1 dan T1-LONG tidak ikut menentukan, hanya pembanding di tabel Statistik. */
+function renderReport(r, planner) {
+  const enough = r.trades >= r.target_trades;
+  const notes = [];
+  if (planner) {
+    notes.push("Layak dilanjutkan bila rata-rata R dengan fee MEXC di atas 0 dan lebih baik dari akun AI.");
+  } else {
+    notes.push("Layak dilanjutkan bila rata-rata R dengan fee MEXC di atas 0.");
+  }
+  if (r.before_fix) notes.push(`${r.before_fix} trade selesai sebelum perbaikan TP/SL 29 Des 2026, hasilnya bisa sedikit meleset.`);
+  if (r.mexc_trades < r.trades) notes.push(`Rata-rata R dihitung dari ${r.mexc_trades} trade yang catatannya lengkap.`);
+  const box = $("report");
+  box.className = "sec-body report";
   box.replaceChildren(
+    el("p", { class: "report-verdict", text: reportVerdict(r) }),
+    enough ? null : progressBar(r.trades, r.target_trades),
     kv([
-      [`Trade AI (≥ ${p.target_trades})`, `${p.ai_trades} / ${p.target_trades}`],
-      [`PF R AI (> ${fmtNum(p.target_pf, 1)})`, pf(p.ai_pf)],
-      ["Lebih baik dari T1 (PF)", beats],
-    ]),
-    progressBar(p.ai_trades, p.target_trades));
-}
-
-function renderPlannerProgress(p) {
-  const box = $("progress");
-  box.className = "sec-body";
-  box.replaceChildren(
-    kv([
-      [`Trade (≥ ${p.target_trades})`, `${p.trades} / ${p.target_trades}`],
-      [`PF R (> ${fmtNum(p.target_pf, 1)})`, pf(p.pf)],
-      [`Total R (berhenti di ${fmtNum(p.stop_r, 0)}R)`, p.trades ? fmtR(p.total_r, "") : "—"],
-    ]),
-    progressBar(p.trades, p.target_trades));
+      ["Trade selesai", `${r.trades} / ${r.target_trades}`],
+      ["Rata-rata R, fee MEXC", fmtR(r.avg_r_mexc)],
+      planner ? ["Akun AI di tanggal yang sama", r.peer_trades ? fmtR(r.peer_avg_r_mexc) : "belum ada trade"] : null,
+      [planner ? `Total R (berhenti di ${fmtNum(r.stop_r, 0)}R)` : "Total R", r.trades ? fmtR(r.total_r) : "—"],
+      ["Turun terbesar", r.trades ? fmtR(r.max_dd_r) : "—"],
+    ].filter(Boolean)),
+    ...notes.map((text) => el("p", { class: "note", text })));
 }
 
 function renderLlm(l) {
@@ -197,12 +197,12 @@ function renderAccount() {
     b.classList.toggle("on", b.dataset.account === view.account);
     b.setAttribute("aria-pressed", String(b.dataset.account === view.account));
   }
-  $("progress-note").hidden = !planner;
+  $("report-title").textContent = `Rapor ${accountLabel(view.account)}`;
+  $("report-note").textContent = planner ? "sejak akun dibuat" : "periode yang dipilih";
   if (!view.perf) return;
   const d = planner ? view.perf.planner : view.perf;
   renderMvh(d.manage_vs_hold);
-  if (planner) renderPlannerProgress(d.progress);
-  else renderProgress(d.progress);
+  renderReport(d.report, planner);
   renderLlm(d.llm);
 }
 

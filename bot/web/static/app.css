@@ -995,6 +995,10 @@ body:has(.price-chg.down) .nav-pricewrap::before {
 .perf table th { padding: 9px 18px; }
 .perf table td { padding: 11px 18px; }
 .perf .kv { gap: 8px 12px; }
+.perf .report-verdict { margin: 0; font-weight: 600; }
+.perf .report .kv { margin-top: 14px; }
+.perf .report .note { margin: 12px 0 0; }
+.perf .report .note + .note { margin-top: 6px; }
 @media (max-width: 767px) {
   .perf { gap: 12px; }
   .perf .chart-sm { height: 260px; }

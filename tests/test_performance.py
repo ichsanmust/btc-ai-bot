@@ -4,7 +4,7 @@ from bot.broker import FeeConfig, PaperBroker
 from bot.market.types import Candle
 from bot.models import AIDecision, Counterfactual, PaperPeriod, Trade, TradeEvent
 from bot.position_sizer import SizedOrder
-from bot.performance import (COMPARE_MIN_TRADES, MEXC_MAKER_PCT, MEXC_TAKER_PCT, compute_stats, mexc_r,
+from bot.performance import (MEXC_MAKER_PCT, MEXC_TAKER_PCT, TARGET_TRADES, TP_SL_FIX_TS, compute_stats, mexc_r,
                              performance_summary, resolve_counterfactuals, simulate_hold)
 
 NOW = 1_797_000_000
@@ -59,8 +59,7 @@ def test_summary_split_by_category_and_period(session):
     assert p1["t1_expected"]["pf"] == 1.24
     allp = performance_summary(session, None)
     assert allp["stats"]["AI"]["trades"] == 4
-    assert allp["progress"]["ai_trades"] == 4 and allp["progress"]["target_trades"] == 50
-    assert allp["progress"]["target_pf"] == 1.2
+    assert allp["report"]["trades"] == 4 and allp["report"]["target_trades"] == 50
 
 
 def test_equity_curve_cumulative(session):
@@ -72,7 +71,7 @@ def test_equity_curve_cumulative(session):
     assert out["T1"] == [[NOW + 10, 0.5]]
 
 
-def test_beats_t1_and_llm(session):
+def test_llm_usage(session):
     add_trade(session, 2.0)
     add_trade(session, -1.0)
     add_trade(session, 1.0, account="T1", category="T1")
@@ -85,13 +84,6 @@ def test_beats_t1_and_llm(session):
                            raw_response="", action="NO_TRADE", status="NO_ACTION", prompt_tokens=0, completion_tokens=0))
     session.commit()
     out = performance_summary(session, None)
-    assert out["progress"]["ai_pf"] == pytest.approx(2.0)
-    assert out["progress"]["beats_t1"] is None  # 2 trade belum cukup untuk dibandingkan
-    assert (out["progress"]["t1_trades"], out["progress"]["compare_min"]) == (2, COMPARE_MIN_TRADES)
-    for i in range(COMPARE_MIN_TRADES):
-        add_trade(session, 2.0 if i % 2 else -1.0)
-        add_trade(session, 1.0 if i % 2 else -1.0, account="T1", category="T1")
-    assert performance_summary(session, None)["progress"]["beats_t1"] is True
     assert out["llm"] == {"calls": 2, "prompt_tokens": 100, "completion_tokens": 50, "tokens_per_closed_trade": 75.0}
 
 
@@ -274,7 +266,7 @@ def test_summary_has_planner_account_and_mexc_average(session):
     st = out["stats"]
     assert st["AIP"]["trades"] == 2 and st["AIP"]["avg_r_mexc"] == pytest.approx(
         ((10 - 0.08 - 0.066) / 10 + (20 - 0.08 - 0.072) / 10) / 2)
-    assert st["AI"]["trades"] == 1 and out["progress"]["ai_trades"] == 1
+    assert st["AI"]["trades"] == 1 and out["report"]["trades"] == 1
     assert len(out["equity_curve"]["AIP"]) == 2 and len(out["equity_curve"]["AI"]) == 1
     assert "avg_r_mexc" not in st["T1"]
 
@@ -303,13 +295,85 @@ async def test_hold_of_an_added_position_leaves_the_addition_out(session, sessio
     assert out["planner"]["manage_vs_hold"]["by_action"]["ADD"]["trades"] == 1
 
 
-def test_planner_progress_counts_since_the_account_exists(session):
+def filled_trade(s, r, account="AI", created_ts=NOW, closed_ts=None, **kw):
+    """A closed trade whose events give an R near `r` with MEXC fees too."""
+    t = add_trade(s, r, account=account, closed_ts=closed_ts or created_ts + 100, **kw)
+    t.funding_usdt = 0.0
+    s.add_all([TradeEvent(trade_id=t.id, ts=t.filled_ts, kind="FILLED", actor="t", price=100_000.0, detail=""),
+               TradeEvent(trade_id=t.id, ts=t.closed_ts, kind="AI_CLOSE", actor="t", price=100_000.0 + 1_000 * r, detail="")])
+    s.commit()
+    return t
+
+
+def test_report_ai_is_judged_by_its_own_trades_only(session):
+    """T1 hanya pembanding di tabel statistik, bukan syarat."""
+    for _ in range(TARGET_TRADES - 1):
+        filled_trade(session, 1.0)
+    for _ in range(TARGET_TRADES):
+        filled_trade(session, 3.0, account="T1", category="T1")
+    rep = performance_summary(session, None)["report"]
+    assert rep["verdict"] == "few" and (rep["trades"], rep["target_trades"]) == (49, 50)
+    filled_trade(session, 1.0)
+    rep = performance_summary(session, None)["report"]
+    assert rep["verdict"] == "continue"
+    assert rep["avg_r_mexc"] == pytest.approx(1 - 0.1608) and rep["total_r"] == pytest.approx(50.0)  # fee 0,08% + 0,0808%
+    assert not {"t1_trades", "beats_t1", "pf"} & set(rep)
+
+
+def test_report_uses_mexc_fees_for_the_verdict(session):
+    for _ in range(TARGET_TRADES):
+        filled_trade(session, 0.1)  # untung dengan fee simulasi, rugi dengan fee MEXC
+    rep = performance_summary(session, None)["report"]
+    assert rep["total_r"] > 0 > rep["avg_r_mexc"] and rep["verdict"] == "not_yet"
+
+
+def test_report_planner_counts_since_the_account_exists_and_compares_with_ai(session):
     session.add(PaperPeriod(started_ts=NOW))
     session.commit()
-    add_trade(session, -1.0, account="AIP", category="PLAN", period_id=1)
-    add_trade(session, 3.0, account="AIP", category="PLAN", period_id=2)
-    add_trade(session, 5.0)
-    p = performance_summary(session, 2)["planner"]
-    assert p["progress"] == {"trades": 2, "target_trades": 30, "pf": 3.0, "target_pf": 1.2, "total_r": 2.0,
-                             "stop_r": -10.0}
-    assert p["llm"]["calls"] == 0 and p["manage_vs_hold"]["total"]["trades"] == 0
+    filled_trade(session, 9.0, created_ts=NOW - 5000)  # sebelum AI Perencana mulai: tidak ikut dibandingkan
+    filled_trade(session, 0.5, created_ts=NOW + 500, period_id=2)
+    filled_trade(session, -1.0, account="AIP", category="PLAN", created_ts=NOW, period_id=1)
+    filled_trade(session, 3.0, account="AIP", category="PLAN", created_ts=NOW + 900, period_id=2)
+    rep = performance_summary(session, 2)["planner"]["report"]
+    assert (rep["trades"], rep["target_trades"], rep["total_r"], rep["stop_r"]) == (2, 30, 2.0, -10.0)
+    assert rep["verdict"] == "few"
+    assert rep["peer_trades"] == 1 and rep["peer_avg_r_mexc"] == pytest.approx(0.5 - 0.1604)
+    for i in range(28):
+        filled_trade(session, 0.9, account="AIP", category="PLAN", created_ts=NOW + 1000 + i)
+    assert performance_summary(session, 2)["planner"]["report"]["verdict"] == "continue"
+    filled_trade(session, 5.0, created_ts=NOW + 2000)  # AI sekarang lebih baik
+    assert performance_summary(session, 2)["planner"]["report"]["verdict"] == "not_yet"
+
+
+def test_report_planner_without_ai_trades_cannot_be_compared(session):
+    for i in range(30):
+        filled_trade(session, 1.0, account="AIP", category="PLAN", created_ts=NOW + i)
+    rep = performance_summary(session, None)["planner"]["report"]
+    assert rep["verdict"] == "no_peer" and rep["peer_avg_r_mexc"] is None
+
+
+def test_report_planner_stops_at_the_total_limit(session):
+    for i in range(10):
+        filled_trade(session, -1.0, account="AIP", category="PLAN", created_ts=NOW + i)
+    assert performance_summary(session, None)["planner"]["report"]["verdict"] == "stopped"
+
+
+def test_report_without_events_has_no_mexc_average(session):
+    for _ in range(TARGET_TRADES):
+        add_trade(session, 1.0)
+    rep = performance_summary(session, None)["report"]
+    assert rep["avg_r_mexc"] is None and rep["mexc_trades"] == 0 and rep["verdict"] == "no_fee"
+
+
+def test_report_counts_trades_closed_before_the_tp_sl_fix(session):
+    filled_trade(session, 1.0, account="AIP", category="PLAN", closed_ts=TP_SL_FIX_TS - 1)
+    filled_trade(session, 1.0, account="AIP", category="PLAN", closed_ts=TP_SL_FIX_TS)
+    filled_trade(session, 1.0, closed_ts=TP_SL_FIX_TS + 5)
+    out = performance_summary(session, None)
+    assert out["planner"]["report"]["before_fix"] == 1 and out["report"]["before_fix"] == 0
+
+
+def test_report_empty(session):
+    out = performance_summary(session, None)
+    assert out["report"]["verdict"] == out["planner"]["report"]["verdict"] == "few"
+    assert out["planner"]["report"]["peer_trades"] == 0

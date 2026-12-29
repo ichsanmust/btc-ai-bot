@@ -62,3 +62,16 @@ export function activityText(text) {
   if (m[3]) return `${LABEL[m[1]]} di ${Number(m[3]).toLocaleString("en-US", { minimumFractionDigits: 1 })}`;
   return m[2] ? `${LABEL[m[1]]}. ${m[2]}` : LABEL[m[1]];
 }
+
+/** Kesimpulan rapor akun AI (performance.py `_report`) dalam satu kalimat. */
+export function reportVerdict(r) {
+  const text = {
+    few: `Belum bisa dinilai, baru ${r.trades} dari ${r.target_trades} trade`,
+    no_fee: "Belum bisa dinilai, catatan trade kurang lengkap untuk menghitung fee MEXC",
+    no_peer: "Belum bisa dinilai, akun AI belum punya trade di tanggal yang sama",
+    continue: "Layak dilanjutkan di paper",
+    not_yet: "Belum layak dilanjutkan",
+    stopped: `Berhenti, total hasil sudah mencapai \u2212${Math.abs(r.stop_r)}R`,
+  };
+  return text[r.verdict] || r.verdict;
+}
