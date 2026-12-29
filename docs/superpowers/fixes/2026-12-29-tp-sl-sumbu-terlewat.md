@@ -1,6 +1,6 @@
 # TP dan SL terlewat saat harga hanya menyentuh sebentar
 
-Status: Menunggu persetujuan merge (2026-12-29, branch `fix/tp-sl-sumbu-terlewat`)
+Status: Selesai (2026-12-29, `8a3c4ae..8ef99f2`; aktif di VPS sejak 29 Des 16:05 WIB)
 
 ## Gejala
 
@@ -35,7 +35,7 @@ Bot tidak menyimpan setiap ticker, jadi penyebab untuk #24 disimpulkan dari pola
 
 ## Belum tertutup
 
-Saat WebSocket putus, harga datang dari REST tiap 5 detik. Selama REST jalan, candle 1 menit tidak diperiksa ulang, jadi sentuhan singkat di masa itu masih bisa terlewat. Celah ini sudah ada sebelum perbaikan ini.
+Saat WebSocket putus, harga datang dari REST tiap 5 detik. Selama REST jalan, candle 1 menit tidak diperiksa ulang, jadi sentuhan singkat di masa itu masih bisa terlewat. Celah ini sudah ada sebelum perbaikan ini dan dikerjakan di [celah-websocket-putus](2026-12-29-celah-websocket-putus.md).
 
 ## Rollback
 
