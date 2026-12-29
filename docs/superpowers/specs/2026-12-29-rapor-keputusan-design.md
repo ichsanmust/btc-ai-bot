@@ -45,7 +45,7 @@ Dinilai 4 jam setelah terdeteksi:
 
 ## 5. Penyimpanan
 
-Migrasi `0007`: tabel `report_trades` (satu baris per skenario selesai dan per trade pembanding) dan `report_moves`. Posisi hitungan terakhir ada di `bot_state` kunci `decision_report`. Pekerjaan baru "Rapor keputusan" di `JOBS`, tiap jam, 150 detik setelah jam berganti. Hitungan berat berjalan di thread terpisah dan paling banyak 5 hari candle sekali jalan.
+Migrasi `0007`: tabel `report_trades` (satu baris per skenario selesai dan per trade pembanding) dan `report_moves`. Posisi hitungan terakhir ada di `bot_state` kunci `decision_report`. Pekerjaan baru "Rapor keputusan" di `JOBS`, tiap jam, 150 detik setelah jam berganti. Hitungan berat berjalan di thread terpisah dan paling banyak 6 hari candle sekali jalan.
 
 ## 6. Tampilan
 

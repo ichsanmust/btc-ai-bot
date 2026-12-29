@@ -1009,6 +1009,7 @@ body:has(.price-chg.down) .nav-pricewrap::before {
 .perf .moves { list-style: none; margin: 0; padding: 0 18px; }
 .perf .moves li { display: grid; grid-template-columns: 116px 116px minmax(0, 1fr); gap: 2px 16px; padding: 10px 0; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
 @media (max-width: 599px) {
+  .perf #decisions > p, .perf #decisions > h4, .perf .moves { padding-left: 16px; padding-right: 16px; }
   .perf .moves li { grid-template-columns: 1fr auto; }
   .perf .moves .mv-ts { grid-area: 1 / 2; }
   .perf .moves .mv-move { grid-area: 1 / 1; }
