@@ -29,6 +29,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Perbaikan bug
 
+- `8a3c4ae`, `8ef99f2` SL, TP, dan entry diperiksa pada setiap transaksi MEXC, bukan hanya harga ticker tiap 2–4 detik, sehingga sentuhan singkat tidak lagi terlewat (trade #24). Berlaku untuk semua akun; re-entry akun AI paling cepat 3 detik setelah SL. Detail: [tp-sl-sumbu-terlewat](superpowers/fixes/2026-12-29-tp-sl-sumbu-terlewat.md). Deploy: belum
 - `2ffcd49` Bot menunggu jawaban AI sampai 120 detik (sebelumnya 60) kecuali thinking dimatikan, supaya rencana AI Perencana tidak gagal saat Haiku berpikir lama. Detail: [batas-tunggu-ai](superpowers/fixes/2026-12-29-batas-tunggu-ai.md). Deploy: VPS 29 Des 09:24
 
 ### Fitur

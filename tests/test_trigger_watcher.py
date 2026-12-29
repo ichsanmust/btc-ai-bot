@@ -84,3 +84,10 @@ def test_volume_against():
     up, down, flat = (Candle(0, 100, 101, 99, c, 1.0) for c in (101, 99, 100))
     assert [volume_against("LONG", c) for c in (up, down, flat)] == [False, True, True]
     assert [volume_against("SHORT", c) for c in (up, down, flat)] == [True, False, True]
+
+
+def test_stop_hunt_ignores_the_bounce_right_after_the_sl():
+    """Dengan harga tiap transaksi, pantulan sepersekian detik setelah SL menghabiskan re-entry sekali pakai."""
+    assert not stop_hunt("LONG", 100.0, 1000, 100.1, 1000, 120)
+    assert not stop_hunt("LONG", 100.0, 1000, 100.1, 1002, 120)
+    assert stop_hunt("LONG", 100.0, 1000, 100.1, 1003, 120)

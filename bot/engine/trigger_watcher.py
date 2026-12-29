@@ -12,6 +12,7 @@ ADVERSE_WINDOW_S = 900  # jendela harga untuk adverse_move
 EMERGENCY_MIN_GAP_S = 900
 HOUR_CATCH_UP_S = 900  # cek per jam yang terlewat karena restart disusulkan paling lama sekian setelah jamnya
 NEAR_SL_FRACTION = 0.2
+STOP_HUNT_MIN_S = 3  # pantulan sepersekian detik setelah SL belum berarti harga kembali
 VOLUME_MULT = 3.0
 VOLUME_LOOKBACK = 20
 
@@ -57,7 +58,7 @@ def emergency_allowed(last_call_ts: int | None, now: int, min_gap: int = EMERGEN
 def stop_hunt(side: str, sl_price: float, sl_ts: int, price: float, now: int,
               window_minutes: int) -> bool:
     """After an SL hit, price is back beyond the SL level in the original
-    direction, within the re-entry window."""
-    if now - sl_ts > window_minutes * 60:
+    direction, within the re-entry window but not in the first STOP_HUNT_MIN_S."""
+    if now - sl_ts < STOP_HUNT_MIN_S or now - sl_ts > window_minutes * 60:
         return False
     return price > sl_price if side == "LONG" else price < sl_price
