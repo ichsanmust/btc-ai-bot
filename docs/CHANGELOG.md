@@ -25,6 +25,12 @@ git log --oneline -- bot/risk_guard.py
 
 ---
 
+## 2026-12-29
+
+### Fitur
+
+- `a37fbc9` Menu Proses: tombol "Nama" di Ruang kontrol untuk menampilkan atau menyembunyikan nama di samping bulatan. Bawaan mati dan pilihannya diingat di browser itu; keterangan warna di bawah gambar tetap tampil (hanya tampilan, perilaku bot tidak berubah). Deploy: belum
+
 ## 2026-12-28
 
 ### Perbaikan bug

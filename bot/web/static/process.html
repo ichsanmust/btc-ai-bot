@@ -47,8 +47,13 @@
       </div>
     </div>
     <div class="pr-col pr-left">
-      <section class="card pr-scene" id="scene-box" hidden aria-labelledby="scene-head">
-        <div class="section-head"><h3 id="scene-head">Ruang kontrol</h3><button class="pill" type="button" id="scene-pause">Jeda gambar</button></div>
+      <section class="card pr-scene no-names" id="scene-box" hidden aria-labelledby="scene-head">
+        <div class="section-head"><h3 id="scene-head">Ruang kontrol</h3>
+          <div class="pr-tools">
+            <label class="pr-switch"><input type="checkbox" role="switch" id="scene-names" autocomplete="off">Nama</label>
+            <button class="pill" type="button" id="scene-pause">Jeda gambar</button>
+          </div>
+        </div>
         <div class="pr-canvas">
           <canvas id="scene" aria-hidden="true"></canvas>
           <div class="pr-labels" id="scene-labels" aria-hidden="true"></div>

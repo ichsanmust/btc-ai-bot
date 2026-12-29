@@ -10,6 +10,7 @@ import { api, connectWs, el, fmtPrice, fmtR, fmtWib, initShell } from "/static/s
 
 const ACCOUNT_KEY = "btcbot.account";  // sama dengan Dashboard
 const SCENE_KEY = "btcbot.scenePaused";
+const NAMES_KEY = "btcbot.sceneNames";
 const ACCOUNTS = ["AI", "AIP"];
 const MAX_RUNS = 20;  // dua akun
 const REFETCH_MS = 500;
@@ -771,6 +772,14 @@ $("scene-pause").addEventListener("click", (ev) => {
     showPause();
     loadScene();
   } else syncScene();
+});
+/** Nama di samping bulatan; bawaan mati, pilihan diingat. Keterangan di bawah gambar selalu tampil. */
+const showNames = (on) => $("scene-box").classList.toggle("no-names", !on);
+$("scene-names").checked = localStorage.getItem(NAMES_KEY) === "1";
+showNames($("scene-names").checked);
+$("scene-names").addEventListener("change", (ev) => {
+  localStorage.setItem(NAMES_KEY, ev.currentTarget.checked ? "1" : "");
+  showNames(ev.currentTarget.checked);
 });
 const showPause = () => { $("scene-pause").hidden = reduceMotion.matches && !$("scene-box").classList.contains("is-off"); };  // gambar diam: tidak ada yang dijeda
 reduceMotion.addEventListener("change", showPause);
