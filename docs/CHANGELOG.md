@@ -35,6 +35,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
+- `a21741b` Halaman Performa: "Progres kriteria evaluasi" menjadi Rapor untuk akun AI dan AI Perencana. Yang dinilai rata-rata R dengan fee API MEXC, dan AI Perencana juga harus lebih baik dari akun AI di tanggal yang sama. T1 dan T1-LONG hanya pembanding, bukan syarat lagi. Trading tidak berubah. Deploy: belum
 - `a37fbc9` Menu Proses: tombol "Nama" di Ruang kontrol untuk menampilkan atau menyembunyikan nama di samping bulatan. Bawaan mati dan pilihannya diingat di browser itu; keterangan warna di bawah gambar tetap tampil (hanya tampilan, perilaku bot tidak berubah). Deploy: VPS 29 Des 08:04
 
 ## 2026-12-28
