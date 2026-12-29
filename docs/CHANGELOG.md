@@ -29,7 +29,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Perbaikan bug
 
-- `2ffcd49` Bot menunggu jawaban AI sampai 120 detik (sebelumnya 60) kecuali thinking dimatikan, supaya rencana AI Perencana tidak gagal saat Haiku berpikir lama. Detail: [batas-tunggu-ai](superpowers/fixes/2026-12-29-batas-tunggu-ai.md). Deploy: belum
+- `2ffcd49` Bot menunggu jawaban AI sampai 120 detik (sebelumnya 60) kecuali thinking dimatikan, supaya rencana AI Perencana tidak gagal saat Haiku berpikir lama. Detail: [batas-tunggu-ai](superpowers/fixes/2026-12-29-batas-tunggu-ai.md). Deploy: VPS 29 Des 09:24
 
 ### Fitur
 
