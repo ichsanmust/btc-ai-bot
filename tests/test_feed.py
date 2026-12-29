@@ -406,3 +406,49 @@ async def test_wick_between_tickers_closes_the_trade(monkeypatch, session_factor
     with pytest.raises(ConnectionError):
         await FeedStream("ws://x", FakeRest(), on_price, None)._session()
     assert [e.kind for e in closed] == [kind]
+
+
+# ---- masa tanpa aliran transaksi (WS putus): dilaporkan supaya candle 1 menitnya diperiksa ----
+async def test_reconnect_reports_the_unseen_stretch_before_the_new_price(monkeypatch):
+    first = FakeWS([deal_msg((95, T_MS)), deal_msg((96, T_MS + 2000))])
+    second = FakeWS([deal_msg((97, T_MS + 40_000)), deal_msg((98, T_MS + 90_000))])
+    stream, go, prices, _, _ = run_stream(monkeypatch, [first, second, OSError("x")], stop_after=3)
+    seen = []
+
+    async def on_blind(last, now):
+        seen.append((last, now, prices[-1][0]))
+
+    stream._on_blind = on_blind
+    monkeypatch.setattr(FakeRest, "ticker", lambda self: asyncio.Event().wait())
+    await go()
+    t = T_MS // 1000
+    assert [x[:2] for x in seen] == [(t + 2, t + 40)]  # jeda 50 detik tanpa transaksi di sesi yang sama bukan celah
+    assert seen[0][2] == 96.0
+
+
+async def test_long_outage_is_reported_every_15_seconds_while_rest_runs(monkeypatch):
+    ts, seen, prices = iter(range(105, 1000, 5)), [], []
+
+    class Rest:
+        async def ticker(self):
+            return Ticker(price=50.0, fair_price=50.0, funding_rate=0, hold_vol=0, ts=next(ts))
+
+    async def on_price(p, t):
+        prices.append(t)
+
+    async def on_blind(last, now):
+        seen.append((last, now))
+
+    stream = FeedStream("ws://x", Rest(), on_price, None, poll_seconds=0.25, on_blind=on_blind)
+    stream.seen_ts = 100
+    real_sleep = asyncio.sleep
+
+    async def fast(d):
+        await real_sleep(0)
+
+    monkeypatch.setattr("bot.market.feed.asyncio.sleep", fast)
+    task = asyncio.create_task(stream._poll_loop())
+    while len(prices) < 7:
+        await real_sleep(0)
+    task.cancel()
+    assert seen[:2] == [(100, 115), (115, 130)]

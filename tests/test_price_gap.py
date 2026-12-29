@@ -373,3 +373,96 @@ async def test_failed_downloads_do_not_use_up_the_hole_retries(gap):
     gap.feed.klines = klines
     await gap.back(PRICE, T0 + 600, full)
     assert not any("candle 1 menit" in m for m in gap.notifier.sent)
+
+
+# ---- WS putus tetapi harga REST tetap datang: tidak ada celah harga, tetapi sumbu bisa terlewat ----
+async def rest_prices(gap, start, end, price=PRICE):
+    for t in range(start, end, 5):
+        await gap.price(price, t)
+
+
+async def test_wick_between_rest_prices_is_found(gap):
+    t = gap.open()
+    await rest_prices(gap, M + 60, M + 100)
+    gap.feed.candles["Min1"] = with_low(flat("Min1", M, M + 120), 1, 99_000.0)
+    await gap.r.on_blind(M + 60, M + 100)
+    await gap.price(PRICE, M + 100)
+    await wait_synced(gap.r)
+    t = reload(gap.sf, t.id)
+    assert t.exit_reason == "SL" and t.closed_ts == M + 100
+
+
+async def test_failed_check_keeps_live_prices_and_is_tried_again(gap):
+    t = gap.open()
+    await gap.price(PRICE, M + 60)
+    good = gap.feed.klines
+
+    async def bad(*a):
+        raise RuntimeError("mexc")
+
+    gap.feed.klines = bad
+    await gap.r.on_blind(M + 60, M + 80)
+    await gap.price(PRICE, M + 80)
+    await wait_synced(gap.r)
+    assert gap.r._price_ts == M + 80 and gap.t == M + 80  # tidak menunggu dan tidak menahan harga
+    assert reload(gap.sf, t.id).status == "OPEN" and not gap.notifier.sent
+    gap.feed.klines = good
+    gap.feed.candles["Min1"] = with_low(flat("Min1", M, M + 120), 1, 99_000.0)
+    await gap.price(PRICE, M + 81)
+    await wait_synced(gap.r)
+    assert reload(gap.sf, t.id).status == "OPEN"  # percobaan berikutnya baru 5 detik kemudian
+    await gap.price(PRICE, M + 86)
+    await wait_synced(gap.r)
+    assert reload(gap.sf, t.id).exit_reason == "SL"
+    n = len(gap.feed.requests)
+    await gap.price(PRICE, M + 95)
+    assert len(gap.feed.requests) == n  # selesai, tidak diulang lagi
+
+
+async def test_missing_newest_minute_is_not_accepted(gap):
+    gap.open()
+    await gap.price(PRICE, M + 50)
+    gap.feed.candles["Min1"] = []
+    await gap.r.on_blind(M + 50, M + 55)
+    await gap.price(PRICE, M + 55)
+    await wait_synced(gap.r)
+    assert gap.r._blind_from == M + 50
+    await gap.price(PRICE, M + 100)
+    await wait_synced(gap.r)
+    gap.feed.candles["Min1"] = flat("Min1", M, M + 60)  # menit yang baru tutup (M+60) belum ada di jawaban MEXC
+    await gap.price(PRICE, M + 121)
+    await wait_synced(gap.r)
+    assert gap.r._blind_from == M + 50
+
+
+async def test_wick_from_before_the_sl_moved_does_not_count(gap):
+    t = gap.open(sl=99_300.0, tp=103_000.0)
+    await gap.price(100_800.0, M + 60)
+    gap.broker.set_sl(t.id, 100_300.0, M + 90, "Position Manager")
+    gap.feed.candles["Min1"] = with_low(flat("Min1", M, M + 120, 100_800.0), 1, 99_990.0)
+    await gap.r.on_blind(M + 60, M + 100)
+    await gap.price(100_800.0, M + 100)
+    await wait_synced(gap.r)
+    assert reload(gap.sf, t.id).status == "OPEN"
+
+
+async def test_blind_check_does_not_drop_an_entry_in_progress(gap):
+    await gap.price(PRICE, T0)
+    task = await answer_mid_gap(gap, gap.ea, long_entry())
+    gap.feed.candles["Min1"] = flat("Min1", M, T0 + 60)
+    await gap.r.on_blind(T0, T0 + 20)
+    await gap.price(PRICE, T0 + 20)
+    await wait_synced(gap.r)
+    await asyncio.wait_for(task, 1)
+    assert gap.broker.active_trade() is not None
+
+
+async def test_real_gap_after_a_blind_stretch_covers_both(gap):
+    t = gap.open()
+    await gap.price(PRICE, M + 60)
+    gap.r._blind_from = M + 60
+    gap.r._blind_try = M + 100
+    await gap.price(PRICE, M + 100)
+    gaps = gap.r.ai.gaps
+    await gap.back(PRICE, M + 300, with_low(flat("Min1", M, M + 300), 1, 99_000.0))
+    assert reload(gap.sf, t.id).exit_reason == "SL" and gap.r.ai.gaps == gaps + 1 and gap.r._blind_from is None
