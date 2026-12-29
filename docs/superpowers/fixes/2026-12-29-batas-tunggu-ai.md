@@ -1,6 +1,6 @@
 # AI gagal menjawab karena batas tunggu 60 detik
 
-Status: Diperbaiki di branch `fix/batas-tunggu-ai` (`2ffcd49`), belum di-merge dan belum aktif di VPS
+Status: Aktif di VPS sejak 29 Des 2026 09:24 WIB (`2ffcd49`)
 
 ## Gejala
 

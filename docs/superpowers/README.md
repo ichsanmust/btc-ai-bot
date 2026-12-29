@@ -89,4 +89,4 @@ Bug fix:
 | 2026-12-28 | Funding saat bot mati tidak dicatat, exit pemulihan terlalu bagus, Position Manager dipanggil tanpa perlu | [funding-dan-hitungan](fixes/2026-12-28-funding-dan-hitungan.md) | Aktif di VPS sejak 28 Des 06:47 | `adf7230`, `f7ea114` |
 | 2026-12-28 | SL untung dianggap kena SL, level awal minggu kosong, EMA200 meleset, darurat volume saat posisi untung | [perilaku-ai](fixes/2026-12-28-perilaku-ai.md) | Aktif di VPS sejak 28 Des 06:47, belum diuji replay | `ea4d390` dan sesudahnya |
 | 2026-12-28 | Penanda chart tertinggal saat skala harga digeser | [penanda-ikut-skala](fixes/2026-12-28-penanda-ikut-skala.md) | Aktif di VPS sejak 28 Des 20:09 (tanpa restart bot) | `d1adbf9` |
-| 2026-12-29 | AI gagal menjawab karena bot hanya menunggu 60 detik padahal Haiku berpikir dulu | [batas-tunggu-ai](fixes/2026-12-29-batas-tunggu-ai.md) | Diperbaiki di branch, belum di-merge | `2ffcd49` |
+| 2026-12-29 | AI gagal menjawab karena bot hanya menunggu 60 detik padahal Haiku berpikir dulu | [batas-tunggu-ai](fixes/2026-12-29-batas-tunggu-ai.md) | Aktif di VPS sejak 29 Des 09:24 | `2ffcd49` |
