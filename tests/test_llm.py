@@ -4,7 +4,7 @@ import httpx
 import httpx2
 import pytest
 
-from bot.ai.llm import AnthropicClient, LLMClient, LLMError
+from bot.ai.llm import THINKING_TIMEOUT_S, TIMEOUT_S, AnthropicClient, LLMClient, LLMError
 from bot.ai.schemas import parse_json_object
 
 KEY = "sk-secret-123"
@@ -85,6 +85,20 @@ async def test_openai_thinking_switch(thinking, extra):
     await LLMClient("https://llm.test/x", KEY, http=http, thinking=thinking).chat("m", "s", "u")
     assert seen == {"model": "m", "temperature": 0.2, "messages": [{"role": "system", "content": "s"},
                                                                    {"role": "user", "content": "u"}], **extra}
+
+
+@pytest.mark.parametrize("thinking,seconds", [("auto", THINKING_TIMEOUT_S), ("on", THINKING_TIMEOUT_S), ("off", TIMEOUT_S)])
+async def test_request_waits_longer_unless_thinking_is_off(thinking, seconds):
+    """"auto" = bawaan model, dan model seperti Haiku 5.5 berpikir secara bawaan."""
+    seen = {}
+
+    def handler(req):
+        seen["read"] = req.extensions["timeout"]["read"]
+        return httpx.Response(200, json={"choices": [{"message": {"content": "x"}}]})
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    await LLMClient("https://llm.test/x", KEY, http=http, thinking=thinking).chat("m", "s", "u")
+    assert seen["read"] == seconds
+    assert AnthropicClient("https://api.anthropic.com", KEY, thinking=thinking).timeout == seconds
 
 
 # ---- Anthropic ------------------------------------------------------------------------------

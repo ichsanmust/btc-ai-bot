@@ -7,8 +7,8 @@ import anthropic
 import httpx
 
 DETAIL_MAX = 200
-TIMEOUT_S = 60
-THINKING_TIMEOUT_S = 120  # model yang berpikir dulu butuh waktu lebih lama
+TIMEOUT_S = 60  # thinking dimatikan
+THINKING_TIMEOUT_S = 120  # thinking aktif atau bawaan model: banyak model berpikir dulu tanpa diminta
 ANTHROPIC_MAX_TOKENS = 16000  # termasuk token berpikir
 
 
@@ -39,7 +39,7 @@ def _error_text(data, api_key: str) -> str:
 
 
 def _timeout(thinking: str) -> float:
-    return THINKING_TIMEOUT_S if thinking == "on" else TIMEOUT_S
+    return TIMEOUT_S if thinking == "off" else THINKING_TIMEOUT_S
 
 
 class _Client:

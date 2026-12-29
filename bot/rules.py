@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from bot import broker, risk_guard, trailing
-from bot.ai import agents, prompts
+from bot.ai import agents, llm, prompts
 from bot.engine import planner, scenario, spike, t1_baseline, trigger_watcher
 from bot.market import context
 from bot.settings_store import BotSettings, get_state, load_settings, set_state
@@ -89,7 +89,8 @@ RULES: tuple[Rule, ...] = (
          "Model yang menjawab Entry Agent dan Position Manager. Mengikuti koneksi AI yang aktif di Setting.",
          setting="llm_model"),
     _code("ai_failure", ENTRY, "Jawaban AI gagal",
-          lambda: f"dicoba maks {agents.ANSWER_TRIES} kali, jeda {agents.RETRY_WAIT_S} detik, peringatan setelah {agents.FAILURE_ALERT} gagal",
+          lambda: (f"ditunggu {llm.THINKING_TIMEOUT_S} detik ({llm.TIMEOUT_S} bila thinking mati), dicoba maks "
+                   f"{agents.ANSWER_TRIES} kali, jeda {agents.RETRY_WAIT_S} detik, peringatan setelah {agents.FAILURE_ALERT} gagal"),
           "Berlaku saat koneksi ke AI gagal atau jawabannya tidak bisa dibaca. Bila tetap gagal, tidak ada entry dan "
           f"posisi terbuka ditahan. Gagal {agents.FAILURE_ALERT} kali berturut-turut mengirim peringatan Telegram, dan kabar lagi saat AI menjawab kembali.",
           covers=("agents.ANSWER_TRIES", "agents.RETRY_WAIT_S", "agents.FAILURE_ALERT")),
