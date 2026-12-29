@@ -114,10 +114,12 @@ RULES: tuple[Rule, ...] = (
     _prompt("reentry_prompt", ENTRY, "Instruksi re-entry", "REENTRY_NOTE",
             "Tambahan instruksi saat AI ditanya lagi setelah stop loss: apakah peluangnya masih ada atau "
             "pasar sudah berbalik."),
-    _code("stop_hunt", ENTRY, "Re-entry setelah stop loss", lambda: "sekali per stop loss",
+    _code("stop_hunt", ENTRY, "Re-entry setelah stop loss", 
+          lambda: f"sekali per stop loss, paling cepat {trigger_watcher.STOP_HUNT_MIN_S} detik setelahnya",
           "Bila harga kembali melewati level SL ke arah semula di dalam jendela re-entry, bot mencoba entry sekali "
           "lagi tanpa menunggu cooldown. Hanya bila SL belum digeser melewati harga masuk, bukan Trailing Stop atau ditutup AI. Daily "
-          "Brake lain dan filter tren tetap berlaku, dan bila ditahan kesempatan itu hangus."),
+          "Brake lain dan filter tren tetap berlaku, dan bila ditahan kesempatan itu hangus.",
+          covers=("trigger_watcher.STOP_HUNT_MIN_S",)),
     _setting("reentry_window_minutes", ENTRY, "Jendela re-entry", "{} menit"),
     # ---- Position Manager -------------------------------------------------
     _prompt("manage_prompt", MANAGE, "Instruksi Position Manager", "MANAGE_SYSTEM",

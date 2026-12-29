@@ -138,7 +138,7 @@ def parse_deal_message(payload: dict) -> list[tuple[float, int]]:
     data = payload.get("data")
     rows = data if isinstance(data, list) else [data]
     rows = [d for d in rows if isinstance(d, dict) and d.get("p") is not None and d.get("t") is not None]
-    return [(float(d["p"]), _sec(d["t"])) for d in sorted(rows, key=lambda d: int(d["t"]))]
+    return [(float(d["p"]), _sec(d["t"])) for d in sorted(rows, key=lambda d: (int(d["t"]), int(d.get("i") or 0)))]
 
 
 def parse_kline_message(payload: dict) -> tuple[str, Candle] | None:
@@ -168,18 +168,17 @@ class FeedStream:
         self.last_tick_ts = 0
         self.ws_tick_at = 0.0  # wall-clock time of the last WS price message
         self._deal_at = 0.0  # wall-clock time of the last deal message
-        self._last_deal: float | None = None
+        self._last_price: float | None = None
 
     async def _price(self, price: float, ts: int) -> None:
-        self.last_tick_ts = ts
+        self.last_tick_ts, self._last_price = ts, price
         await self._on_price(price, ts)
 
     async def _deals(self, deals: list[tuple[float, int]]) -> None:
         self.ws_tick_at = self._deal_at = time.time()
         for price, ts in deals:
             ts = max(ts, self.last_tick_ts)  # a deal can arrive late; its price counts, time never goes back
-            if price != self._last_deal or ts != self.last_tick_ts:
-                self._last_deal = price
+            if price != self._last_price or ts != self.last_tick_ts:
                 await self._price(price, ts)
         await asyncio.sleep(0)  # a burst must not starve the web and the AI tasks
 
@@ -223,7 +222,6 @@ class FeedStream:
                     elif (t := parse_ticker_message(msg)) is not None:
                         self.ws_tick_at = time.time()
                         if self.ws_tick_at - self._deal_at > DEAL_SILENT_S:
-                            self._last_deal = None
                             await self._price(*t)
                     elif (k := parse_kline_message(msg)) is not None:
                         await self._on_kline(*k)

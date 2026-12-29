@@ -327,6 +327,8 @@ async def stream_prices(monkeypatch, *msgs):
 def test_parse_deal_message_sorts_oldest_first():
     msg = json.loads(deal_msg((102, T_MS + 900), (101, T_MS + 100)))  # MEXC mengirim yang terbaru di depan
     assert parse_deal_message(msg) == [(101.0, T_MS // 1000), (102.0, T_MS // 1000)]
+    same_ms = {"channel": "push.deal", "data": [{"p": 98, "t": T_MS, "i": "12"}, {"p": 100, "t": T_MS, "i": "9"}]}
+    assert [p for p, _ in parse_deal_message(same_ms)] == [100.0, 98.0]  # satu order menyapu beberapa harga
     one = {"channel": "push.deal", "data": {"p": 99, "t": T_MS}}
     assert parse_deal_message(one) == [(99.0, T_MS // 1000)]
 
@@ -369,6 +371,19 @@ async def test_repeated_price_in_the_same_second_is_processed_once(monkeypatch):
     prices, _ = await stream_prices(
         monkeypatch, deal_msg((95, T_MS), (95, T_MS + 1)), deal_msg((95, T_MS + 2)), deal_msg((95, T_MS + 1000)))
     assert prices == [(95.0, T_MS // 1000), (95.0, T_MS // 1000 + 1)]
+
+
+async def test_deal_at_the_old_price_counts_after_a_rest_price():
+    prices = []
+
+    async def on_price(p, ts):
+        prices.append(p)
+
+    stream = FeedStream("ws://x", FakeRest(), on_price, None)
+    await stream._deals([(95.0, 10)])
+    await stream._price(100.0, 11)  # REST saat WS putus
+    await stream._deals([(95.0, 11)])
+    assert prices == [95.0, 100.0, 95.0]
 
 
 @pytest.mark.parametrize("wick, kind", [(48258.0, "TP"), (48810.0, "SL")])
