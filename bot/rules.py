@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from bot import broker, risk_guard, trailing
+from bot import broker, decision_report, risk_guard, trailing
 from bot.ai import agents, llm, prompts
 from bot.engine import planner, scenario, spike, t1_baseline, trigger_watcher
 from bot.market import context, feed
@@ -258,6 +258,12 @@ RULES: tuple[Rule, ...] = (
     _code("plan_review", PLAN, "Pengingat penilaian", lambda: f"setelah {planner.REVIEW_TRADES} trade",
           "Telegram mengingatkan sekali bahwa sudah cukup trade untuk menilai metode ini diteruskan atau dihentikan.",
           covers=("planner.REVIEW_TRADES",)),
+    _code("plan_report", PLAN, "Rapor keputusan",
+          lambda: f"skenario dipantau {_num(decision_report.WATCH_S / 3600)} jam, gerak {_num(decision_report.SLOW_MOVE_PCT)}% dalam 24 jam",
+          f"Hanya untuk halaman Performa, tidak memengaruhi trading. Skenario yang dibuang dinilai seolah tetap berlaku, dan "
+          f"dibandingkan dengan aturan tanpa AI di support dan resistance terdekat. Rally dan crash dinilai "
+          f"{_num(decision_report.MOVE_WAIT_S / 3600)} jam setelah terdeteksi. Disimpulkan setelah "
+          f"{decision_report.MIN_RESULTS} hasil per kelompok."),
     _code("plan_target_rr", PLAN, "Target R:R untuk AI", lambda: f"Min R:R ditambah {_num(planner.TARGET_RR_MARGIN)}",
           "AI diminta menulis TP sedikit lebih jauh dari batas, karena harga masuk bisa bergeser dari harga konfirmasi.",
           covers=("planner.TARGET_RR_MARGIN",)),

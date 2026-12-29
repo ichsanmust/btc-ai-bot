@@ -530,7 +530,7 @@ async def test_job_list_matches_steps_and_schedule(session_factory):
     r, *_ = make_runner(session_factory)
     assert [(j.name, j.every, j.delay) for j in runner_mod.JOBS] == [
         ("1h", 3600, 5), ("4h", 14400, 5), ("5m", 300, 5), ("15m", 900, 8), ("spike", 900, 10), ("funding", 60, 1), ("feed", 5, 0),
-        ("oi", 300, 5), ("equity", 3600, 10), ("counterfactual", 3600, 60)]
+        ("oi", 300, 5), ("equity", 3600, 10), ("counterfactual", 3600, 60), ("report", 3600, 150)]
     assert all(callable(getattr(r, j.step)) and j.label and j.info for j in runner_mod.JOBS)
 
 

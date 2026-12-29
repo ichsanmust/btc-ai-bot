@@ -27,6 +27,7 @@ from bot.market.indicators import atr_simple
 from bot.market.types import Candle, Funding
 from bot.models import Account, EquitySnapshot, OISnapshot, Trade
 from bot.notifier import Notifier, fmt_closed, fmt_error, fmt_expired, fmt_filled, fmt_spike
+from bot.decision_report import update_report
 from bot.performance import resolve_counterfactuals
 from bot.process_log import ProcessLog, trace_call
 from bot.settings_store import get_state, load_settings, set_state
@@ -95,6 +96,8 @@ JOBS = (
     Job("equity", H, "_equity_step", 10, "Catat saldo", "Menyimpan saldo semua akun untuk grafik performa."),
     Job("counterfactual", H, "_counterfactual_step", 60, "Banding tanpa Position Manager",
         "Menghitung hasil trade seandainya Position Manager tidak mengubahnya."),
+    Job("report", H, "_report_step", 150, "Rapor keputusan",
+        "Menilai skenario AI Perencana yang tidak jadi, pembanding tanpa AI, serta rally dan crash. Tidak membuka posisi."),
 )
 QUIET_JOB_S = 900  # pekerjaan yang lebih sering dari ini masuk daftar kejadian hanya bila gagal
 IDLE = object()  # hasil langkah yang memang tidak punya pekerjaan: tidak masuk daftar kejadian
@@ -904,6 +907,20 @@ class BotRunner:
 
         with self.session_factory() as s:
             await resolve_counterfactuals(s, fetch_1m, self.ai_broker.fees, now, fetch_funding)
+
+    async def _report_step(self, now: int) -> None:
+        """Rapor keputusan AI Perencana. Hanya membaca trade dan skenario, dan menulis tabelnya sendiri."""
+        if self.planner is None:
+            return
+
+        async def fetch(interval: str, start: int, end: int) -> list[Candle]:
+            return closed_only(await self.feed.klines(interval, start, end), STEP[interval], now)
+
+        async def fetch_funding(start: int, end: int) -> list[tuple[int, float]]:
+            return [(f.next_settle_ts, f.rate) for f in await self.feed.funding_history(start, end)]
+
+        await update_report(self.session_factory, fetch, fetch_funding, self.planner_broker.fees, self.market.mmr,
+                            self.env.liq_buffer_pct, now)
 
     # ---- health ------------------------------------------------------------
     def health(self) -> dict:

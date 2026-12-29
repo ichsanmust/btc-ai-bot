@@ -877,6 +877,7 @@ def test_planner_account_in_lists(rig, sf):
         assert [x["account"] for x in d] == [account]
     assert rig.client.get("/api/decisions", params={"account": "T1"}).status_code == 422
     assert "stats" in rig.client.get("/api/performance").json()
+    assert rig.client.get("/api/performance").json()["planner"]["decisions"]["verdict"] == "few"
 
 
 def test_plan_decision_detail_has_its_scenarios(rig, sf):
