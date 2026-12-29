@@ -1,6 +1,6 @@
 # TP dan SL terlewat saat harga hanya menyentuh sebentar
 
-Status: Menunggu persetujuan merge (2026-12-29, branch `fix/tp-sl-sumbu-terlewat`)
+Status: Selesai (2026-12-29, `8a3c4ae..8ef99f2`; aktif di VPS sejak 29 Des 16:05 WIB)
 
 ## Gejala
 
