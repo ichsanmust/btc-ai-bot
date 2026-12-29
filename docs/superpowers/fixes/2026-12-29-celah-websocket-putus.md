@@ -1,6 +1,6 @@
 # SL dan TP terlewat saat WebSocket MEXC putus
 
-Status: Menunggu persetujuan merge (2026-12-29, branch `fix/celah-websocket-putus`)
+Status: Selesai (2026-12-29, `d29e06e..005aa67`; aktif di VPS sejak 29 Des 16:24 WIB)
 
 ## Gejala
 

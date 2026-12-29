@@ -91,4 +91,4 @@ Bug fix:
 | 2026-12-28 | Penanda chart tertinggal saat skala harga digeser | [penanda-ikut-skala](fixes/2026-12-28-penanda-ikut-skala.md) | Aktif di VPS sejak 28 Des 20:09 (tanpa restart bot) | `d1adbf9` |
 | 2026-12-29 | AI gagal menjawab karena bot hanya menunggu 60 detik padahal Haiku berpikir dulu | [batas-tunggu-ai](fixes/2026-12-29-batas-tunggu-ai.md) | Aktif di VPS sejak 29 Des 09:24 | `2ffcd49` |
 | 2026-12-29 | TP dan SL terlewat saat harga hanya menyentuh sebentar (trade #24) | [tp-sl-sumbu-terlewat](fixes/2026-12-29-tp-sl-sumbu-terlewat.md) | Aktif di VPS sejak 29 Des 16:05 | `8a3c4ae`, `8ef99f2` |
-| 2026-12-29 | SL dan TP terlewat saat WebSocket MEXC putus | [celah-websocket-putus](fixes/2026-12-29-celah-websocket-putus.md) | Menunggu persetujuan merge | `d29e06e`..`005aa67` |
+| 2026-12-29 | SL dan TP terlewat saat WebSocket MEXC putus | [celah-websocket-putus](fixes/2026-12-29-celah-websocket-putus.md) | Aktif di VPS sejak 29 Des 16:24 | `d29e06e`..`005aa67` |
