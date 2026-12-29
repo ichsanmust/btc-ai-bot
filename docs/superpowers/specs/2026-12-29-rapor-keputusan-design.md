@@ -1,6 +1,6 @@
 # Rapor keputusan AI Perencana
 
-Status: Sedang dikerjakan (2026-12-29, branch `feat/rapor-keputusan`)
+Status: Selesai (2026-12-29, `6c80004..5f2bd54`, di VPS sejak 29 Des 19:30 WIB)
 
 ## 1. Tujuan
 
