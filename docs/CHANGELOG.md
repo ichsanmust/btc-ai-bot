@@ -29,7 +29,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
-- `a37fbc9` Menu Proses: tombol "Nama" di Ruang kontrol untuk menampilkan atau menyembunyikan nama di samping bulatan. Bawaan mati dan pilihannya diingat di browser itu; keterangan warna di bawah gambar tetap tampil (hanya tampilan, perilaku bot tidak berubah). Deploy: belum
+- `a37fbc9` Menu Proses: tombol "Nama" di Ruang kontrol untuk menampilkan atau menyembunyikan nama di samping bulatan. Bawaan mati dan pilihannya diingat di browser itu; keterangan warna di bawah gambar tetap tampil (hanya tampilan, perilaku bot tidak berubah). Deploy: VPS 29 Des 08:04
 
 ## 2026-12-28
 
