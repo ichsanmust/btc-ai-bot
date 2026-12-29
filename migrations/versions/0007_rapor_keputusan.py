@@ -36,6 +36,7 @@ def upgrade() -> None:
     sa.Column('start_ts', sa.BigInteger(), nullable=False),
     sa.Column('side', sa.String(length=8), nullable=False),
     sa.Column('pct', sa.Double(), nullable=False),
+    sa.Column('kind', sa.String(length=8), nullable=False),
     sa.Column('result', sa.String(length=12), nullable=False),
     sa.Column('reason', sa.String(length=255), nullable=True),
     sa.Column('trade_id', sa.Integer(), nullable=True),

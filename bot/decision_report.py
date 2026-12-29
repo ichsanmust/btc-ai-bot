@@ -9,9 +9,12 @@ from bisect import bisect_left
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+from sqlalchemy import func
+
 from bot.broker import FeeConfig
+from bot.daily_brake import RESET_KEY, DayState, _key, brakes_block
 from bot.engine.ai_runner import _guard_text
-from bot.engine.planner import ENTRY_SLIP_ATR, TARGET_RR_MARGIN, account_settings
+from bot.engine.planner import CATEGORY, ENTRY_SLIP_ATR, STOP_TOTAL_R, TARGET_RR_MARGIN, account_settings
 from bot.engine.scenario import (
     ARMED, CANDLE_S, ENTERED, EXPIRED, INVALID, LIVE, REJECTED, SCENARIO_TTL_S, WAITING, Scenario, beyond, on_missed_minute,
 )
@@ -20,8 +23,9 @@ from bot.market.indicators import atr_simple
 from bot.market.types import Candle
 from bot.models import AIDecision, PlanScenario, ReportMove, ReportTrade, Trade
 from bot.performance import MEXC_MAKER_PCT, MEXC_TAKER_PCT, compute_stats, hold_exit
-from bot.risk_guard import check_plan_entry, check_scenario
+from bot.risk_guard import SL_MIN_ATR, check_plan_entry, check_scenario
 from bot.settings_store import BotSettings, get_state, load_settings, set_state
+from bot.timeutil import wib_day_start
 
 log = logging.getLogger(__name__)
 
@@ -36,7 +40,12 @@ MOVES_SHOWN = 10
 SPAN_S = 6 * DAY        # candle 1 menit paling banyak sekali jalan
 LOST_S = 2 * DAY        # sesudah batas waktunya lewat selama ini tanpa candle, hasilnya tidak dicari lagi
 HISTORY_S = 28 * DAY    # MEXC menyimpan candle 1 menit sekitar 30 hari
-STATE = "decision_report"  # bot_state: {"baseline": ts, "moves": ts}, sudah dihitung sampai sini
+GAP_WAIT_S = 6 * H      # candle yang bolong ditunggu selama ini, sesudahnya dianggap memang tidak ada di MEXC
+DEAD_S = 3 * H          # tidak ada hitungan selama ini: bot dianggap mati
+# bot_state: "baseline" dan "moves" sudah dihitung sampai sini, "since" skenario pertama, "run" hitungan terakhir,
+# "off" rentang akun atau bot mati, "gaps" candle bolong dan kapan pertama terlihat
+STATE = "decision_report"
+FAST, SLOW = "FAST", "SLOW"
 
 # Pembanding tanpa AI, dalam ATR 1 jam dari support atau resistance
 SWING_BARS = 48
@@ -47,6 +56,7 @@ INVALID_ATR = 0.5
 SL_ATR = 0.75
 
 SKIPPED, BASELINE = "SKIPPED", "BASELINE"  # ENTERED: skenario yang jadi trade
+MISSED_CONFIRM = "konfirmasi terlewat"  # end_reason dari PlannerRunner._report
 PENDING = "PENDING"  # candle-nya belum cukup
 
 Fetch = Callable[[str, int, int], Awaitable[list[Candle]]]
@@ -104,12 +114,17 @@ class Tape:
         return out[-1] if out else None
 
 
+def _is_off(off, start: int, end: int) -> bool:
+    """Whether [start, end) touches a stretch in which the account or the bot was off."""
+    return any(a < end and (b is None or b > start) for a, b in off)
+
+
 # ---- one simulated position ----------------------------------------------------------
 def hold(side: str, fill: float, sl: float, tp: float, start: int, hours: int, tape: Tape,
          fees: FeeConfig) -> tuple[float, int] | None:
     """(R, exit ts) of a market entry left alone until SL, TP or the time limit. None: not finished in these candles."""
     return hold_exit(side, fill, 1.0, abs(fill - sl), sl, tp, start, start + hours * H, tape.minutes(start), fees,
-                     "MARKET", start, tape.funding)
+                     "MARKET", start + 1, tape.funding)  # funding tepat saat masuk tidak ikut dibayar
 
 
 def _entry(side: str, price: float, sl: float, tp: float, fees: FeeConfig) -> float | None:
@@ -146,7 +161,7 @@ def judge_scenario(row: PlanScenario, trade: Trade | None, tape: Tape, rules: Ru
             out.note = "harga batal tertembus"
             return out
         until = row.renewed_ts + WATCH_S
-        if row.state == REJECTED and row.ended_ts > row.ts:  # ditolak saat konfirmasi: harganya sudah pasti
+        if (row.state == REJECTED and row.ended_ts > row.ts) or row.end_reason == MISSED_CONFIRM:  # harganya sudah pasti
             start = row.ended_ts // CANDLE_S * CANDLE_S
             price = tape.close_at(start)
             kind = PENDING if price is None else ENTERED
@@ -159,6 +174,10 @@ def judge_scenario(row: PlanScenario, trade: Trade | None, tape: Tape, rules: Ru
             return out
         if kind != ENTERED:
             out.note = "harga batal tertembus" if kind == INVALID else "tidak terkonfirmasi"
+            return out
+        atr = tape.atr(start)
+        if atr and abs(price - row.stop_loss) < SL_MIN_ATR * atr:  # R dari jarak sekecil itu tidak berarti
+            out.note = "SL terlalu dekat"
             return out
         fill = _entry(row.side, price, row.stop_loss, row.take_profit, rules.fees)
         if fill is None:
@@ -215,17 +234,21 @@ def plan_without_ai(tape: Tape, ts: int, price: float, rules: Rules) -> list[Sce
     return out
 
 
-def run_baseline(cursor: int, tape: Tape, rules: Rules) -> tuple[list[ReportTrade], int]:
+def run_baseline(cursor: int, tape: Tape, rules: Rules, off=()) -> tuple[list[ReportTrade], int]:
     """Finished baseline trades from `cursor`, an hour boundary with nothing pending, and the next such boundary.
-    An unfinished trade leaves the cursor before its plan, so the next run finds the same trade again."""
+    An unfinished trade leaves the cursor before its plan, so the next run finds the same trade again.
+    Nothing is planned or entered while `off`; a trade already open then runs on."""
     done: list[ReportTrade] = []
     live: list[Scenario] = []
     at = cursor
     candles, i = tape.m1[bisect_left(tape._t1, cursor):], 0
     while i < len(candles):
         c = candles[i]
+        gone = _is_off(off, c.time, c.time + 60)
+        if gone:
+            live = []
         if c.time % H == 0 and not any(sc.state == ARMED for sc in live):
-            cursor, live = c.time, plan_without_ai(tape, c.time, c.open, rules)
+            cursor, live = c.time, [] if gone else plan_without_ai(tape, c.time, c.open, rules)
         at, i = c.time + 60, i + 1
         entered = None
         for sc in live:
@@ -263,6 +286,7 @@ class Move:
     start_ts: int  # titik terendah atau tertinggi asal geraknya
     side: str  # LONG: rally, SHORT: crash
     pct: float
+    kind: str  # FAST: lonjakan 1 jam, SLOW: gerak 24 jam
 
 
 def _from_extreme(bars: list[Candle], side: str) -> tuple[float, int, bool]:
@@ -277,9 +301,10 @@ def _from_extreme(bars: list[Candle], side: str) -> tuple[float, int, bool]:
     return 100 * (bars[-1].close / origin - 1), bars[i].time, running
 
 
-def find_moves(after: int, until: int, tape: Tape, last: dict[str, int], since: int) -> list[Move]:
-    """Moves detected at a 15m close in (after, until]. `last`: newest known detection per side. A move that began
-    before `since`, when AI Perencana was switched on, does not count."""
+def find_moves(after: int, until: int, tape: Tape, last: dict[tuple[str, str], int], since: int, off=()) -> list[Move]:
+    """Moves detected at a 15m close in (after, until]. `last`: newest known detection per (side, kind). A move that
+    began before `since`, the first scenario, or that ran while the account was `off`, does not count. A fast move does
+    not hide the long one it grows into; `summary` shows the two as one."""
     out, last = [], dict(last)
     for t in range(after // CANDLE_S * CANDLE_S + CANDLE_S, until + 1, CANDLE_S):
         bars = tape.closed_15m(t, N_15M)
@@ -287,24 +312,49 @@ def find_moves(after: int, until: int, tape: Tape, last: dict[str, int], since: 
             continue
         spike, found = spike_signal(bars, tape.closed_1h(t, 30), t), []
         for side in ("LONG", "SHORT"):
-            gap = t - last.get(side, 0)
-            if spike is not None and spike.side == ("UP" if side == "LONG" else "DOWN") and gap >= COOLDOWN_S:
+            slow, fast = last.get((side, SLOW), 0), last.get((side, FAST), 0)
+            pct, start, running = _from_extreme(bars[-SLOW_BARS:], side)
+            if abs(pct) >= SLOW_MOVE_PCT and running and t - slow >= DAY:
+                kind = SLOW
+            elif (spike is not None and spike.side == ("UP" if side == "LONG" else "DOWN")
+                  and t - max(slow, fast) >= COOLDOWN_S):
+                kind = FAST
                 pct, start, _ = _from_extreme(bars[-MOVE_BARS:], side)
             else:
-                pct, start, running = _from_extreme(bars[-SLOW_BARS:], side)
-                if abs(pct) < SLOW_MOVE_PCT or gap < DAY or not running:
-                    continue
-            if start >= since:
-                found.append(Move(t, start, side, pct))
+                continue
+            if start >= since and not _is_off(off, start, t):
+                found.append(Move(t, start, side, pct, kind))
         if found:  # pasar bolak-balik: satu candle, satu gerak
-            out.append(max(found, key=lambda m: abs(m.pct)))
-            last[out[-1].side] = t
+            m = max(found, key=lambda m: abs(m.pct))
+            out.append(m)
+            last[m.side, m.kind] = t
     return out
 
 
-def judge_move(m: Move, trades: list[Trade], scenarios: list[PlanScenario], decisions: list[AIDecision]) -> ReportMove:
+def brake_at(ts: int, trades: list[Trade], st: BotSettings, reset_ts: int = 0) -> tuple[str, dict] | None:
+    """What stopped AI Perencana from asking for a plan at a past moment, with today's settings: the same limits as
+    PlannerRunner._brake, from its trades up to then."""
+    closed = sorted((t for t in trades if t.closed_ts is not None and t.closed_ts <= ts), key=lambda t: t.closed_ts)
+    total = sum(t.r_multiple or 0.0 for t in closed)
+    if total <= STOP_TOTAL_R:
+        return "planner_stop", {"total_r": total, "limit_r": STOP_TOTAL_R}
+    day0 = max(wib_day_start(ts), reset_ts if reset_ts <= ts else 0)
+    today = [t for t in closed if t.closed_ts >= day0]
+    streak = 0
+    for t in reversed(today):
+        if t.r_multiple is None or t.r_multiple >= 0:
+            break
+        streak += 1
+    before = sum(t.realized_pnl_usdt or 0.0 for t in closed if t.closed_ts < day0)
+    day = DayState(sum(day0 <= t.created_ts <= ts for t in trades), streak, sum(t.realized_pnl_usdt or 0.0 for t in today),
+                   st.paper_start_equity + before, None)
+    return brakes_block(day, st, ts, CATEGORY)
+
+
+def judge_move(m: Move, trades: list[Trade], scenarios: list[PlanScenario], decisions: list[AIDecision],
+               brake: tuple[str, dict] | None = None) -> ReportMove:
     end = m.ts + MOVE_WAIT_S
-    row = ReportMove(ts=m.ts, start_ts=m.start_ts, side=m.side, pct=m.pct, result="MISSED")
+    row = ReportMove(ts=m.ts, start_ts=m.start_ts, side=m.side, pct=m.pct, kind=m.kind, result="MISSED")
     there = [t for t in trades if t.filled_ts is not None and t.filled_ts <= end
              and (t.filled_ts >= m.start_ts or t.closed_ts is None or t.closed_ts > m.ts)]
     for side, result in ((m.side, "CAUGHT"), (None, "WRONG_SIDE")):
@@ -321,6 +371,8 @@ def judge_move(m: Move, trades: list[Trade], scenarios: list[PlanScenario], deci
         row.reason = f"skenario {m.side} tidak terkonfirmasi"
     elif same:
         row.reason = f"harga tidak masuk zona skenario {m.side}"
+    elif brake is not None:
+        row.result, row.reason = "REJECTED", _guard_text(*brake)[:255]
     elif seen:
         row.reason = f"tidak ada skenario {m.side}, hanya arah sebaliknya"
     else:
@@ -330,7 +382,29 @@ def judge_move(m: Move, trades: list[Trade], scenarios: list[PlanScenario], deci
     return row
 
 
+def missing(candles: list[Candle], step: int, start: int) -> list[int]:
+    """Where candles are missing from `start` on: the time of the first candle after each hole."""
+    want, out = -(-start // step) * step, []
+    for c in candles:
+        if c.time > want:
+            out.append(c.time)
+        want = c.time + step
+    return out
+
+
 # ---- hourly job ----------------------------------------------------------------------------
+def _mark_off(state: dict, enabled: bool, now: int) -> None:
+    """Remember when the account was switched off or the bot was not running, so nothing before it is lost."""
+    off = state["off"]
+    is_open = bool(off) and off[-1][1] is None
+    if state["run"] and now - state["run"] >= DEAD_S and not is_open:
+        off.append([state["run"], now])
+    if not enabled and not is_open:
+        off.append([now, None])
+    elif enabled and is_open:
+        off[-1][1] = now
+
+
 async def update_report(session_factory, fetch: Fetch, fetch_funding: FetchFunding, fees: FeeConfig, mmr: float,
                         liq_buffer_pct: float, now: int) -> int:
     """Judge everything that has become knowable. Returns the number of new rows."""
@@ -340,20 +414,36 @@ async def update_report(session_factory, fetch: Fetch, fetch_funding: FetchFundi
         if first is None:
             return 0
         rules = Rules(account_settings(live), fees, mmr, liq_buffer_pct)
-        state = {"baseline": -(-first // H) * H, "moves": first, "since": first} | (get_state(s, STATE) or {})
+        state = {"baseline": -(-first // H) * H, "moves": first, "since": first, "off": [], "gaps": {}, "run": None}
+        state |= get_state(s, STATE) or {}
+        _mark_off(state, rules.settings.bot_enabled, now)
+        set_state(s, STATE, state | {"run": now})  # langsung disimpan: juga saat candle-nya gagal diambil
         judged = s.query(ReportTrade.scenario_id).filter(ReportTrade.scenario_id.isnot(None))
         open_rows = (s.query(PlanScenario).filter(PlanScenario.state.notin_(LIVE), PlanScenario.id.notin_(judged))
                      .order_by(PlanScenario.id).all())
         by_id = {t.id: t for t in s.query(Trade).filter(Trade.id.in_([x.trade_id for x in open_rows if x.trade_id]))}
-        last = {side: s.query(ReportMove.ts).filter(ReportMove.side == side).order_by(ReportMove.ts.desc()).limit(1).scalar()
-                or 0 for side in ("LONG", "SHORT")}
-    if not rules.settings.bot_enabled:  # akunnya mati: pembanding juga berhenti, dan gerak selama itu tidak dinilai
-        state |= {"baseline": -(-now // H) * H, "moves": now, "since": now}
+        last = {(side, kind): ts for side, kind, ts in
+                s.query(ReportMove.side, ReportMove.kind, func.max(ReportMove.ts)).group_by(ReportMove.side, ReportMove.kind)}
+        reset_ts = get_state(s, _key(RESET_KEY, "AIP")) or 0
+    state["run"], off = now, state["off"]
     starts = [by_id[x.trade_id].filled_ts if x.trade_id in by_id else x.ended_ts for x in open_rows]
     lo = min([state["baseline"], state["moves"], now, *(t for t in starts if t)]) // CANDLE_S * CANDLE_S - CANDLE_S
     lo = max(lo, now - HISTORY_S)
     hi = min(now, lo + SPAN_S)
-    m1, m15, h1 = [await fetch(tf, a, hi) for tf, a in (("Min1", lo), ("Min15", lo - 2 * DAY), ("Min60", lo - 5 * DAY))]
+    wanted = (("Min1", 60, lo), ("Min15", CANDLE_S, lo - 2 * DAY), ("Min60", H, lo - 5 * DAY))
+    m1, m15, h1 = got = [await fetch(tf, a, hi) for tf, _, a in wanted]
+    if not all(got):
+        return 0
+    holes = [f"{tf} {ts}" for (tf, step, a), x in zip(wanted, got) for ts in missing(x, step, a)]
+    state["gaps"] = {k: state["gaps"].get(k, now) for k in holes}
+    if any(now - seen < GAP_WAIT_S for seen in state["gaps"].values()):  # dihitung sekarang berarti hilang selamanya
+        log.warning("rapor keputusan menunggu candle yang bolong: %s", ", ".join(holes[:5]))
+        with session_factory() as s:
+            set_state(s, STATE, state)
+        return 0
+    # menit sesudah candle 15 menit atau 1 jam terbaru yang ada menunggu giliran berikutnya
+    limit = min(h1[-1].time + 2 * H, m15[-1].time + 2 * CANDLE_S)
+    m1 = [c for c in m1 if c.time + 60 < limit]
     if not m1:
         return 0
     tape = Tape(m1, m15, h1, await fetch_funding(lo, hi))
@@ -361,8 +451,8 @@ async def update_report(session_factory, fetch: Fetch, fetch_funding: FetchFundi
 
     def compute():
         rows = [judge_scenario(x, by_id.get(x.trade_id), tape, rules, hi) for x in open_rows]
-        trades, cursor = run_baseline(state["baseline"], tape, rules) if state["baseline"] < tape.end else ([], state["baseline"])
-        return [r for r in rows if r is not None] + trades, cursor, find_moves(state["moves"], until, tape, last, state["since"])
+        trades, cursor = run_baseline(state["baseline"], tape, rules, off) if state["baseline"] < tape.end else ([], state["baseline"])
+        return [r for r in rows if r is not None] + trades, cursor, find_moves(state["moves"], until, tape, last, state["since"], off)
 
     rows, cursor, moves = await asyncio.to_thread(compute)  # tidak menahan harga live
     with session_factory() as s:
@@ -372,9 +462,12 @@ async def update_report(session_factory, fetch: Fetch, fetch_funding: FetchFundi
             scenarios = s.query(PlanScenario).filter(PlanScenario.ts <= around[1]).order_by(PlanScenario.id).all()
             decisions = (s.query(AIDecision).filter(AIDecision.account == "AIP", AIDecision.role == "PLAN",
                                                     AIDecision.ts.between(*around)).all())
-            rows.append(judge_move(m, trades, scenarios, decisions))
+            rows.append(judge_move(m, trades, scenarios, decisions, brake_at(m.ts, trades, rules.settings, reset_ts)))
         s.add_all(rows)
-        set_state(s, STATE, {"baseline": cursor, "moves": max(state["moves"], until), "since": state["since"]})  # commit
+        state |= {"baseline": cursor, "moves": max(state["moves"], until)}
+        oldest = min(state["baseline"], state["moves"]) - 2 * DAY
+        state["off"] = [x for x in off if x[1] is None or x[1] > oldest]
+        set_state(s, STATE, state)  # commit, bersama hasilnya
     return len(rows)
 
 
@@ -391,14 +484,21 @@ def _one_at_a_time(rows: list[ReportTrade]) -> list[ReportTrade]:
 def summary(session) -> dict:
     rows = session.query(ReportTrade).all()
     groups = {}
+    done = {k: [r for r in rows if r.source == k and r.r is not None] for k in (ENTERED, SKIPPED, BASELINE)}
+    # ditulis ulang AI lalu versi barunya masuk: gerak yang sama, sudah dihitung di ENTERED
+    done[SKIPPED] = [r for r in done[SKIPPED] if not any(
+        e.side == r.side and r.entry_ts < e.exit_ts and e.entry_ts < r.exit_ts for e in done[ENTERED])]
     for source in (ENTERED, SKIPPED, BASELINE):
-        mine = [r for r in rows if r.source == source and r.r is not None]
+        mine = done[source]
         st = compute_stats([r.r for r in (_one_at_a_time(mine) if source == SKIPPED else mine)])
         groups[source] = {"trades": st.trades, "win_rate": st.win_rate, "avg_r": st.avg_r if st.trades else None}
     ended = session.query(PlanScenario.id).filter(PlanScenario.state.notin_(LIVE)).count()
     ai, base = groups[ENTERED], groups[BASELINE]
     few = min(ai["trades"], base["trades"]) < MIN_RESULTS
     moves = session.query(ReportMove).order_by(ReportMove.ts.desc(), ReportMove.id.desc()).all()
+    slow = [m for m in moves if m.kind == SLOW]
+    moves = [m for m in moves if m.kind == SLOW or not any(  # awal dari gerak panjang yang sama
+        x.side == m.side and x.start_ts <= m.ts <= x.ts for x in slow)]
     r_of = dict(session.query(Trade.id, Trade.r_multiple).filter(Trade.id.in_([m.trade_id for m in moves if m.trade_id])))
     return {
         "verdict": "few" if few else "better" if ai["avg_r"] > base["avg_r"] else "worse",

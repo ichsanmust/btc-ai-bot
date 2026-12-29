@@ -27,6 +27,7 @@ CREATE TABLE report_moves (
     start_ts BIGINT NOT NULL, 
     side VARCHAR(8) NOT NULL, 
     pct DOUBLE NOT NULL, 
+    kind VARCHAR(8) NOT NULL, 
     result VARCHAR(12) NOT NULL, 
     reason VARCHAR(255), 
     trade_id INTEGER, 

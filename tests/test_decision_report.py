@@ -167,11 +167,11 @@ def test_fast_and_slow_moves_are_found_once():
     slow.h1[:] = [Candle(c.time, P, P + 2_000, P - 2_000, P, 1.0) for c in slow.h1]  # ATR besar: tidak terhitung cepat
     (m,) = find_moves(T0, T0 + 24 * H, slow, {}, T0 - 86400)
     assert m.side == "LONG" and 4 <= m.pct < 4.3
-    assert find_moves(T0, T0 + 24 * H, slow, {"LONG": m.ts}, T0 - 86400) == []
+    assert find_moves(T0, T0 + 24 * H, slow, {("LONG", "SLOW"): m.ts}, T0 - 86400) == []
     assert find_moves(T0, T0 + 24 * H, slow, {}, T0 + 20 * H) == []  # mulai sebelum AI Perencana menyala
 
 
-MOVE = Move(T0 + 2 * H, T0 + H, "SHORT", -4.1)
+MOVE = Move(T0 + 2 * H, T0 + H, "SHORT", -4.1, "SLOW")
 
 
 @pytest.mark.parametrize("trades, scenarios, want", [
@@ -226,7 +226,7 @@ class Mexc:
 
 @pytest.fixture
 def world(session_factory):
-    m1 = path(T0 - 4 * 86400, *[P], *[(60, p) for _ in range(12) for p in (100_400, P, 99_600, P, 100_400, P, 99_600, P)],
+    m1 = path(T0 - 7 * 86400, *[P], *[(60, p) for _ in range(21) for p in (100_400, P, 99_600, P, 100_400, P, 99_600, P)],
               (30, 99_700.0), (30, 100_050.0), (60, 101_800.0), (600, 101_800.0))
     mexc = Mexc(m1)
 
@@ -271,17 +271,122 @@ async def test_job_does_nothing_before_the_first_scenario(session_factory):
     assert await update_report(session_factory, fetch, fetch, FEES, 0.004, 0.2, T0) == 0
 
 
-async def test_baseline_and_moves_pause_while_the_account_is_off(world):
+def set_on(sf, on):
+    with sf() as s:
+        save_settings(s, {"planner_enabled": on})
+
+
+def base_rows(sf):
+    with sf() as s:
+        return [(b.entry_ts, b.exit_ts, round(b.r, 9)) for b in
+                s.query(ReportTrade).filter(ReportTrade.source == BASELINE).order_by(ReportTrade.entry_ts)]
+
+
+def moves_of(sf):
+    with sf() as s:
+        return [(m.ts, m.side, m.kind) for m in s.query(ReportMove).order_by(ReportMove.ts)]
+
+
+@pytest.fixture
+def waves(session_factory):
+    """72 jam yang bergelombang, cukup untuk beberapa trade pembanding."""
+    legs = [(60, p) for _ in range(21) for p in (100_400, P, 99_600, P, 100_400, P, 99_600, P)]
+    legs += [(60, p) for _ in range(9) for p in (100_500, 99_500, 100_100, 99_300, 101_800, 100_000, 99_400, 100_600)]
+    m1 = path(T0 - 7 * 86400, P, *legs)
+
+    async def go(sf, hours, off=(), broken=None):
+        with sf() as s:
+            s.add(scen(id=None, state="INVALID", ended_ts=T0 + 60))
+            s.commit()
+        for h in hours:
+            now = T0 + h * H + 150
+            set_on(sf, h not in off)
+
+            async def fetch(tf, start, end):
+                step = {"Min1": 60, "Min15": Q, "Min60": H}[tf]
+                got = candles[tf]
+                got = [c for c in got if start <= c.time and c.time + step <= min(end, now)]
+                return broken(h, tf, got) if broken else got
+
+            async def funding(start, end):
+                return []
+            await update_report(sf, fetch, funding, FEES, 0.004, 0.2, now)
+    candles = {"Min1": m1}
+    for tf, step in (("Min15", Q), ("Min60", H)):
+        n = step // 60
+        candles[tf] = [Candle(p[0].time, p[0].open, max(c.high for c in p), min(c.low for c in p), p[-1].close, 1.0)
+                       for p in (m1[i:i + n] for i in range(0, len(m1), n))]
+    return go
+
+
+@pytest.fixture
+def sf2(tmp_path):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from bot.models import Base
+    engine = create_engine(f"sqlite:///{tmp_path / 'b.db'}")
+    Base.metadata.create_all(engine)
+    return sessionmaker(engine, expire_on_commit=False)
+
+
+async def test_switching_off_does_not_lose_what_came_before(waves, session_factory, sf2):
+    await waves(session_factory, range(1, 72))
+    full = base_rows(session_factory)
+    assert len(full) == 2 and full[0][0] < T0 + 20 * H < full[0][1] and full[1][0] > T0 + 20 * H
+    await waves(sf2, range(1, 72), off=range(20, 72))
+    assert base_rows(sf2) == full[:1]
+    with sf2() as s:
+        assert get_state(s, dr.STATE)["baseline"] >= T0 + 70 * H
+
+
+async def test_first_run_while_off_still_counts_the_history(waves, session_factory, sf2):
+    await waves(session_factory, range(1, 49))
+    await waves(sf2, [48], off=[48])
+    assert base_rows(sf2) == base_rows(session_factory) != []
+
+
+async def test_nothing_is_planned_or_blamed_while_the_bot_was_dead(waves, session_factory):
+    await waves(session_factory, [1, 2, 60, 61, 62])
+    assert all(x[0] <= T0 + 2 * H + 150 or x[0] >= T0 + 60 * H for x in base_rows(session_factory))
+    with session_factory() as s:
+        assert get_state(s, dr.STATE)["off"] == [[T0 + 2 * H + 150, T0 + 60 * H + 150]]
+
+
+@pytest.mark.parametrize("bad", ["Min60", "Min15", "Min1", "hole"])
+async def test_incomplete_candles_wait_for_the_next_run(waves, session_factory, sf2, bad):
+    await waves(session_factory, [48, 49])
+
+    def broken(h, tf, got):
+        if h != 48:
+            return got
+        if bad == "hole":
+            return got if tf != "Min60" else got[:-20] + got[-10:]
+        return got if tf != bad else got[len(got) - 5:] if tf == "Min1" else []
+    await waves(sf2, [48, 49], broken=broken)
+    assert base_rows(sf2) == base_rows(session_factory) != []
+
+
+async def test_a_permanent_hole_does_not_stop_the_report(waves, session_factory):
+    hole = T0 + 20 * H
+    await waves(session_factory, range(40, 60), broken=lambda h, tf, got: [c for c in got if not hole <= c.time < hole + 1800])
+    with session_factory() as s:
+        assert get_state(s, dr.STATE)["baseline"] > T0 + 48 * H
+
+
+async def test_job_changes_nothing_but_its_own_tables(world):
+    from sqlalchemy import text
     run, mexc, sf = world
+    def dump():
+        with sf() as s:
+            return {t: s.execute(text(f"select * from {t}")).all() for t in
+                    ("trades", "plan_scenarios", "accounts", "ai_decisions")} | {
+                "state": s.execute(text("select * from bot_state where key != 'decision_report' order by key")).all()}
     with sf() as s:
-        save_settings(s, {"planner_enabled": False})
-    now = T0 + 7 * H + 150
-    await run(now)
-    with sf() as s:
-        assert s.query(ReportTrade).filter(ReportTrade.source == BASELINE).count() == 0
-        assert s.query(ReportTrade).count() == 1  # skenario lama tetap dinilai
-        assert s.query(ReportMove).count() == 0
-        assert get_state(s, dr.STATE) == {"baseline": T0 + 8 * H, "moves": now, "since": now}
+        s.add(aip(filled_ts=T0 + 60, closed_ts=T0 + H))
+        s.commit()
+    before = dump()
+    assert await run(T0 + 7 * H) > 0
+    assert dump() == before
 
 
 async def test_job_asks_for_a_bounded_stretch_of_minutes(world):
@@ -320,8 +425,8 @@ def test_summary_counts_discarded_scenarios_like_one_account(session):
 
 def test_summary_lists_moves_with_the_live_result_of_the_trade(session):
     session.add(aip(status="OPEN", closed_ts=None, r_multiple=None))
-    session.add_all([ReportMove(ts=T0, start_ts=T0, side="SHORT", pct=-4.1, result="CAUGHT", trade_id=7),
-                     ReportMove(ts=T0 + 60, start_ts=T0, side="LONG", pct=4.0, result="MISSED", reason="tidak ada skenario")])
+    session.add_all([ReportMove(ts=T0, start_ts=T0, side="SHORT", pct=-4.1, kind="SLOW", result="CAUGHT", trade_id=7),
+                     ReportMove(ts=T0 + 60, start_ts=T0, side="LONG", pct=4.0, kind="SLOW", result="MISSED", reason="tidak ada skenario")])
     session.commit()
     out = summary(session)
     assert (out["moves_total"], out["moves_caught"]) == (2, 1)
@@ -345,3 +450,74 @@ def test_two_directions_at_one_close_keep_the_larger():
     m15 += [Candle(t + Q, P, P, 95_000.0, 95_000.0, 1.0), Candle(t + 2 * Q, 95_000.0, 95_000.0, 90_000.0, 94_500.0, 1.0)]
     got = find_moves(t + 2 * Q, t + 3 * Q, Tape([], m15, tape.h1), {}, T0 - 3 * 86400)
     assert [(m.side, round(m.pct, 1)) for m in got] == [("SHORT", -5.5)]
+
+
+def test_a_scenario_rewritten_and_then_entered_counts_once(session):
+    session.add_all([rt(ENTERED, 1.9, 8, 500), rt(SKIPPED, 1.9, 0, 500), rt(SKIPPED, -1.0, 600, 700)])
+    session.commit()
+    assert summary(session)["groups"][SKIPPED] == {"trades": 1, "win_rate": 0.0, "avg_r": -1.0}
+
+
+def test_summary_shows_a_fast_move_inside_a_long_one_once(session):
+    session.add_all([ReportMove(ts=T0 + H, start_ts=T0, side="LONG", pct=1.0, kind="FAST", result="MISSED"),
+                     ReportMove(ts=T0 + 9 * H, start_ts=T0, side="LONG", pct=4.2, kind="SLOW", result="CAUGHT"),
+                     ReportMove(ts=T0 + 2 * H, start_ts=T0, side="SHORT", pct=-1.0, kind="FAST", result="MISSED")])
+    session.commit()
+    out = summary(session)
+    assert out["moves_total"] == 2 and [m["side"] for m in out["moves"]] == ["LONG", "SHORT"] and out["moves_caught"] == 1
+
+
+# ---- temuan review ----------------------------------------------------------------------------------------
+def test_a_fast_move_does_not_hide_the_rally_after_it():
+    tape = quiet_then((60, 101_000.0), (720, 105_500.0), (600, 103_000.0))
+    got = find_moves(T0, T0 + 20 * H, tape, {}, T0 - 86400)
+    assert [m.kind for m in got if m.side == "LONG"][0] == "FAST"
+    slow = [m for m in got if m.kind == "SLOW"]
+    assert len(slow) == 1 and slow[0].side == "LONG" and slow[0].pct >= 4
+
+
+def test_moves_that_overlap_an_off_stretch_are_left_out():
+    tape = quiet_then((60, 101_000.0), (300, 101_000.0))
+    assert find_moves(T0, T0 + 5 * H, tape, {}, T0 - 86400)
+    assert find_moves(T0, T0 + 5 * H, tape, {}, T0 - 86400, [[T0, T0 + 2 * H]]) == []
+
+
+def test_stop_loss_too_close_is_not_a_result():
+    h1 = hours(T0 - 40 * H, [P] * 40, wick=300.0)
+    m1 = path(T0 + H, 99_700.0, (60, 100_000.0), (60, 101_800.0))
+    row = judge_scenario(scen(state="REJECTED", touched_ts=T0 + H, ended_ts=T0 + 2 * H + 20, stop_loss=99_990.0),
+                         None, Tape(m1, h1=h1), RULES, m1[-1].time + 60)
+    assert row.r is None and row.note == "SL terlalu dekat"
+
+
+def test_missed_confirmation_enters_at_the_candle_that_confirmed():
+    m1 = path(T0 + H, 99_700.0, (60, 100_050.0), (60, 101_800.0))
+    row = judge_scenario(scen(state="DROPPED", touched_ts=T0 + H, ended_ts=T0 + 2 * H, end_reason="konfirmasi terlewat"),
+                         None, Tape(m1), RULES, m1[-1].time + 60)
+    assert row.entry_ts == T0 + 2 * H and row.r > 1.9
+
+
+def test_funding_settled_at_the_moment_of_entry_is_not_paid():
+    m1 = path(T0, P, (60, 102_100.0))
+    a = dr.hold("LONG", P, 99_000.0, 102_000.0, T0, 24, Tape(m1), RULES.mexc)
+    assert dr.hold("LONG", P, 99_000.0, 102_000.0, T0, 24, Tape(m1, funding=[(T0, 0.01)]), RULES.mexc) == a
+    assert dr.hold("LONG", P, 99_000.0, 102_000.0, T0, 24, Tape(m1, funding=[(T0 + 600, 0.01)]), RULES.mexc)[0] < a[0]
+
+
+def test_brake_at_the_moment_of_the_move():
+    st = RULES.settings
+    full = [aip(id=i, created_ts=T0 + i, closed_ts=T0 + 60 + i, r_multiple=0.5, realized_pnl_usdt=1.0)
+            for i in range(st.max_entries_per_day)]
+    assert dr.brake_at(T0 + 30 * 60, full, st)[0] == "max_entries"
+    assert dr.brake_at(T0 + 30 * 60, full, st, reset_ts=T0 + 1200) is None
+    assert dr.brake_at(T0 - 60, full, st) is None and dr.brake_at(T0 + 2 * 86400, full, st) is None
+    assert dr.brake_at(T0 + 9 * 86400, [aip(r_multiple=-10.5, realized_pnl_usdt=-100.0)], st)[0] == "planner_stop"
+    row = judge_move(MOVE, [], [], [], ("max_entries", {"entries": 5, "max": 5}))
+    assert row.result == "REJECTED" and "5" in row.reason
+
+
+def test_baseline_waiting_for_its_confirmation_stops_when_the_account_goes_off():
+    tape = Tape(path(T0, P, (30, 99_400.0), (30, 99_800.0), (120, 101_800.0), (60, 101_800.0)), h1=zigzag())
+    entry = run_baseline(T0, tape, RULES)[0][0].entry_ts
+    assert run_baseline(T0, tape, RULES, [[entry - 300, None]])[0] == []
+    assert len(run_baseline(T0, tape, RULES, [[entry + 60, None]])[0]) == 1  # posisi yang sudah terbuka tetap selesai

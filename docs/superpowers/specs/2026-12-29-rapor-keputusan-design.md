@@ -26,7 +26,13 @@ Tiga kelompok diukur dengan cara yang sama: SL dan TP awal, tanpa Position Manag
 
 Skenario yang dibuang sering ditulis ulang tiap jam untuk gerak harga yang sama. Karena itu kelompok 2 dihitung seperti satu akun: skenario yang masuk saat posisi sebelumnya di kelompok itu belum selesai tidak ikut dihitung.
 
-Pembanding dan pencarian rally/crash berhenti selama AI Perencana atau bot dimatikan.
+Yang tidak dihitung di kelompok 2:
+- jarak SL saat masuk di bawah 0,5× ATR 1 jam, karena R-nya jadi tidak wajar (dicatat "tidak jadi")
+- skenario searah yang waktunya bertumpuk dengan trade yang masuk, karena itu gerak yang sama yang ditulis ulang AI
+
+Selama AI Perencana dimatikan, atau bot tidak menghitung 3 jam atau lebih, pembanding tidak membuat rencana dan rally/crash tidak dinilai. Yang terjadi sebelumnya tetap diselesaikan.
+
+Candle yang bolong ditunggu sampai 6 jam sebelum dianggap memang tidak ada, supaya hasil tidak hilang karena MEXC terlambat.
 
 ## 4. Rally dan crash
 
@@ -34,13 +40,15 @@ Diperiksa di setiap candle 15 menit tutup:
 - **Cepat:** lebih dari 3× ATR dalam 1 jam dan menembus rentang 24 jam (sama dengan notifikasi lonjakan), jeda 4 jam per arah.
 - **Panjang:** minimal 4% dari titik terendah atau tertinggi dalam 24 jam, dan harga tutupnya masih yang terjauh sejak titik itu, jeda 24 jam per arah.
 
+Kedua jenis punya jeda sendiri. Gerak cepat yang berlanjut menjadi gerak panjang ditampilkan sebagai satu gerak.
+
 Dinilai 4 jam setelah terdeteksi:
 
 | Hasil | Arti |
 |---|---|
 | Tertangkap | ada posisi searah saat gerak terdeteksi, atau dibuka sejak gerak mulai sampai 4 jam sesudahnya |
 | Salah arah | yang ada hanya posisi berlawanan |
-| Ditolak | skenario searah ditolak Risk Guard atau Daily Brake, beserta alasannya |
+| Ditolak | skenario searah ditolak Risk Guard, atau batas harian maupun batas total sedang aktif sehingga AI tidak ditanya, beserta alasannya |
 | Terlewat | selain itu, beserta sebabnya: tidak ada skenario, hanya skenario berlawanan, zona tidak tersentuh, atau tidak terkonfirmasi |
 
 ## 5. Penyimpanan
@@ -55,6 +63,7 @@ Bagian "Rapor keputusan" di bawah rincian akun, hanya saat AI Perencana dipilih:
 
 - Hasilnya simulasi dari candle 1 menit, jadi petunjuk, bukan bukti.
 - Pembanding hanya satu aturan sederhana. Kalah darinya berarti AI belum memberi nilai tambah; menang darinya belum berarti untung.
+- Batas harian saat gerak lama dihitung ulang dengan Setting yang berlaku sekarang.
 - Angka 4 jam, 4%, dan 20 hasil adalah pilihan awal, bukan hasil uji.
 
 ## 8. Urutan kerja

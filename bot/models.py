@@ -163,6 +163,7 @@ class ReportMove(Base):
     start_ts: Mapped[int] = mapped_column(BigInteger)
     side: Mapped[str] = mapped_column(String(8))  # LONG: rally, SHORT: crash
     pct: Mapped[float] = mapped_column(Double)
+    kind: Mapped[str] = mapped_column(String(8))  # FAST: lonjakan 1 jam, SLOW: gerak 24 jam
     result: Mapped[str] = mapped_column(String(12))  # CAUGHT|WRONG_SIDE|REJECTED|MISSED
     reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
     trade_id: Mapped[int | None] = mapped_column(Integer, nullable=True)

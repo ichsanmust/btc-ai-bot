@@ -187,7 +187,7 @@ function renderDecisions(d) {
     el("td", { class: "r num", text: g.trades ? pct(g.win_rate) : "—", "data-label": "Menang" }),
     el("td", { class: "r", "data-label": "Rata-rata R" }, fmtR(g.avg_r, "")));
   const notes = ["Semua diukur dengan SL dan TP awal, tanpa Position Manager, dengan fee API MEXC."];
-  if (d.no_entry) notes.push(`${d.no_entry} skenario tidak pernah terkonfirmasi, jadi tidak dihitung.`);
+  if (d.no_entry) notes.push(`${d.no_entry} skenario tidak jadi masuk, jadi tidak dihitung.`);
   if (d.waiting) notes.push(`${d.waiting} skenario masih menunggu hasil.`);
   const moves = d.moves.map((m) => el("li", {},
     el("span", { class: "muted num mv-ts", text: fmtWib(m.ts, true) }),
