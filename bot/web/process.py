@@ -23,7 +23,7 @@ from bot.timeutil import fmt_wib, next_boundary
 from bot.web.status import (BRAKE_LABEL, NO_AI_TEXT, build_status, planner_blocked, planner_day, planner_info,
                             planner_next_ts, planner_total)
 
-MINOR_JOBS = {"oi", "equity", "counterfactual"}  # gagalnya cukup terlihat di Jadwal
+MINOR_JOBS = {"oi", "equity", "counterfactual", "report"}  # gagalnya cukup terlihat di Jadwal
 OTHER_JOBS = {"AI": {"15m"}, "AIP": {"1h", "5m"}}  # pekerjaan milik akun lain
 UNKNOWN = "Belum ada sejak bot start"
 TRIGGER_LABEL = {

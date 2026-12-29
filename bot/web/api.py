@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy import and_, func, or_, text
 from sqlalchemy.orm import defer
 
-from bot import auth, diagnostics, env_settings, llm_connections
+from bot import auth, decision_report, diagnostics, env_settings, llm_connections
 from bot.auth import LoginFailed, LoginLocked, check_origin, require_user
 from bot.broker import ACTIVE
 from bot.daily_brake import AI_ACCOUNTS, load_day_state, reset_brakes
@@ -515,7 +515,9 @@ def _period_id(s, period: str) -> int | None:
 @router.get("/performance", dependencies=authed)
 async def get_performance(request: Request, period: str = "current"):
     with request.app.state.session_factory() as s:
-        return performance_summary(s, _period_id(s, period))
+        out = performance_summary(s, _period_id(s, period))
+        out["planner"]["decisions"] = decision_report.summary(s)
+        return out
 
 
 @router.get("/equity", dependencies=authed)

@@ -117,11 +117,11 @@ def _avg(rs: list[float]) -> float | None:
     return sum(rs) / len(rs) if rs else None
 
 
-def simulate_hold(side: str, fill_price: float, qty: float, risk_usdt: float, sl: float, tp: float,
-                  start_ts: int, deadline_ts: int, candles_1m: list[Candle], fees: FeeConfig,
-                  order_type: str, filled_ts: int | None = None,
-                  funding: Sequence[tuple[int, float]] = ()) -> float | None:
-    """R if the position had simply been left alone from start_ts (SL first on ties). `funding`: (settle ts, rate);
+def hold_exit(side: str, fill_price: float, qty: float, risk_usdt: float, sl: float, tp: float,
+              start_ts: int, deadline_ts: int, candles_1m: list[Candle], fees: FeeConfig,
+              order_type: str, filled_ts: int | None = None,
+              funding: Sequence[tuple[int, float]] = ()) -> tuple[float, int] | None:
+    """(R, exit ts) if the position had simply been left alone from start_ts (SL first on ties). `funding`: (settle ts, rate);
     those after filled_ts and before the exit are paid, at the entry price when settled before start_ts. The 1m candle containing start_ts counts; the entry fee is maker for a LIMIT fill, else taker."""
     d = 1 if side == "LONG" else -1
     slip = fees.slippage_pct / 100
@@ -145,8 +145,14 @@ def simulate_hold(side: str, fill_price: float, qty: float, risk_usdt: float, sl
         else:
             continue
         net = d * (exit_p - fill_price) * qty - entry_fee - qty * exit_p * fee_pct / 100 - paid
-        return net / risk_usdt
+        return net / risk_usdt, c.time + 60
     return None
+
+
+def simulate_hold(*args, **kwargs) -> float | None:
+    """The R of hold_exit."""
+    out = hold_exit(*args, **kwargs)
+    return None if out is None else out[0]
 
 
 def _first_position(session: Session, t: Trade) -> tuple[float, float]:

@@ -19,7 +19,7 @@ def js(tmp_path):
 
     def run(body: str):
         (tmp_path / "t.js").write_text(
-            'import * as L from "./process-logic.js";\nimport * as S from "./scene-common.js";\nimport { planStatus, reportVerdict } from "./labels.js";\n'
+            'import * as L from "./process-logic.js";\nimport * as S from "./scene-common.js";\nimport { decisionVerdict, moveResult, planStatus, reportVerdict } from "./labels.js";\n'
             f"const out = (() => {{ {body} }})();\nconsole.log(JSON.stringify(out));\n")
         done = subprocess.run([NODE, str(tmp_path / "t.js")], capture_output=True, text=True, timeout=30)
         assert done.returncode == 0, done.stderr
@@ -264,3 +264,16 @@ def test_report_verdict_sentences(js):
     assert text["not_yet"].startswith("Belum layak")
     assert text["stopped"] == "Berhenti, total hasil sudah mencapai \u221210R"
     assert text["no_fee"].startswith("Belum bisa dinilai")
+
+
+def test_decision_report_sentences(js):
+    d = '{verdict: "%s", min_results: 20, groups: {ENTERED: {trades: 4}, BASELINE: {trades: 7}}}'
+    assert js(f"return decisionVerdict({d % 'few'});") == "Data belum cukup, baru 4 hasil AI dan 7 hasil pembanding dari 20"
+    assert js(f"return decisionVerdict({d % 'worse'});").startswith("Skenario AI belum lebih baik")
+    out = js("""return [
+      moveResult({result: "CAUGHT", side: "SHORT", trade_id: 7}),
+      moveResult({result: "WRONG_SIDE", side: "SHORT", trade_id: 7}),
+      moveResult({result: "REJECTED", side: "LONG", reason: "R:R kurang"}),
+      moveResult({result: "MISSED", side: "LONG", reason: null}),
+    ];""")
+    assert out == ["Tertangkap, SHORT #7", "Salah arah, LONG #7", "Ditolak, R:R kurang", "Terlewat, sebabnya tidak tercatat"]

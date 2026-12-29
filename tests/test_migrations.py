@@ -89,3 +89,20 @@ def test_0006_marks_old_decisions_as_ai_and_can_go_back(tmp_path):
     command.downgrade(cfg, "0005")
     after = {t: {c["name"] for c in inspect(engine).get_columns(t)} for t in inspect(engine).get_table_names()}
     assert after == before
+
+
+def test_0007_adds_only_the_report_tables(tmp_path):
+    from alembic import command
+    from alembic.config import Config
+
+    url = f"sqlite:///{tmp_path / 'r.db'}"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("script_location", "migrations")
+    cfg.set_main_option("sqlalchemy.url", url)
+    command.upgrade(cfg, "0006")
+    engine = create_engine(url)
+    before = set(inspect(engine).get_table_names())
+    command.upgrade(cfg, "0007")
+    assert set(inspect(engine).get_table_names()) - before == {"report_trades", "report_moves"}
+    command.downgrade(cfg, "0006")
+    assert set(inspect(engine).get_table_names()) == before

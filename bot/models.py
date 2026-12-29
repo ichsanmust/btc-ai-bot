@@ -138,6 +138,37 @@ class PlanScenario(Base):
     trade_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
+class ReportTrade(Base):
+    """Satu hasil di rapor keputusan (bot/decision_report.py). `r` kosong: tidak jadi masuk, sebabnya di `note`."""
+    __tablename__ = "report_trades"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source: Mapped[str] = mapped_column(String(12))  # ENTERED|SKIPPED|BASELINE
+    scenario_id: Mapped[int | None] = mapped_column(Integer, nullable=True, unique=True)  # plan_scenarios.id
+    side: Mapped[str] = mapped_column(String(8))
+    ts: Mapped[int] = mapped_column(BigInteger)  # skenario berakhir, atau pembanding ditulis
+    stop_loss: Mapped[float] = mapped_column(Double)
+    take_profit: Mapped[float] = mapped_column(Double)
+    entry_ts: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    entry_price: Mapped[float | None] = mapped_column(Double, nullable=True)
+    exit_ts: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    r: Mapped[float | None] = mapped_column(Double, nullable=True)
+    note: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class ReportMove(Base):
+    """Satu rally atau crash dan apa yang dilakukan AI Perencana (bot/decision_report.py)."""
+    __tablename__ = "report_moves"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ts: Mapped[int] = mapped_column(BigInteger)  # terdeteksi
+    start_ts: Mapped[int] = mapped_column(BigInteger)
+    side: Mapped[str] = mapped_column(String(8))  # LONG: rally, SHORT: crash
+    pct: Mapped[float] = mapped_column(Double)
+    kind: Mapped[str] = mapped_column(String(8))  # FAST: lonjakan 1 jam, SLOW: gerak 24 jam
+    result: Mapped[str] = mapped_column(String(12))  # CAUGHT|WRONG_SIDE|REJECTED|MISSED
+    reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    trade_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
 class Counterfactual(Base):
     __tablename__ = "counterfactuals"
     trade_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)

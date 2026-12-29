@@ -436,3 +436,23 @@ async def test_catch_up_does_not_judge_a_position_opened_in_this_hour(rig, fille
     assert len(hours(rig.r.ai)) == asked
     with rig.sf() as s:
         assert get_state(s, runner_mod.HOUR_CHECKED) == T0
+
+
+async def test_report_job_reads_only_and_never_touches_the_account(rig, monkeypatch):
+    rig.ag.answers.append(plan(LONG))
+    await rig.price(PRICE + 100, T0 + 1)
+    await rig.step(T0 + 8)
+    seen = []
+
+    async def fake(sf, fetch, funding, fees, mmr, liq, now):
+        seen.append((await fetch("Min60", T0 - 7200, now), fees, now))
+        return 0
+    monkeypatch.setattr(runner_mod, "update_report", fake)
+    before = rig.states()
+    await rig.r._report_step(T0 + 150)
+    assert seen[0][1] is rig.broker.fees and seen[0][2] == T0 + 150 and rig.states() == before
+
+
+async def test_report_job_without_ai_perencana(session_factory):
+    r, *_ = make_runner(session_factory)
+    assert await r._report_step(T0) is None

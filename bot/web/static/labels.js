@@ -75,3 +75,20 @@ export function reportVerdict(r) {
   };
   return text[r.verdict] || r.verdict;
 }
+
+/** Kesimpulan rapor keputusan (decision_report.py `summary`) dalam satu kalimat. */
+export function decisionVerdict(d) {
+  const ai = d.groups.ENTERED.trades, base = d.groups.BASELINE.trades;
+  return {
+    few: `Data belum cukup, baru ${ai} hasil AI dan ${base} hasil pembanding dari ${d.min_results}`,
+    better: "Skenario AI lebih baik dari pembanding tanpa AI",
+    worse: "Skenario AI belum lebih baik dari pembanding tanpa AI",
+  }[d.verdict] || d.verdict;
+}
+
+/** Apa yang dilakukan AI Perencana pada satu rally atau crash. */
+export function moveResult(m) {
+  if (m.result === "CAUGHT") return `Tertangkap, ${m.side} #${m.trade_id}`;
+  if (m.result === "WRONG_SIDE") return `Salah arah, ${m.side === "LONG" ? "SHORT" : "LONG"} #${m.trade_id}`;
+  return `${m.result === "REJECTED" ? "Ditolak" : "Terlewat"}, ${m.reason || "sebabnya tidak tercatat"}`;
+}
