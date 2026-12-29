@@ -209,3 +209,14 @@ def test_pages_preload_exactly_the_scripts_they_import():
                          "settings": "settings.js", "process": "process.js"}.items():
         html = (STATIC / f"{page}.html").read_text()
         assert set(re.findall(r'rel="modulepreload" href="/static/([\w-]+\.js)"', html)) == imports(script, {script}), page
+
+
+def test_orbit_names_are_off_until_the_owner_turns_them_on():
+    """Ruang kontrol: nama di samping bulatan bawaan mati (juga sebelum script jalan), pilihan diingat."""
+    html = (STATIC / "process.html").read_text()
+    assert re.search(r'class="card pr-scene no-names" id="scene-box"', html)
+    switch = re.search(r'<input[^>]*id="scene-names"[^>]*>', html).group()
+    assert 'role="switch"' in switch and "checked" not in switch
+    assert ".no-names .pr-labels { visibility: hidden; }" in (STATIC / "app.css").read_text()
+    js = (STATIC / "process.js").read_text()
+    assert 'localStorage.getItem(NAMES_KEY) === "1"' in js and "localStorage.setItem(NAMES_KEY" in js
