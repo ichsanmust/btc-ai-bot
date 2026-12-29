@@ -4,7 +4,8 @@ import httpx
 import pytest
 
 from bot.market.feed import (
-    MarketFeed, MexcError, closed_only, parse_kline_message, parse_klines, parse_ticker_message)
+    MarketFeed, MexcError, closed_only, parse_deal_message, parse_kline_message, parse_klines,
+    parse_ticker_message)
 from bot.market.types import Candle
 
 
@@ -153,7 +154,7 @@ def run_stream(monkeypatch, connects, stop_after):
     backoffs, prices, klines = [], [], []
 
     async def fake_sleep(d):
-        if d not in (0.25, 15):
+        if d not in (0, 0.25, 15):
             backoffs.append(d)
             if len(backoffs) >= stop_after:
                 raise asyncio.CancelledError
@@ -205,7 +206,7 @@ async def test_backoff_resets_after_successful_connect(monkeypatch):
     await go()
     assert backoffs == [1.0, 2.0, 1.0, 2.0]
     assert (77.0, 1_700_000_000) in prices and klines[0][0] == "Min1"
-    assert json.loads(ws.sent[0])["method"] == "sub.ticker" and len(ws.sent) == 6
+    assert json.loads(ws.sent[0])["method"] == "sub.ticker" and len(ws.sent) == 7
 
 
 async def test_poll_loop_survives_callback_errors(monkeypatch):
@@ -301,3 +302,92 @@ async def test_funding_history_pages_until_the_start():
     got = await feed.funding_history(1_700_000_000 - 3 * 28_800, 1_700_000_000 - 1)
     assert pages == [1, 2]
     assert [(f.next_settle_ts, f.rate) for f in got] == [(1_700_000_000 - 57_600, 0.002), (1_700_000_000 - 28_800, 0.001)]
+
+
+# ---- transaksi (push.deal): setiap harga yang terjadi, bukan hanya harga saat ticker datang ----
+T_MS = 1_700_000_000_000
+
+
+def deal_msg(*rows):
+    return json.dumps({"channel": "push.deal", "symbol": "BTC_USDT", "data": [{"p": p, "v": 1, "t": t} for p, t in rows],
+                       "ts": T_MS})
+
+
+def tick_msg(price, t=T_MS):
+    return json.dumps({"channel": "push.ticker", "data": {"lastPrice": price}, "ts": t})
+
+
+async def stream_prices(monkeypatch, *msgs):
+    ws = FakeWS(list(msgs))
+    _, go, prices, _, _ = run_stream(monkeypatch, [ws, OSError("x")], stop_after=2)
+    await go()
+    return [p for p in prices if p != (50.0, 123)], ws  # tanpa harga REST palsu saat WS putus
+
+
+def test_parse_deal_message_sorts_oldest_first():
+    msg = json.loads(deal_msg((102, T_MS + 900), (101, T_MS + 100)))  # MEXC mengirim yang terbaru di depan
+    assert parse_deal_message(msg) == [(101.0, T_MS // 1000), (102.0, T_MS // 1000)]
+    one = {"channel": "push.deal", "data": {"p": 99, "t": T_MS}}
+    assert parse_deal_message(one) == [(99.0, T_MS // 1000)]
+
+
+@pytest.mark.parametrize("msg", [
+    [], {"channel": "push.ticker", "data": {"lastPrice": 1}}, {"channel": "rs.sub.deal", "data": "success"},
+    {"channel": "push.deal", "data": "x"}, {"channel": "push.deal", "data": [None, {"p": 1}, {"t": T_MS}]}])
+def test_parse_deal_message_ignores_the_rest(msg):
+    assert parse_deal_message(msg) == []
+
+
+async def test_stream_subscribes_to_deals(monkeypatch):
+    _, ws = await stream_prices(monkeypatch, tick_msg(100))
+    assert "sub.deal" in [json.loads(m)["method"] for m in ws.sent]
+
+
+async def test_wick_between_tickers_is_seen(monkeypatch):
+    prices, _ = await stream_prices(
+        monkeypatch, tick_msg(100), deal_msg((95, T_MS + 1000)), deal_msg((99, T_MS + 2000)), tick_msg(99, T_MS + 2500))
+    assert [p for p, _ in prices] == [100.0, 95.0, 99.0]
+
+
+async def test_ticker_is_not_a_price_while_deals_flow(monkeypatch):
+    prices, _ = await stream_prices(monkeypatch, deal_msg((95, T_MS + 1000)), tick_msg(100, T_MS + 500))
+    assert prices == [(95.0, T_MS // 1000 + 1)]
+
+
+async def test_ticker_takes_over_when_deals_go_silent(monkeypatch):
+    monkeypatch.setattr("bot.market.feed.DEAL_SILENT_S", -1)
+    prices, _ = await stream_prices(monkeypatch, deal_msg((95, T_MS)), tick_msg(100, T_MS + 6000))
+    assert prices == [(95.0, T_MS // 1000), (100.0, T_MS // 1000 + 6)]
+
+
+async def test_late_deal_counts_but_time_never_goes_back(monkeypatch):
+    prices, _ = await stream_prices(monkeypatch, deal_msg((95, T_MS + 3000)), deal_msg((94, T_MS)))
+    assert prices == [(95.0, T_MS // 1000 + 3), (94.0, T_MS // 1000 + 3)]
+
+
+async def test_repeated_price_in_the_same_second_is_processed_once(monkeypatch):
+    prices, _ = await stream_prices(
+        monkeypatch, deal_msg((95, T_MS), (95, T_MS + 1)), deal_msg((95, T_MS + 2)), deal_msg((95, T_MS + 1000)))
+    assert prices == [(95.0, T_MS // 1000), (95.0, T_MS // 1000 + 1)]
+
+
+@pytest.mark.parametrize("wick, kind", [(48258.0, "TP"), (48810.0, "SL")])
+async def test_wick_between_tickers_closes_the_trade(monkeypatch, session_factory, wick, kind):
+    """Trade #24, 29 Des 2026: SHORT, TP 48270, low 48258 di antara dua ticker tidak tercatat."""
+    from bot.broker import PaperBroker
+    from tests.test_runner import FEES
+    from bot.position_sizer import SizedOrder
+
+    broker = PaperBroker("AIP", session_factory, FEES)
+    now = T_MS // 1000
+    broker.open(SizedOrder("SHORT", "MARKET", 49145.0, 48800.0, 48270.0, 0.03, 2, 73683.0, 10.0), "PLAN", 24, now - 60)
+    closed = []
+
+    async def on_price(price, ts):
+        closed.extend(broker.on_tick(price, ts))
+
+    ws = FakeWS([tick_msg(48423), deal_msg((48321, T_MS + 1500), (wick, T_MS + 1000)), tick_msg(48321, T_MS + 2500)])
+    monkeypatch.setattr("bot.market.feed.websockets.connect", lambda url, **kw: ws)
+    with pytest.raises(ConnectionError):
+        await FeedStream("ws://x", FakeRest(), on_price, None)._session()
+    assert [e.kind for e in closed] == [kind]

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from bot import broker, risk_guard, trailing
 from bot.ai import agents, llm, prompts
 from bot.engine import planner, scenario, spike, t1_baseline, trigger_watcher
-from bot.market import context
+from bot.market import context, feed
 from bot.settings_store import BotSettings, get_state, load_settings, set_state
 
 SNAPSHOT_KEY = "rules_snapshot"
@@ -218,6 +218,9 @@ RULES: tuple[Rule, ...] = (
     _code("manual_close", PAPER, "Tutup manual", lambda: "hanya posisi AI",
           "Pemilik bisa menutup posisi AI atau membatalkan order limitnya dari Dashboard, di harga pasar dengan fee dan "
           "slippage biasa. Tidak memicu jeda setelah SL atau entry ulang, tetapi hasilnya ikut hitungan Daily Brake."),
+    _code("price_source", PAPER, "Harga untuk SL dan TP", lambda: "setiap transaksi di MEXC",
+          "SL, TP, dan entry diperiksa pada setiap transaksi yang terjadi, jadi sentuhan singkat ikut dihitung. Bila "
+          f"tidak ada transaksi lebih dari {feed.DEAL_SILENT_S} detik, harga ticker yang dipakai."),
     _setting("max_hold_hours", PAPER, "Maks lama posisi", "{} jam"),
     _setting("taker_fee_pct", PAPER, "Fee taker", "{}%", from_env=True),
     _setting("maker_fee_pct", PAPER, "Fee maker", "{}%", from_env=True),

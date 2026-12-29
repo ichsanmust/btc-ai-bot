@@ -24,6 +24,7 @@ FUNDING_PAGES = 5
 WS_INTERVALS = ("Min1", "Min5", "Min15", "Min60", "Hour4")
 RECV_TIMEOUT_S = 30  # no frame for this long -> treat the socket as half-open and reconnect
 WS_SILENT_S = 15  # no WS tick for this long -> REST poll even while "connected"
+DEAL_SILENT_S = 5  # no deal for this long -> the ticker's lastPrice counts as the price again
 
 
 class MexcError(Exception):
@@ -130,6 +131,16 @@ def parse_ticker_message(payload: dict) -> tuple[float, int] | None:
     return float(data["lastPrice"]), _sec(ts) if ts else int(time.time())
 
 
+def parse_deal_message(payload: dict) -> list[tuple[float, int]]:
+    """Every trade in the message as (price, ts), oldest first: MEXC often sends the newest one first."""
+    if not isinstance(payload, dict) or payload.get("channel") != "push.deal":
+        return []
+    data = payload.get("data")
+    rows = data if isinstance(data, list) else [data]
+    rows = [d for d in rows if isinstance(d, dict) and d.get("p") is not None and d.get("t") is not None]
+    return [(float(d["p"]), _sec(d["t"])) for d in sorted(rows, key=lambda d: int(d["t"]))]
+
+
 def parse_kline_message(payload: dict) -> tuple[str, Candle] | None:
     if not isinstance(payload, dict) or payload.get("channel") != "push.kline":
         return None
@@ -144,6 +155,9 @@ def parse_kline_message(payload: dict) -> tuple[str, Candle] | None:
 
 
 class FeedStream:
+    """Live prices come from the deal stream, so a wick between two tickers (2-4 s apart) still reaches SL and TP.
+    The ticker only fills in when no deal arrives."""
+
     def __init__(self, ws_url: str, rest: MarketFeed,
                  on_price: Callable[[float, int], Awaitable[None]],
                  on_kline: Callable[[str, Candle], Awaitable[None]], poll_seconds: float = 5):
@@ -152,11 +166,22 @@ class FeedStream:
         self._poll = poll_seconds
         self.connected = False
         self.last_tick_ts = 0
-        self.ws_tick_at = 0.0  # wall-clock time of the last WS ticker message
+        self.ws_tick_at = 0.0  # wall-clock time of the last WS price message
+        self._deal_at = 0.0  # wall-clock time of the last deal message
+        self._last_deal: float | None = None
 
     async def _price(self, price: float, ts: int) -> None:
         self.last_tick_ts = ts
         await self._on_price(price, ts)
+
+    async def _deals(self, deals: list[tuple[float, int]]) -> None:
+        self.ws_tick_at = self._deal_at = time.time()
+        for price, ts in deals:
+            ts = max(ts, self.last_tick_ts)  # a deal can arrive late; its price counts, time never goes back
+            if price != self._last_deal or ts != self.last_tick_ts:
+                self._last_deal = price
+                await self._price(price, ts)
+        await asyncio.sleep(0)  # a burst must not starve the web and the AI tasks
 
     async def _poll_loop(self) -> None:
         """REST fallback: runs for the stream's lifetime, polls while the WS is down or silent."""
@@ -179,6 +204,7 @@ class FeedStream:
         tls = ssl.create_default_context(cafile=certifi.where()) if self._url.startswith("wss://") else None
         async with websockets.connect(self._url, ping_interval=None, ssl=tls) as ws:
             await ws.send(json.dumps({"method": "sub.ticker", "param": {"symbol": SYMBOL}}))
+            await ws.send(json.dumps({"method": "sub.deal", "param": {"symbol": SYMBOL}}))
             for iv in WS_INTERVALS:
                 await ws.send(json.dumps({"method": "sub.kline", "param": {"symbol": SYMBOL, "interval": iv}}))
             self.connected = True
@@ -192,9 +218,13 @@ class FeedStream:
                         msg = json.loads(raw)
                     except ValueError:
                         continue
-                    if (t := parse_ticker_message(msg)) is not None:
+                    if deals := parse_deal_message(msg):
+                        await self._deals(deals)
+                    elif (t := parse_ticker_message(msg)) is not None:
                         self.ws_tick_at = time.time()
-                        await self._price(*t)
+                        if self.ws_tick_at - self._deal_at > DEAL_SILENT_S:
+                            self._last_deal = None
+                            await self._price(*t)
                     elif (k := parse_kline_message(msg)) is not None:
                         await self._on_kline(*k)
             finally:
