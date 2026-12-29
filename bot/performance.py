@@ -16,9 +16,8 @@ from bot.models import Account, AIDecision, Counterfactual, PaperPeriod, Trade, 
 T1_EXPECTED = {"pf": 1.24, "win_rate": 32.2, "trades_per_month": 4.6, "avg_r": 0.165}
 # T1-LONG: backtest resmi 2020-01..2025-11, 174 trade (docs/superpowers/specs/2026-12-21-backtest-t1-long-design.md)
 T1L_EXPECTED = {"pf": 1.49, "win_rate": 35.1, "trades_per_month": 2.45, "avg_r": 0.335}
-TARGET_TRADES = 50
-TARGET_PF = 1.2
-COMPARE_MIN_TRADES = 20  # AI dan T1 baru dibandingkan setelah masing-masing punya sebanyak ini
+TARGET_TRADES = 50  # trade akun AI sebelum rapornya dinilai; AI Perencana memakai REVIEW_TRADES
+TP_SL_FIX_TS = 1_798_535_100  # 29 Des 2026 16:05 WIB: sejak ini setiap transaksi MEXC diperiksa untuk SL dan TP
 ACTIONS = ("CLOSE_NOW", "PARTIAL_CLOSE", "TIGHTEN_SL", "RELEASE_TP")
 PLANNER_ACTIONS = (*ACTIONS, "ADD")  # akun AIP
 # Fee API futures MEXC, untuk melihat hasil paper bila order dikirim lewat API
@@ -104,19 +103,18 @@ def mexc_r(trade: Trade, events: Sequence[TradeEvent]) -> float | None:
     return (gross - fees - trade.funding_usdt) / trade.risk_usdt
 
 
-def _avg_mexc_r(session: Session, trades: list[Trade]) -> dict[str, float | None]:
-    """Average mexc_r per AI account, from one query for all their events."""
-    mine = [t for t in trades if t.account in ("AI", "AIP")]
+def _mexc_rs(session: Session, trades: list[Trade]) -> list[float]:
+    """mexc_r of every trade whose events are complete, from one query for all their events."""
     events: dict[int, list[TradeEvent]] = {}
-    q = session.query(TradeEvent).filter(TradeEvent.trade_id.in_([t.id for t in mine]))
+    q = session.query(TradeEvent).filter(TradeEvent.trade_id.in_([t.id for t in trades]))
     for e in q.order_by(TradeEvent.ts, TradeEvent.id):
         events.setdefault(e.trade_id, []).append(e)
-    rs: dict[str, list[float]] = {"AI": [], "AIP": []}
-    for t in mine:
-        r = mexc_r(t, events.get(t.id, []))
-        if r is not None:
-            rs[t.account].append(r)
-    return {account: sum(v) / len(v) if v else None for account, v in rs.items()}
+    rs = (mexc_r(t, events.get(t.id, [])) for t in trades)
+    return [r for r in rs if r is not None]
+
+
+def _avg(rs: list[float]) -> float | None:
+    return sum(rs) / len(rs) if rs else None
 
 
 def simulate_hold(side: str, fill_price: float, qty: float, risk_usdt: float, sl: float, tp: float,
@@ -240,15 +238,39 @@ def _llm(session: Session, period_id: int | None, closed: int, account: str = "A
             "tokens_per_closed_trade": (prompt + completion) / closed if closed else None}
 
 
+def _report(session: Session, trades: list[Trade], target: int) -> dict:
+    """How an AI account did, judged by its own closed trades. T1 and T1-LONG are only shown in the statistics."""
+    st = compute_stats([t.r_multiple for t in trades])
+    rs = _mexc_rs(session, trades)
+    avg = _avg(rs)
+    verdict = "few" if st.trades < target else "no_fee" if avg is None else "continue" if avg > 0 else "not_yet"
+    return {"verdict": verdict, "trades": st.trades, "target_trades": target, "avg_r_mexc": avg, "mexc_trades": len(rs),
+            "total_r": st.total_r, "max_dd_r": st.max_dd_r,
+            "before_fix": sum(t.closed_ts < TP_SL_FIX_TS for t in trades)}
+
+
+def _planner_report(session: Session) -> dict:
+    """Since the account exists, like the limits it is judged by. It must also beat the AI account over the same
+    dates: the AI trades opened since the first one of AI Perencana."""
+    trades = _closed(session, None)
+    mine = [t for t in trades if t.account == "AIP"]
+    start = min((t.created_ts for t in mine), default=None)
+    peers = [] if start is None else [t for t in trades if t.account == "AI" and t.created_ts >= start]
+    peer_rs = _mexc_rs(session, peers)
+    rep, peer = _report(session, mine, REVIEW_TRADES), _avg(peer_rs)
+    if rep["total_r"] <= STOP_TOTAL_R:
+        rep["verdict"] = "stopped"
+    elif rep["verdict"] == "continue" and peer is None:
+        rep["verdict"] = "no_peer"
+    elif rep["verdict"] == "continue" and rep["avg_r_mexc"] <= peer:
+        rep["verdict"] = "not_yet"
+    return rep | {"peer_avg_r_mexc": peer, "peer_trades": len(peer_rs), "stop_r": STOP_TOTAL_R}
+
+
 def _planner(session: Session, period_id: int | None, closed: int) -> dict:
-    """The AI Perencana cards. Its progress counts since the account exists, like the limits it is judged by."""
-    rs = [r for r, in session.query(Trade.r_multiple).filter(
-        Trade.account == "AIP", Trade.status == "CLOSED", Trade.r_multiple.isnot(None))]
-    st = compute_stats(rs)
+    """The AI Perencana cards."""
     return {"manage_vs_hold": _manage_vs_hold(session, period_id, "AIP", PLANNER_ACTIONS),
-            "llm": _llm(session, period_id, closed, "AIP"),
-            "progress": {"trades": st.trades, "target_trades": REVIEW_TRADES, "pf": st.pf, "target_pf": TARGET_PF,
-                         "total_r": st.total_r, "stop_r": STOP_TOTAL_R}}
+            "llm": _llm(session, period_id, closed, "AIP"), "report": _planner_report(session)}
 
 
 def performance_summary(session: Session, period_id: int | None) -> dict:
@@ -264,20 +286,15 @@ def performance_summary(session: Session, period_id: int | None) -> dict:
     st = {"AI": stats(ai),
           **{f"AI_{c}": stats([t for t in ai if t.category == c]) for c in ("FIRST", "REENTRY")},
           "AIP": stats(aip), "T1": stats(t1), "T1L": stats(t1l)}
-    for account, avg in _avg_mexc_r(session, trades).items():
-        st[account]["avg_r_mexc"] = avg
-    ai_pf, t1_pf = st["AI"]["pf"], st["T1"]["pf"]
+    report = _report(session, ai, TARGET_TRADES)
+    st["AI"]["avg_r_mexc"], st["AIP"]["avg_r_mexc"] = report["avg_r_mexc"], _avg(_mexc_rs(session, aip))
     return {
         "stats": st,
         "equity_curve": {"AI": _curve(ai), "AIP": _curve(aip), "T1": _curve(t1), "T1L": _curve(t1l)},
         "manage_vs_hold": _manage_vs_hold(session, period_id),
         "llm": _llm(session, period_id, len(ai)),
         "planner": _planner(session, period_id, len(aip)),
-        "progress": {"ai_trades": len(ai), "target_trades": TARGET_TRADES, "ai_pf": ai_pf,
-                     "target_pf": TARGET_PF,
-                     "t1_trades": len(t1), "compare_min": COMPARE_MIN_TRADES,
-                     "beats_t1": None if ai_pf is None or t1_pf is None or min(len(ai), len(t1)) < COMPARE_MIN_TRADES
-                     else ai_pf > t1_pf},
+        "report": report,
         "t1_expected": T1_EXPECTED,
         "t1l_expected": T1L_EXPECTED,
     }

@@ -9,6 +9,7 @@
 <link rel="modulepreload" href="/static/performance.js">
 <link rel="modulepreload" href="/static/chart.js">
 <link rel="modulepreload" href="/static/shell.js">
+<link rel="modulepreload" href="/static/labels.js">
 </head>
 <body>
 <header id="nav"></header>
@@ -49,20 +50,20 @@
     </div>
   </div>
   <div class="grid-two">
-    <section class="section">
-      <div class="section-head"><h3>Position Manager vs tahan</h3><span class="aside">per tindakan pertama</span></div>
-      <div id="mvh" class="sec-body flush"><div class="empty">Memuat&hellip;</div></div>
-    </section>
     <div class="stack">
       <section class="section">
-        <div class="section-head"><h3>Progres kriteria evaluasi</h3><span class="aside" id="progress-note" hidden>sejak akun dibuat</span></div>
-        <div id="progress" class="empty">Memuat&hellip;</div>
+        <div class="section-head"><h3 id="report-title">Rapor AI</h3><span class="aside" id="report-note">periode yang dipilih</span></div>
+        <div id="report" class="empty">Memuat&hellip;</div>
       </section>
       <section class="section">
         <div class="section-head"><h3>Biaya LLM</h3><span class="aside">token</span></div>
         <div id="llm" class="empty">Memuat&hellip;</div>
       </section>
     </div>
+    <section class="section">
+      <div class="section-head"><h3>Position Manager vs tahan</h3><span class="aside">per tindakan pertama</span></div>
+      <div id="mvh" class="sec-body flush"><div class="empty">Memuat&hellip;</div></div>
+    </section>
   </div>
 </main>
 <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>

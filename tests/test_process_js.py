@@ -19,7 +19,7 @@ def js(tmp_path):
 
     def run(body: str):
         (tmp_path / "t.js").write_text(
-            'import * as L from "./process-logic.js";\nimport * as S from "./scene-common.js";\nimport { planStatus } from "./labels.js";\n'
+            'import * as L from "./process-logic.js";\nimport * as S from "./scene-common.js";\nimport { planStatus, reportVerdict } from "./labels.js";\n'
             f"const out = (() => {{ {body} }})();\nconsole.log(JSON.stringify(out));\n")
         done = subprocess.run([NODE, str(tmp_path / "t.js")], capture_output=True, text=True, timeout=30)
         assert done.returncode == 0, done.stderr
@@ -252,3 +252,15 @@ def test_plan_status_says_what_became_of_the_scenario(js):
                    ["NO_ACTION", "Berakhir", "Berakhir tanpa posisi: bot dimulai ulang"],
                    ["NO_ACTION", "Berakhir", "Berakhir tanpa posisi: kedaluwarsa"], None, None, None,
                    ["NO_ACTION", "Diteruskan", "Rencana pukul 17:00 tetap dipakai"]]
+
+
+def test_report_verdict_sentences(js):
+    base = '{trades: 5, target_trades: 30, stop_r: -10, verdict: "%s"}'
+    text = {v: js(f"return reportVerdict({base % v});") for v in
+            ("few", "no_fee", "no_peer", "continue", "not_yet", "stopped")}
+    assert text["few"] == "Belum bisa dinilai, baru 5 dari 30 trade"
+    assert text["no_peer"] == "Belum bisa dinilai, akun AI belum punya trade di tanggal yang sama"
+    assert text["continue"].startswith("Layak dilanjutkan") and "paper" in text["continue"]
+    assert text["not_yet"].startswith("Belum layak")
+    assert text["stopped"] == "Berhenti, total hasil sudah mencapai \u221210R"
+    assert text["no_fee"].startswith("Belum bisa dinilai")
