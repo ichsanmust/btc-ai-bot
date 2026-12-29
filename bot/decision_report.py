@@ -265,13 +265,16 @@ class Move:
     pct: float
 
 
-def _from_extreme(bars: list[Candle], side: str) -> tuple[float, int]:
-    """(% to the last close, candle time) from the lowest low (LONG) or the highest high (SHORT)."""
+def _from_extreme(bars: list[Candle], side: str) -> tuple[float, int, bool]:
+    """(% to the last close, candle time) from the lowest low (LONG) or the highest high (SHORT), and whether the last
+    close is the furthest one since: the move is still running."""
     if side == "LONG":
-        b = min(bars, key=lambda c: c.low)
-        return 100 * (bars[-1].close / b.low - 1), b.time
-    b = max(bars, key=lambda c: c.high)
-    return 100 * (bars[-1].close / b.high - 1), b.time
+        i = min(range(len(bars)), key=lambda k: bars[k].low)
+        origin, running = bars[i].low, bars[-1].close >= max(c.close for c in bars[i:])
+    else:
+        i = max(range(len(bars)), key=lambda k: bars[k].high)
+        origin, running = bars[i].high, bars[-1].close <= min(c.close for c in bars[i:])
+    return 100 * (bars[-1].close / origin - 1), bars[i].time, running
 
 
 def find_moves(after: int, until: int, tape: Tape, last: dict[str, int], since: int) -> list[Move]:
@@ -282,18 +285,20 @@ def find_moves(after: int, until: int, tape: Tape, last: dict[str, int], since: 
         bars = tape.closed_15m(t, N_15M)
         if not bars or bars[-1].time != t - CANDLE_S:
             continue
-        spike = spike_signal(bars, tape.closed_1h(t, 30), t)
+        spike, found = spike_signal(bars, tape.closed_1h(t, 30), t), []
         for side in ("LONG", "SHORT"):
             gap = t - last.get(side, 0)
             if spike is not None and spike.side == ("UP" if side == "LONG" else "DOWN") and gap >= COOLDOWN_S:
-                pct, start = _from_extreme(bars[-MOVE_BARS:], side)
+                pct, start, _ = _from_extreme(bars[-MOVE_BARS:], side)
             else:
-                pct, start = _from_extreme(bars[-SLOW_BARS:], side)
-                if abs(pct) < SLOW_MOVE_PCT or gap < DAY:
+                pct, start, running = _from_extreme(bars[-SLOW_BARS:], side)
+                if abs(pct) < SLOW_MOVE_PCT or gap < DAY or not running:
                     continue
             if start >= since:
-                out.append(Move(t, start, side, pct))
-                last[side] = t
+                found.append(Move(t, start, side, pct))
+        if found:  # pasar bolak-balik: satu candle, satu gerak
+            out.append(max(found, key=lambda m: abs(m.pct)))
+            last[out[-1].side] = t
     return out
 
 

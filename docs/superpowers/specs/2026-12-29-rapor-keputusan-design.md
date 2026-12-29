@@ -32,7 +32,7 @@ Pembanding dan pencarian rally/crash berhenti selama AI Perencana atau bot dimat
 
 Diperiksa di setiap candle 15 menit tutup:
 - **Cepat:** lebih dari 3× ATR dalam 1 jam dan menembus rentang 24 jam (sama dengan notifikasi lonjakan), jeda 4 jam per arah.
-- **Panjang:** minimal 4% dari titik terendah atau tertinggi dalam 24 jam, jeda 24 jam per arah.
+- **Panjang:** minimal 4% dari titik terendah atau tertinggi dalam 24 jam, dan harga tutupnya masih yang terjauh sejak titik itu, jeda 24 jam per arah.
 
 Dinilai 4 jam setelah terdeteksi:
 

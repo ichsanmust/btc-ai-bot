@@ -326,3 +326,23 @@ def test_summary_lists_moves_with_the_live_result_of_the_trade(session):
     out = summary(session)
     assert (out["moves_total"], out["moves_caught"]) == (2, 1)
     assert [m["side"] for m in out["moves"]] == ["LONG", "SHORT"] and out["moves"][1]["r"] is None
+
+
+def test_a_slow_move_must_still_be_running():
+    """Turun 4,5% lalu memantul di tengah: bukan crash lagi saat pantulannya ditutup, dan bukan dua gerak sekaligus."""
+    tape = quiet_then((600, 104_500.0), (600, 99_500.0), (300, 101_500.0))
+    tape.h1[:] = [Candle(c.time, P, P + 2_000, P - 2_000, P, 1.0) for c in tape.h1]
+    got = find_moves(T0, T0 + 25 * H, tape, {}, T0 - 86400)
+    assert [m.side for m in got] == ["LONG", "SHORT"] and len({m.ts for m in got}) == 2
+    after = T0 + 20 * H + Q  # harga sudah memantul, titik tertingginya masih dalam 24 jam
+    assert [m.side for m in find_moves(after, T0 + 25 * H, tape, {}, T0 - 86400)] == []
+
+
+def test_two_directions_at_one_close_keep_the_larger():
+    tape = quiet_then((15, P))
+    m15 = tape.m15[:-2]
+    t = m15[-1].time
+    m15 += [Candle(t + Q, P, P, 90_000.0, 90_500.0, 1.0), Candle(t + 2 * Q, 90_500.0, 94_600.0, 90_400.0, 94_500.0, 1.0)]
+    m15[-2] = Candle(t + Q, P, P, 90_000.0, 95_000.0, 1.0)
+    got = find_moves(t + 2 * Q, t + 3 * Q, Tape([], m15, tape.h1), {}, T0 - 3 * 86400)
+    assert [(m.side, round(m.pct, 1)) for m in got] == [("SHORT", -5.5)]

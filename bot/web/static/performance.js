@@ -1,7 +1,7 @@
 // Performa (spec 6.10): period picker, cumulative R curve AI vs T1, stats table, managed vs held,
 // report of each AI account, LLM cost.
 import { createLineChart } from "/static/chart.js";
-import { accountLabel, reportVerdict } from "/static/labels.js";
+import { accountLabel, decisionVerdict, moveResult, reportVerdict } from "/static/labels.js";
 import { api, connectWs, el, fmtNum, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
 
 const ACTION_LABEL = { CLOSE_NOW: "Tutup sekarang", PARTIAL_CLOSE: "Tutup 50%", TIGHTEN_SL: "Perketat SL", RELEASE_TP: "Lepas TP", ADD: "Tambah posisi" };
@@ -179,6 +179,31 @@ function renderReport(r, planner) {
     ...notes.map((text) => el("p", { class: "note", text })));
 }
 
+/** Rapor keputusan AI Perencana: skenario yang masuk, yang dibuang, dan pembanding tanpa AI, lalu rally dan crash. */
+function renderDecisions(d) {
+  const row = (label, g) => el("tr", {},
+    el("td", { text: label }),
+    el("td", { class: "r num", text: String(g.trades), "data-label": "Jumlah" }),
+    el("td", { class: "r num", text: g.trades ? pct(g.win_rate) : "—", "data-label": "Menang" }),
+    el("td", { class: "r", "data-label": "Rata-rata R" }, fmtR(g.avg_r, "")));
+  const notes = ["Semua diukur dengan SL dan TP awal, tanpa Position Manager, dengan fee API MEXC."];
+  if (d.no_entry) notes.push(`${d.no_entry} skenario tidak pernah terkonfirmasi, jadi tidak dihitung.`);
+  if (d.waiting) notes.push(`${d.waiting} skenario masih menunggu hasil.`);
+  const moves = d.moves.map((m) => el("li", {},
+    el("span", { class: "muted num mv-ts", text: fmtWib(m.ts, true) }),
+    el("span", { class: "mv-move" }, m.side === "LONG" ? "Rally " : "Crash ", el("span", { class: "num", text: `${m.pct > 0 ? "+" : ""}${pct(m.pct)}` })),
+    el("span", { class: "mv-result" }, moveResult(m), m.r == null ? null : [" ", fmtR(m.r)])));
+  $("decisions").replaceChildren(
+    el("p", { class: "report-verdict", text: decisionVerdict(d) }),
+    el("table", { class: "table-cols cols-3" },
+      el("thead", {}, el("tr", {}, ["Skenario", "Jumlah", "Menang", "Rata-rata R"].map((h, i) => el("th", { class: i ? "r" : "", text: h })))),
+      el("tbody", {}, row("Yang masuk", d.groups.ENTERED), row("Ditolak atau batal", d.groups.SKIPPED), row("Pembanding tanpa AI", d.groups.BASELINE))),
+    ...notes.map((text) => el("p", { class: "note", text })),
+    el("h4", { text: d.moves_total ? `Rally dan crash, tertangkap ${d.moves_caught} dari ${d.moves_total}` : "Rally dan crash" }),
+    moves.length ? el("ul", { class: "moves" }, moves)
+      : el("p", { class: "note", text: "Belum ada gerak besar sejak AI Perencana menyala. Gerak baru muncul 4 jam setelah terdeteksi." }));
+}
+
 function renderLlm(l) {
   const box = $("llm");
   box.className = "sec-body";
@@ -199,7 +224,9 @@ function renderAccount() {
   }
   $("report-title").textContent = `Rapor ${accountLabel(view.account)}`;
   $("report-note").textContent = planner ? "sejak akun dibuat" : "periode yang dipilih";
+  $("decisions-card").hidden = !planner || !view.perf;
   if (!view.perf) return;
+  if (planner) renderDecisions(view.perf.planner.decisions);
   const d = planner ? view.perf.planner : view.perf;
   renderMvh(d.manage_vs_hold);
   renderReport(d.report, planner);
