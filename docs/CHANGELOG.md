@@ -25,6 +25,12 @@ git log --oneline -- bot/risk_guard.py
 
 ---
 
+## 2026-12-30
+
+### Fitur
+
+- `e875a57` Halaman Audit: daftar trade tampil 20 per halaman dengan nomor halaman dan jumlah trade, menggantikan tombol "Muat lebih lama". Di laptop, kolom Hasil tidak lagi terpotong. Deploy: belum
+
 ## 2026-12-29
 
 ### Perbaikan bug
