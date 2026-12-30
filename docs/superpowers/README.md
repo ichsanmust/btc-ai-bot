@@ -71,6 +71,7 @@ Bug fix:
 | 2026-12-28 | Backtest tren harian gabungan (TREN-1D: breakout 20/50/100 hari, varian LONG dan LONG+SHORT, tanpa AI) | [design](specs/2026-12-28-backtest-tren-harian-design.md) | — | Selesai (2026-12-28; LONG dan LONG+SHORT tidak lolos) | `68f9a4a..cf3495a` |
 | 2026-12-28 | Akun paper keempat AI Perencana: AI menulis skenario, kode masuk saat terkonfirmasi, posisi dicek tiap 15 menit dan bisa ditambah sekali | [design](specs/2026-12-28-ai-perencana-design.md) | [plan](plans/2026-12-28-ai-perencana.md) | Selesai 2026-12-28; di VPS sejak 28 Des 15:04, bawaan mati | `45d8b6b..45c826c` |
 | 2026-12-29 | Rapor keputusan AI Perencana: skenario batal, rally dan crash, pembanding tanpa AI | [design](specs/2026-12-29-rapor-keputusan-design.md) | di §8 design | Selesai 2026-12-29; di VPS sejak 29 Des 19:30 | `6c80004..5f2bd54` |
+| 2026-12-30 | AI Perencana: letak harga di rentang 24 jam dan hasil searah terakhir di prompt rencana | [design](specs/2026-12-30-konteks-rentang-aip-design.md) | — | Sedang dikerjakan (branch `feat/konteks-rentang-aip`) | mulai `3c6a890` |
 
 ## Daftar bug fix
 

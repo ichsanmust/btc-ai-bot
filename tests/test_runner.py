@@ -239,6 +239,40 @@ async def test_plan_context_fetches_closed_15m_candles(session_factory, monkeypa
         await LiveMarketView(feed, session_factory).plan_context(now)
 
 
+async def test_range_24h_uses_the_candles_of_the_last_load(session_factory, monkeypatch):
+    now = T0 // 86400 * 86400 + 86400 + 8
+    feed = FakeFeed()
+    context_feed(feed, now)
+    view = LiveMarketView(feed, session_factory)
+    assert view.range_24h(now, PRICE) is None  # belum ada candle
+    feed.candles["Min15"] = [Candle(t, PRICE, PRICE + 1000, PRICE - 1000, PRICE, 1.0) for t in range(now - 8 - 6 * 86400, now, 900)]
+    await view.load_range(now)
+    assert view.range_24h(now, PRICE - 500)["position_pct"] == 25
+    assert view.range_24h(now - 95 * 3600, PRICE)["position_pct"] == 50  # entry tertua yang masih mungkin ditunjukkan
+    calls = []
+
+    async def fails(*a):
+        calls.append(a)
+        raise RuntimeError("MEXC mati")
+    monkeypatch.setattr(feed, "klines", fails)
+    await view.load_range(now + 900)  # rencana tetap jalan tanpa rentang, tanpa menunggu ulang
+    assert len(calls) == 1 and view.range_24h(now + 900, PRICE) is None
+
+
+async def test_plan_context_does_not_wait_for_an_old_missing_candle(session_factory, monkeypatch):
+    """The Position Manager of AIP uses it every 15 minutes: only the candles in its prompt matter."""
+    now = T0 // 86400 * 86400 + 86400 + 8
+    feed = FakeFeed()
+    context_feed(feed, now)
+    feed.candles["Min15"] = [c for c in flat("Min15", now - 300 * 900 - 8, now) if c.time != now - 8 - 100 * 900]
+    slept = []
+
+    async def sleep(s):
+        slept.append(s)
+    monkeypatch.setattr(runner_mod, "_sleep", sleep)
+    assert len((await LiveMarketView(feed, session_factory).plan_context(now))["candles_15m"]) == 48 and slept == []
+
+
 async def test_health_degraded_when_feed_stale(session_factory, monkeypatch):
     r, *_ = make_runner(session_factory)
     monkeypatch.setattr(runner_mod, "_now", lambda: T0)

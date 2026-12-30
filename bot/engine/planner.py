@@ -29,6 +29,8 @@ log = logging.getLogger(__name__)
 STOP_TOTAL_R = -10.0         # jumlah hasil sejak akun dibuat: entry berhenti, tidak kembali nol di periode baru
 REPLAN_MOVE_ATR = 1.0        # gerak harga sejak rencana terakhir yang meminta rencana baru
 REPLAN_MIN_GAP_S = 900
+RECENT_S = 86400             # trade yang ditutup selama ini masih ditunjukkan ke AI saat menulis rencana
+RECENT_PER_SIDE = 3
 REVIEW_TRADES = 30           # trade tertutup sebelum pemilik diingatkan menilai metode ini
 TARGET_RR_MARGIN = 0.2       # R:R yang diminta ke AI di atas batas, karena harga masuk bergeser
 
@@ -371,12 +373,13 @@ class PlannerRunner(AIRunner):
         self._trace("stage", "data", "run", "", now)
         gaps, waiting = self.gaps, [sc for sc in self.scenarios if sc.state == scenario.WAITING]
         context = await self._context(self.entry_agent, "PLAN", trigger, now)
+        await self.market.load_range(now)
         self._trace("stage", "data", "pass", "Lengkap", now)
         with self.session_factory() as s:
             model = self._model(self._settings(s))
         self._trace("stage", "plan", "run", "", now)
         d, did = await self._ask(NAME, trigger, model, now, None, self.entry_agent.decide(
-            context=context, status=self._status(now, CATEGORY), scenarios=self.scenario_list(now), trigger=trigger,
+            context=context, status=self._plan_status(now, price), scenarios=self.scenario_list(now), trigger=trigger,
             model=model, ts=lambda: self._latest(now, price)[0]))
         await self._check_failures(self.entry_agent, NAME)
         await self.wait_price()
@@ -417,6 +420,26 @@ class PlannerRunner(AIRunner):
         self._trace("stage", "plan", "pass", "REPLACE", now)
         self._replace_plan(d, did, price, now)
         return True
+
+    def _plan_status(self, now: int, price: float) -> dict:
+        """Bot status for a plan: where the price is in the last 24 hours, and the recent trades per side with where
+        they entered, in place of the plain last_trades."""
+        fetched, (now, price) = now, self._latest(now, price)  # candle rentang diambil pada `fetched`
+        with self.session_factory() as s:
+            closed = (s.query(Trade).filter(Trade.account == self.account, Trade.status == "CLOSED",
+                                            Trade.closed_ts >= now - RECENT_S)
+                      .order_by(Trade.closed_ts.desc(), Trade.id.desc()).all())
+        recent = {"LONG": [], "SHORT": []}
+        for t in closed:
+            if len(recent[t.side]) < RECENT_PER_SIDE:
+                at = self.market.range_24h(t.filled_ts, entry_ref(t))
+                recent[t.side].append({
+                    "closed_minutes_ago": (now - t.closed_ts) // 60, "entry": round(entry_ref(t), 1),
+                    "r": None if t.r_multiple is None else round(t.r_multiple, 2), "exit_reason": t.exit_reason,
+                    "entry_position_pct": at and at["position_pct"]})
+        status = self._status(now, CATEGORY)
+        del status["last_trades"]
+        return status | {"range_24h": self.market.range_24h(fetched, price), "recent_by_side": recent}
 
     def _replace_plan(self, d, did: int, price: float, now: int) -> None:
         """Old scenarios out, the ones that pass Risk Guard in. No await: no price can come in between."""

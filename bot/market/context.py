@@ -12,6 +12,8 @@ DAY = 86400
 SESSIONS = {"asia": (0, 8), "london": (8, 16), "ny": (13, 21)}  # jam UTC [mulai, akhir)
 ROUND_STEP = 1000.0
 PLAN_15M = 48  # candle 15m tambahan untuk AI Perencana
+RANGE_15M = 96  # rentang 24 jam
+RANGE_EDGE_PCT = 25  # bagian terbawah dan teratas rentang yang disebut ujung
 N_EMA = 800  # candle 1h dan 4h yang diambil: dengan 260, EMA200 masih meleset sampai 3,7%
 
 
@@ -100,6 +102,21 @@ def build_market_context(c1h: list[Candle], c4h: list[Candle], c1d: list[Candle]
         "open_interest": {"change_1h_pct": _oi_change_pct(oi, now, H),
                           "change_4h_pct": _oi_change_pct(oi, now, 4 * H)},
     }
+
+
+def range_24h(c15: list[Candle], price: float, ts: int) -> dict | None:
+    """Where `price` was in the 24 hours of 15m candles closed at `ts`: 0 at the low, 100 at the high, outside when the
+    range is broken. None when those candles are not complete."""
+    end = ts // 900 * 900
+    bars = [c for c in c15 if end - RANGE_15M * 900 <= c.time < end]
+    if len(bars) != RANGE_15M:
+        return None
+    hi, lo = max(c.high for c in bars), min(c.low for c in bars)
+    if hi <= lo:
+        return None
+    edge = (hi - lo) * RANGE_EDGE_PCT / 100
+    return {"high": _r(hi, 1), "low": _r(lo, 1), "position_pct": round(100 * (price - lo) / (hi - lo)),
+            "edge_low": _r(lo + edge, 1), "edge_high": _r(hi - edge, 1)}
 
 
 def with_15m(context: dict, c15: list[Candle]) -> dict:

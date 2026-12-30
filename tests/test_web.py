@@ -983,3 +983,20 @@ def test_activity_shows_scenario_events_but_not_kept_plans(rig, sf):
     assert not any(a["text"].startswith("KEEP") for a in rows)
     assert (rows[2]["actor"], rows[2]["guard_reason"]) == ("Risk Guard", "net_rr_too_low") and rows[2]["guard_text"]
     assert "batal, harga menembus 99,350" in rows[3]["text"] and "masuk zona" in rows[4]["text"]
+
+
+def test_trades_by_page(rig):
+    login(rig.client)
+    for i in range(45):
+        b = rig.ai_broker if i % 2 else rig.t1_broker
+        t = b.open(order(), "FIRST" if i % 2 else "T1", 24, NOW + i * 10, price=100_000.0)
+        b.close(t.id, 100_500.0, NOW + i * 10 + 5)
+    get = lambda **p: rig.client.get("/api/trades", params=p).json()  # noqa: E731
+    pages = [get(page=n, limit=20) for n in (1, 2, 3)]
+    assert [len(p["items"]) for p in pages] == [20, 20, 5] and {p["total"] for p in pages} == {45}
+    ids = [t["id"] for p in pages for t in p["items"]]
+    assert ids == sorted(ids, reverse=True) and len(set(ids)) == 45
+    assert get(page=4, limit=20) == {"items": [], "total": 45}
+    assert get(page=1, limit=20, account="AI")["total"] == 22
+    assert rig.client.get("/api/trades", params={"page": 0}).status_code == 422
+    assert isinstance(get(limit=20), list)

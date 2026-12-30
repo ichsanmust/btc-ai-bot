@@ -179,3 +179,14 @@ def test_plan_prompt_numbers_match_the_code():
     assert f"minimal +{risk_guard.ADD_MIN_R:.1f}R, dan tidak" in PLAN_MANAGE_SYSTEM
     assert f"mengunci minimal +{risk_guard.ADD_LOCK_R}R" in PLAN_MANAGE_SYSTEM
     assert f"{risk_guard.ADD_SL_GAP_R}R dari harga" in PLAN_MANAGE_SYSTEM
+
+
+def test_plan_prompt_explains_the_range_and_recent_trades():
+    from bot.engine import planner
+    from bot.market import context
+    for k in ("range_24h", "position_pct", "edge_low", "edge_high", "recent_by_side", "entry_position_pct"):
+        assert k in PLAN_SYSTEM and k not in PLAN_MANAGE_SYSTEM + ENTRY_SYSTEM + MANAGE_SYSTEM
+    assert f"rentang {context.RANGE_15M * 900 // 3600} jam" in PLAN_SYSTEM
+    assert f"{context.RANGE_EDGE_PCT}% terbawah" in PLAN_SYSTEM
+    assert f"{planner.RECENT_S // 3600} jam terakhir" in PLAN_SYSTEM and f"maksimal {planner.RECENT_PER_SIDE} per arah" in PLAN_SYSTEM
+    assert "Breakout tetap boleh" in PLAN_SYSTEM and "`null`" in PLAN_SYSTEM

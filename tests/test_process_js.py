@@ -19,7 +19,7 @@ def js(tmp_path):
 
     def run(body: str):
         (tmp_path / "t.js").write_text(
-            'import * as L from "./process-logic.js";\nimport * as S from "./scene-common.js";\nimport { decisionVerdict, moveResult, planStatus, reportVerdict } from "./labels.js";\n'
+            'import * as L from "./process-logic.js";\nimport * as S from "./scene-common.js";\nimport { decisionVerdict, moveResult, newPromptNote, pageNumbers, planStatus, reportVerdict } from "./labels.js";\n'
             f"const out = (() => {{ {body} }})();\nconsole.log(JSON.stringify(out));\n")
         done = subprocess.run([NODE, str(tmp_path / "t.js")], capture_output=True, text=True, timeout=30)
         assert done.returncode == 0, done.stderr
@@ -277,3 +277,17 @@ def test_decision_report_sentences(js):
       moveResult({result: "MISSED", side: "LONG", reason: null}),
     ];""")
     assert out == ["Tertangkap, SHORT #7", "Salah arah, LONG #7", "Ditolak, R:R kurang", "Terlewat, sebabnya tidak tercatat"]
+
+
+def test_new_prompt_note_separates_old_and_new_trades(js):
+    assert js("return newPromptNote({trades: 0, avg_r_mexc: null}, 10);") == \
+        "Belum ada trade selesai dengan instruksi rencana baru (letak harga di rentang 24 jam). 10 trade memakai instruksi lama."
+    assert js("return newPromptNote({trades: 3, avg_r_mexc: -0.125}, 13);") == \
+        "3 trade memakai instruksi rencana baru (letak harga di rentang 24 jam), rata-rata −0.13R dengan fee MEXC. 10 trade memakai instruksi lama."
+
+
+def test_page_numbers_stay_short(js):
+    assert js("return [pageNumbers(1, 1), pageNumbers(2, 5), pageNumbers(1, 7)];") == [[1], [1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 6, 7]]
+    assert js("return [pageNumbers(1, 20), pageNumbers(4, 20), pageNumbers(10, 20), pageNumbers(17, 20), pageNumbers(20, 20)];") == [
+        [1, 2, 3, 4, 5, None, 20], [1, 2, 3, 4, 5, None, 20], [1, None, 9, 10, 11, None, 20],
+        [1, None, 16, 17, 18, 19, 20], [1, None, 16, 17, 18, 19, 20]]

@@ -131,3 +131,40 @@ def test_plan_context_only_adds_15m_candles():
     plan = with_15m(ctx, series(NOW // 900 * 900 - 60 * 900, 900, 60))
     assert "candles_15m" not in ctx and {k: v for k, v in plan.items() if k != "candles_15m"} == ctx
     assert len(plan["candles_15m"]) == 48 and plan["candles_15m"][-1][0] == "2026-12-16T09:45:00Z"
+
+
+# ---- letak harga di rentang 24 jam -------------------------------------------------------------
+def c15_range(end, n=96, low=100.0, high=200.0):
+    """n closed 15m candles up to `end`, with the low and the high somewhere inside."""
+    out = [Candle(end - (n - i) * 900, 150, 151, 149, 150, 1) for i in range(n)]
+    out[-50] = Candle(out[-50].time, 150, high, 149, 150, 1)
+    out[-3] = Candle(out[-3].time, 150, 151, low, 150, 1)
+    return out
+
+
+def test_range_24h_tells_where_the_price_is():
+    from bot.market.context import range_24h
+    end = NOW // 900 * 900
+    c = c15_range(end)
+    assert range_24h(c, 125.0, end + 8) == {"high": 200.0, "low": 100.0, "position_pct": 25, "edge_low": 125.0,
+                                            "edge_high": 175.0}
+    assert range_24h(c, 90.0, end + 8)["position_pct"] == -10 and range_24h(c, 215.0, end + 8)["position_pct"] == 115
+    old = [Candle(end - 200 * 900 + i * 900, 150, 999, 1, 150, 1) for i in range(104)]  # lebih tua dari 24 jam
+    assert range_24h(old + c, 125.0, end + 8)["high"] == 200.0
+
+
+def test_range_24h_never_looks_ahead():
+    from bot.market.context import range_24h
+    end = NOW // 900 * 900
+    c = c15_range(end) + [Candle(end + i * 900, 150, 900, 10, 150, 1) for i in range(5)]
+    assert range_24h(c, 125.0, end + 899) == range_24h(c15_range(end), 125.0, end)
+
+
+def test_range_24h_unknown_without_24_full_hours():
+    from bot.market.context import range_24h
+    end = NOW // 900 * 900
+    c = c15_range(end)
+    assert range_24h(c[1:], 125.0, end + 8) is None
+    assert range_24h(c15_range(end, 97)[:40] + c15_range(end, 97)[41:], 125.0, end + 8) is None  # bolong
+    assert range_24h(c, 125.0, end + 900) is None  # candle terbaru belum ada
+    assert range_24h([Candle(x.time, 5, 5, 5, 5, 1) for x in c], 5.0, end) is None and range_24h([], 1.0, end) is None

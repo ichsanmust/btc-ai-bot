@@ -406,8 +406,8 @@ async def get_trades(request: Request, account: Literal["AI", "AIP", "T1", "T1L"
                      category: str | None = None,
                      outcome: Literal["win", "loss"] | None = None, start: int | None = None,
                      end: int | None = None, period: int | None = None, before: int | None = None,
-                     limit: int = Query(100, ge=1, le=500)):
-    """Newest first. before = the last trade id already shown."""
+                     page: int | None = Query(None, ge=1, le=1_000_000), limit: int = Query(100, ge=1, le=500)):
+    """Newest first. before = the last trade id already shown. With page: {"items", "total"} of that page."""
     with request.app.state.session_factory() as s:
         q = s.query(Trade)
         if account:
@@ -426,7 +426,10 @@ async def get_trades(request: Request, account: Literal["AI", "AIP", "T1", "T1L"
             q = q.filter(Trade.period_id == period)
         if before is not None:
             q = q.filter(Trade.id < before)
-        return [trade_dict(t) for t in q.order_by(Trade.id.desc()).limit(limit)]
+        rows = q.order_by(Trade.id.desc()).limit(limit)
+        if page is None:
+            return [trade_dict(t) for t in rows]
+        return {"items": [trade_dict(t) for t in rows.offset((page - 1) * limit)], "total": q.count()}
 
 
 @router.get("/trades/{trade_id}", dependencies=authed)
