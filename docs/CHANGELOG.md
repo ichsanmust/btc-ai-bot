@@ -29,8 +29,8 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
-- `3c6a890` AI Perencana: saat menulis rencana, AI melihat letak harga di rentang 24 jam dan hasil trade terakhir per arah beserta letak masuknya. Untuk SHORT di dekat dasar atau LONG di dekat puncak, AI diminta menyebut apa yang mendukung geraknya berlanjut, memasang zona lebih jauh, atau tidak membuat rencana; kode tidak menolaknya, dan breakout tetap boleh. Halaman Performa memisahkan trade dengan instruksi baru. Belum diuji replay. Detail: [design](superpowers/specs/2026-12-30-konteks-rentang-aip-design.md). Deploy: belum
-- `e875a57` Halaman Audit: daftar trade tampil 20 per halaman dengan nomor halaman dan jumlah trade, menggantikan tombol "Muat lebih lama". Di laptop, kolom Hasil tidak lagi terpotong. Deploy: belum
+- `3c6a890` AI Perencana: saat menulis rencana, AI melihat letak harga di rentang 24 jam dan hasil trade terakhir per arah beserta letak masuknya. Untuk SHORT di dekat dasar atau LONG di dekat puncak, AI diminta menyebut apa yang mendukung geraknya berlanjut, memasang zona lebih jauh, atau tidak membuat rencana; kode tidak menolaknya, dan breakout tetap boleh. Halaman Performa memisahkan trade dengan instruksi baru. Belum diuji replay. Detail: [design](superpowers/specs/2026-12-30-konteks-rentang-aip-design.md). Deploy: VPS sejak 2026-12-30 16:29 WIB
+- `e875a57` Halaman Audit: daftar trade tampil 20 per halaman dengan nomor halaman dan jumlah trade, menggantikan tombol "Muat lebih lama". Di laptop, kolom Hasil tidak lagi terpotong. Deploy: VPS sejak 2026-12-30 16:29 WIB
 
 ## 2026-12-29
 
