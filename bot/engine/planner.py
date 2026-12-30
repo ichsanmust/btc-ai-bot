@@ -373,6 +373,7 @@ class PlannerRunner(AIRunner):
         self._trace("stage", "data", "run", "", now)
         gaps, waiting = self.gaps, [sc for sc in self.scenarios if sc.state == scenario.WAITING]
         context = await self._context(self.entry_agent, "PLAN", trigger, now)
+        await self.market.load_range(now)
         self._trace("stage", "data", "pass", "Lengkap", now)
         with self.session_factory() as s:
             model = self._model(self._settings(s))
@@ -423,7 +424,7 @@ class PlannerRunner(AIRunner):
     def _plan_status(self, now: int, price: float) -> dict:
         """Bot status for a plan: where the price is in the last 24 hours, and the recent trades per side with where
         they entered, in place of the plain last_trades."""
-        now, price = self._latest(now, price)
+        fetched, (now, price) = now, self._latest(now, price)  # candle rentang diambil pada `fetched`
         with self.session_factory() as s:
             closed = (s.query(Trade).filter(Trade.account == self.account, Trade.status == "CLOSED",
                                             Trade.closed_ts >= now - RECENT_S)
@@ -438,7 +439,7 @@ class PlannerRunner(AIRunner):
                     "entry_position_pct": at and at["position_pct"]})
         status = self._status(now, CATEGORY)
         del status["last_trades"]
-        return status | {"range_24h": self.market.range_24h(now, price), "recent_by_side": recent}
+        return status | {"range_24h": self.market.range_24h(fetched, price), "recent_by_side": recent}
 
     def _replace_plan(self, d, did: int, price: float, now: int) -> None:
         """Old scenarios out, the ones that pass Risk Guard in. No await: no price can come in between."""

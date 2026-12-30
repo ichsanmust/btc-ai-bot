@@ -34,7 +34,7 @@ AI sudah tahu sedang rugi beruntun dan tetap SHORT. Jadi menambah data saja belu
 {"high": 49268.1, "low": 47670.3, "position_pct": 14, "edge_low": 48069.8, "edge_high": 48868.7}
 ```
 
-0 berarti di dasar, 100 di puncak. Bila harga menembus rentang, angkanya di bawah 0 atau di atas 100, jadi crash dan rally terlihat jelas. `edge_low` dan `edge_high` adalah batas 25% terbawah dan teratas dalam harga, supaya AI tidak menghitung sendiri. Bila candle kurang dari 24 jam atau bolong, isinya null.
+0 berarti di dasar, 100 di puncak. Saat crash atau rally, candle yang baru tutup ikut menggeser rentangnya, jadi angkanya tetap dekat 0 atau 100. AI diminta membedakannya dari ranging lewat candle. `edge_low` dan `edge_high` adalah batas 25% terbawah dan teratas dalam harga, supaya AI tidak menghitung sendiri. Bila candle kurang dari 24 jam atau bolong, isinya null dan rencana tetap jalan. Candle rentang diambil terpisah, sekali, hanya untuk rencana, jadi Position Manager tidak ikut menunggu.
 
 `recent_by_side` menggantikan `last_trades` di prompt rencana, supaya tidak dobel:
 
@@ -48,7 +48,7 @@ AI sudah tahu sedang rugi beruntun dan tetap SHORT. Jadi menambah data saja belu
 
 ## 5. Tambahan instruksi
 
-> `range_24h.position_pct` menunjukkan letak harga di rentang 24 jam: 0 di dasar, 100 di puncak. Itu letak, bukan sinyal arah. SHORT di bawah 25 dan LONG di atas 75 mudah terkena pantulan. Untuk skenario seperti itu, sebutkan di `reason` tanda bahwa geraknya berlanjut, atau tunggu pullback yang lebih jauh, atau pilih NONE.
+> `range_24h.position_pct` menunjukkan letak harga di rentang 24 jam: 0 di dasar, 100 di puncak. Itu letak, bukan sinyal arah. SHORT di bawah 25 dan LONG di atas 75 mudah terkena pantulan. Untuk skenario seperti itu, sebutkan di `reason` apa yang mendukung geraknya berlanjut (untuk breakout: apa yang mendukung level itu tembus), atau letakkan zona lebih jauh dari ujung, atau pilih NONE bila tidak ada. Breakout tetap boleh.
 >
 > `recent_by_side` berisi trade 24 jam terakhir per arah. Daftar kosong berarti belum diketahui, bukan tanda arah itu lebih baik. Bila skenario searah baru saja rugi, sebutkan di `reason` apa yang berbeda sekarang.
 

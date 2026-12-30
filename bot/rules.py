@@ -283,7 +283,7 @@ RULES: tuple[Rule, ...] = (
     _code("plan_range", PLAN, "Letak harga untuk AI",
           lambda: f"rentang {_num(context.RANGE_15M / 4)} jam, ujungnya {context.RANGE_EDGE_PCT}%",
           "Saat menulis rencana, AI diberi tahu letak harga di rentang ini. Untuk SHORT di dekat dasar atau LONG di dekat "
-          "puncak, AI diminta menyebut tanda geraknya berlanjut, menunggu pullback, atau tidak membuat rencana. Kode "
+          "puncak, AI diminta menyebut apa yang mendukung geraknya berlanjut, memasang zona lebih jauh, atau tidak membuat rencana. Kode "
           "tidak menolaknya, supaya rally dan crash tetap bisa diikuti.",
           covers=("context.RANGE_15M", "context.RANGE_EDGE_PCT")),
     _code("plan_recent", PLAN, "Trade terakhir untuk AI",

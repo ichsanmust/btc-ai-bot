@@ -189,3 +189,4 @@ def test_plan_prompt_explains_the_range_and_recent_trades():
     assert f"rentang {context.RANGE_15M * 900 // 3600} jam" in PLAN_SYSTEM
     assert f"{context.RANGE_EDGE_PCT}% terbawah" in PLAN_SYSTEM
     assert f"{planner.RECENT_S // 3600} jam terakhir" in PLAN_SYSTEM and f"maksimal {planner.RECENT_PER_SIDE} per arah" in PLAN_SYSTEM
+    assert "Breakout tetap boleh" in PLAN_SYSTEM and "`null`" in PLAN_SYSTEM

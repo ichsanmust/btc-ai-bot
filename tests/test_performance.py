@@ -1,10 +1,11 @@
 import pytest
 
+from bot.ai.prompts import PLAN_SYSTEM
 from bot.broker import FeeConfig, PaperBroker
 from bot.market.types import Candle
 from bot.models import AIDecision, Counterfactual, PaperPeriod, Trade, TradeEvent
 from bot.position_sizer import SizedOrder
-from bot.performance import (MEXC_MAKER_PCT, MEXC_TAKER_PCT, TARGET_TRADES, TP_SL_FIX_TS, compute_stats, mexc_r,
+from bot.performance import (MEXC_MAKER_PCT, MEXC_TAKER_PCT, NEW_PROMPT_MARK, TARGET_TRADES, TP_SL_FIX_TS, compute_stats, mexc_r,
                              performance_summary, resolve_counterfactuals, simulate_hold)
 
 NOW = 1_797_000_000
@@ -386,7 +387,7 @@ def test_report_planner_separates_trades_planned_with_the_new_prompt(session):
         session.add(d)
         session.commit()
         return d.id
-    old, new = decide('{"last_trades": []}'), decide('{"recent_by_side": {}}')
+    old, new = decide(PLAN_SYSTEM.replace(NEW_PROMPT_MARK, "last_trades")), decide(PLAN_SYSTEM)  # yang disimpan: system + user
     filled_trade(session, -1.0, account="AIP", category="PLAN", entry_decision_id=old)
     filled_trade(session, 1.0, account="AIP", category="PLAN", entry_decision_id=new)
     filled_trade(session, -1.0, account="AIP", category="PLAN")

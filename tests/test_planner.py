@@ -25,7 +25,11 @@ class PlanMarket(FakeMarket):
     async def plan_context(self, now):
         return {"now": now, "candles_15m": []}
 
+    async def load_range(self, now):
+        self.loaded = getattr(self, "loaded", 0) + 1
+
     def range_24h(self, ts, price):
+        self.asked = getattr(self, "asked", []) + [(ts, price)]
         return {"position_pct": round(price - PRICE), "at": ts}
 
 
@@ -281,6 +285,7 @@ async def test_position_is_managed_every_15_minutes_and_added_once(rig, sc, sess
     now = T0 + 2 * Q + 8
     await r.on_15m_close([], now, price)
     assert pm.calls[0]["trigger"] == M15_CLOSE and pm.marks[1001][1] == "add_not_enough_profit"
+    assert "last_trades" in pm.calls[0]["status"] and "range_24h" not in pm.calls[0]["status"]  # hanya untuk rencana
     assert "+1.00R" in pm.calls[0]["position"]["add_blocked"] and len(ag.calls) == 1
     sent = len(notifier.sent)
     price = t.fill_price + d * 1.05 * risk
@@ -620,7 +625,7 @@ def closed_trade(id, side="SHORT", ago=3600, r=-0.914, **kw):
 
 
 async def test_plan_sees_the_range_and_recent_trades_per_side(rig):
-    r, _, ag, *_ = rig
+    r, _, ag, _, _, _, market = rig
     with r.session_factory() as s:
         s.add_all([closed_trade(1, ago=5 * 3600), closed_trade(2, ago=4 * 3600), closed_trade(3, ago=3 * 3600),
                    closed_trade(4, ago=7200, base_price=PRICE + 10, r=0.5), closed_trade(5, ago=86_400 + 60, side="LONG"),
@@ -634,6 +639,14 @@ async def test_plan_sees_the_range_and_recent_trades_per_side(rig):
     assert recent["SHORT"][0] == {"closed_minutes_ago": 120, "entry": PRICE + 10, "r": 0.5, "exit_reason": "SL",
                                   "entry_position_pct": 10}
     assert recent["SHORT"][1]["r"] == -0.91 and recent["SHORT"][1]["entry_position_pct"] == 30
+    assert (T0 + 8 - 7200 - 600, PRICE + 10) in market.asked and market.loaded == 1  # dinilai saat masuk, bukan saat tutup
+
+
+async def test_range_uses_the_time_its_candles_were_fetched(rig):
+    """A tick past the next 15-minute boundary must not ask for a candle that was not fetched."""
+    r, _, ag, *_ = rig
+    r._last_tick = (T0 + 900, PRICE + 50)
+    assert r._plan_status(T0 + 8, PRICE)["range_24h"] == {"position_pct": 50, "at": T0 + 8}
 
 
 async def test_plan_without_candles_for_the_range_still_goes_out(rig):
