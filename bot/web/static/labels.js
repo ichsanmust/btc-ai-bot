@@ -92,3 +92,12 @@ export function moveResult(m) {
   if (m.result === "WRONG_SIDE") return `Salah arah, ${m.side === "LONG" ? "SHORT" : "LONG"} #${m.trade_id}`;
   return `${m.result === "REJECTED" ? "Ditolak" : "Terlewat"}, ${m.reason || "sebabnya tidak tercatat"}`;
 }
+
+/** Nomor halaman yang tampil, paling banyak 7; null berarti ada yang dilewati. */
+export function pageNumbers(page, pages) {
+  const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  if (pages <= 7) return range(1, pages);
+  if (page <= 4) return [...range(1, 5), null, pages];
+  if (page >= pages - 3) return [1, null, ...range(pages - 4, pages)];
+  return [1, null, page - 1, page, page + 1, null, pages];
+}

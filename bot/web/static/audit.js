@@ -1,7 +1,7 @@
 // Audit (spec 6.10): trade list + filters, trade chart with decision markers and stepped SL, decision trail,
 // actual vs held, and the separate "Keputusan tanpa trade" list.
 import { bindDotsToggle, createCandleChart } from "/static/chart.js";
-import { CLOSE_KINDS, accountLabel, actionLabel, categoryLabel, exitLabel, planStatus, roleLabel, scenarioLabel, tradeStatusLabel, triggerLabel } from "/static/labels.js";
+import { CLOSE_KINDS, accountLabel, actionLabel, categoryLabel, exitLabel, pageNumbers, planStatus, roleLabel, scenarioLabel, tradeStatusLabel, triggerLabel } from "/static/labels.js";
 import { api, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, marginUsdt, PALETTE } from "/static/shell.js";
 
 const WIB_OFFSET = 7 * 3600;
@@ -13,8 +13,9 @@ const STEP = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 8
 const $ = (id) => document.getElementById(id);
 const now = () => Math.floor(Date.now() / 1000);
 const chart = createCandleChart($("chart"), { step: 300 });
-const PAGE = 100;
-const view = { selected: null, token: 0, tf: null, detail: null };
+const PAGE = 100;  // keputusan tanpa trade, per "Muat lebih lama"
+const TRADES_PER_PAGE = 20;
+const view = { page: 1, selected: null, token: 0, tf: null, detail: null };
 
 function sideSpan(side) {
   return el("span", { class: side === "LONG" ? "up" : "down", text: side });
@@ -120,15 +121,57 @@ async function fillTable(body, load, q, rowsOf, emptyText, after = null) {
   return items;
 }
 
-async function loadTrades() {
+/** Halaman daftar trade: jumlahnya, nomor halaman, sebelumnya dan berikutnya. */
+function renderPager(total) {
+  const pages = Math.max(1, Math.ceil(total / TRADES_PER_PAGE));
+  const go = (page) => async () => {
+    await loadTrades(page);
+    const list = $("trades").closest(".scroll");
+    list.scrollTop = 0;
+    if (list.getBoundingClientRect().top < 0) list.scrollIntoView({ block: "start" });
+    $("trade-pager").querySelector("[aria-current]")?.focus({ preventScroll: true });
+  };
+  const step = (text, page) => el("button", { class: "btn", type: "button", text, onclick: go(page),
+                                              ...(page < 1 || page > pages ? { disabled: "" } : {}) });
+  const first = (view.page - 1) * TRADES_PER_PAGE + 1;
+  $("trade-pager").hidden = total === 0;
+  $("trade-pager").replaceChildren(
+    el("span", { class: "muted num pg-count", text: `${first}–${Math.min(total, first + TRADES_PER_PAGE - 1)} dari ${total} trade` }),
+    ...(pages === 1 ? [] : [el("div", { class: "pg-nav" },
+      step("Sebelumnya", view.page - 1),
+      el("div", { class: "pg-nums" }, pageNumbers(view.page, pages).map((n) => (n == null
+        ? el("span", { class: "muted", text: "…" })
+        : el("button", { class: `pg num${n === view.page ? " on" : ""}`, type: "button", text: String(n), "aria-label": `Halaman ${n}`,
+                         ...(n === view.page ? { "aria-current": "page" } : {}), onclick: go(n) })))),
+      step("Berikutnya", view.page + 1))]));
+}
+
+async function loadTrades(page = 1) {
   const f = $("trade-filters").elements;
-  const q = new URLSearchParams({ limit: String(PAGE) });
+  const body = $("trades");
+  const q = new URLSearchParams({ limit: String(TRADES_PER_PAGE), page: String(page) });
   for (const k of ["account", "category", "outcome"]) if (f[k].value) q.set(k, f[k].value);
   const from = wibDate(f.from.value);
   const to = wibDate(f.to.value);
   if (from != null) q.set("start", from);
   if (to != null) q.set("end", to + 86400 - 1);
-  return fillTable($("trades"), (p) => api(`/api/trades?${p}`), q, (t) => [tradeRow(t)], "Tidak ada trade untuk filter ini.");
+  const token = String(Math.random());
+  body.dataset.token = token;
+  let items, total;
+  try {
+    ({ items, total } = await api(`/api/trades?${q}`));
+  } catch (e) {
+    if (body.dataset.token !== token) return null;
+    body.replaceChildren(el("tr", {}, el("td", { colspan: 7, class: "muted", text: `Gagal memuat: ${e.message}` })));
+    return null;  // tombol halaman tetap ada untuk mencoba lagi
+  }
+  if (body.dataset.token !== token) return null;  // filter atau halaman sudah berubah
+  if (!items.length && page > 1) return loadTrades(1);  // halaman itu sudah tidak ada
+  view.page = page;
+  body.replaceChildren(...(items.length ? items.map(tradeRow)
+    : [el("tr", {}, el("td", { colspan: 7, class: "muted", text: "Tidak ada trade untuk filter ini." }))]));
+  renderPager(total);
+  return items;
 }
 
 // ---- trade detail: chart ---------------------------------------------------------------
@@ -829,7 +872,7 @@ $("audit-tf").addEventListener("click", (ev) => {
 });
 bindDotsToggle($("dots-toggle"), $("chart"));
 $("chart-reset").addEventListener("click", () => chart.resetView());
-$("trade-filters").addEventListener("change", loadTrades);
+$("trade-filters").addEventListener("change", () => loadTrades());
 $("trade-filters").addEventListener("submit", (ev) => ev.preventDefault());
 $("nd-filters").addEventListener("change", loadNoTrade);
 $("nd-filters").addEventListener("submit", (ev) => ev.preventDefault());
