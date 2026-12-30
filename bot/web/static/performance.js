@@ -1,7 +1,7 @@
 // Performa (spec 6.10): period picker, cumulative R curve AI vs T1, stats table, managed vs held,
 // report of each AI account, LLM cost.
 import { createLineChart } from "/static/chart.js";
-import { accountLabel, decisionVerdict, moveResult, reportVerdict } from "/static/labels.js";
+import { accountLabel, decisionVerdict, moveResult, newPromptNote, reportVerdict } from "/static/labels.js";
 import { api, connectWs, el, fmtNum, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
 
 const ACTION_LABEL = { CLOSE_NOW: "Tutup sekarang", PARTIAL_CLOSE: "Tutup 50%", TIGHTEN_SL: "Perketat SL", RELEASE_TP: "Lepas TP", ADD: "Tambah posisi" };
@@ -162,6 +162,7 @@ function renderReport(r, planner) {
   } else {
     notes.push("Layak dilanjutkan bila rata-rata R dengan fee MEXC di atas 0.");
   }
+  if (r.new_prompt && r.trades) notes.push(newPromptNote(r.new_prompt, r.trades));
   if (r.before_fix) notes.push(`${r.before_fix} trade selesai sebelum perbaikan TP/SL 29 Des 2026, hasilnya bisa sedikit meleset.`);
   if (r.mexc_trades < r.trades) notes.push(`Rata-rata R dihitung dari ${r.mexc_trades} trade yang catatannya lengkap.`);
   const box = $("report");

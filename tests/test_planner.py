@@ -25,6 +25,9 @@ class PlanMarket(FakeMarket):
     async def plan_context(self, now):
         return {"now": now, "candles_15m": []}
 
+    def range_24h(self, ts, price):
+        return {"position_pct": round(price - PRICE), "at": ts}
+
 
 def plan(*scenarios, action="REPLACE"):
     return PlanDecision(action=action, scenarios=list(scenarios), reason="uji")
@@ -603,3 +606,49 @@ async def test_answer_lost_to_a_price_gap_is_asked_again_at_the_next_close(rig):
     assert [sc.side for sc in r.scenarios] == ["LONG"]
     await ask(rig, plan(SHORT), now=T0 + 3608 + Q)
     assert ag.calls[-1]["trigger"] == PLAN_START and [sc.side for sc in r.scenarios] == ["SHORT"]
+
+
+# ---- letak harga dan hasil searah terakhir di prompt rencana -----------------------------------------
+def closed_trade(id, side="SHORT", ago=3600, r=-0.914, **kw):
+    now = T0 + 8
+    base = dict(id=id, period_id=1, account="AIP", category="PLAN", side=side, order_type="MARKET", status="CLOSED",
+                entry_price=PRICE, fill_price=PRICE + 30, base_price=None, sl_initial=99_000.0, sl_current=99_000.0,
+                tp_initial=102_000.0, tp=102_000.0, qty=0.01, qty_open=0.0, leverage=2, liq_price=5e4, risk_usdt=10.0,
+                max_hold_hours=24, created_ts=now - ago - 600, filled_ts=now - ago - 600, deadline_ts=now + 9,
+                closed_ts=now - ago, r_multiple=r, exit_reason="SL", realized_pnl_usdt=0.0)
+    return Trade(**(base | kw))
+
+
+async def test_plan_sees_the_range_and_recent_trades_per_side(rig):
+    r, _, ag, *_ = rig
+    with r.session_factory() as s:
+        s.add_all([closed_trade(1, ago=5 * 3600), closed_trade(2, ago=4 * 3600), closed_trade(3, ago=3 * 3600),
+                   closed_trade(4, ago=7200, base_price=PRICE + 10, r=0.5), closed_trade(5, ago=86_400 + 60, side="LONG"),
+                   closed_trade(6, ago=60, account="AI", side="LONG")])
+        s.commit()
+    await ask(rig, plan(LONG))
+    st = ag.calls[0]["status"]
+    assert st["range_24h"] == {"position_pct": 100, "at": T0 + 8} and "last_trades" not in st
+    recent = st["recent_by_side"]
+    assert recent["LONG"] == [] and [x["closed_minutes_ago"] for x in recent["SHORT"]] == [120, 180, 240]
+    assert recent["SHORT"][0] == {"closed_minutes_ago": 120, "entry": PRICE + 10, "r": 0.5, "exit_reason": "SL",
+                                  "entry_position_pct": 10}
+    assert recent["SHORT"][1]["r"] == -0.91 and recent["SHORT"][1]["entry_position_pct"] == 30
+
+
+async def test_plan_without_candles_for_the_range_still_goes_out(rig):
+    r, _, ag, _, _, _, market = rig
+    market.range_24h = lambda ts, price: None
+    with r.session_factory() as s:
+        s.add(closed_trade(1))
+        s.commit()
+    await ask(rig, plan(LONG))
+    st = ag.calls[0]["status"]
+    assert st["range_24h"] is None and st["recent_by_side"]["SHORT"][0]["entry_position_pct"] is None
+    assert len(r.scenarios) == 1
+
+
+async def test_position_manager_status_is_unchanged(rig):
+    r = rig[0]
+    st = r._status(T0, "FLIP")
+    assert "last_trades" in st and "range_24h" not in st and "recent_by_side" not in st

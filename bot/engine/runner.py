@@ -20,7 +20,7 @@ from bot.engine.trigger_watcher import HOUR_CATCH_UP_S
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub, activity
 from bot.exits import CLOSE_KINDS
-from bot.market.context import N_EMA, PLAN_15M, build_market_context, with_15m
+from bot.market.context import N_EMA, RANGE_HISTORY_15M, build_market_context, range_24h, with_15m
 from bot.market.feed import (
     CLOCK_SLACK_S, STEP, TF, FeedStream, MarketFeed, check_fresh, closed_only, has_holes)
 from bot.market.indicators import atr_simple
@@ -155,6 +155,7 @@ class LiveMarketView:
         self.mmr = math.nan  # set by BotRunner
         self._atr = math.nan
         self._atr_ts = 0  # candle 1h terbaru di balik ATR itu
+        self._c15: list[Candle] = []  # dari plan_context terakhir, untuk range_24h
 
     async def _closed(self, interval: str, n: int, now: int) -> list[Candle]:
         step = STEP[interval]
@@ -189,7 +190,12 @@ class LiveMarketView:
     async def plan_context(self, now: int) -> dict:
         """The same context plus closed 15m candles, for the AI Perencana account."""
         context = await self.context(now)
-        return with_15m(context, await fetch_closed(self.feed, "Min15", PLAN_15M + 1, now, CONTEXT_TRIES))
+        self._c15 = await fetch_closed(self.feed, "Min15", RANGE_HISTORY_15M + 1, now, CONTEXT_TRIES)
+        return with_15m(context, self._c15)
+
+    def range_24h(self, ts: int, price: float) -> dict | None:
+        """Where `price` was in the 24 hours before `ts`, from the candles of the last plan_context."""
+        return range_24h(self._c15, price, ts)
 
     def atr1h(self) -> float:
         return self._atr

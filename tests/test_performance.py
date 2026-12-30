@@ -377,3 +377,18 @@ def test_report_empty(session):
     out = performance_summary(session, None)
     assert out["report"]["verdict"] == out["planner"]["report"]["verdict"] == "few"
     assert out["planner"]["report"]["peer_trades"] == 0
+
+
+def test_report_planner_separates_trades_planned_with_the_new_prompt(session):
+    def decide(prompt):
+        d = AIDecision(ts=NOW, account="AIP", role="PLAN", agent="AI Perencana", trigger="t", model="m", prompt=prompt,
+                       raw_response="", action="REPLACE", status="ACCEPTED")
+        session.add(d)
+        session.commit()
+        return d.id
+    old, new = decide('{"last_trades": []}'), decide('{"recent_by_side": {}}')
+    filled_trade(session, -1.0, account="AIP", category="PLAN", entry_decision_id=old)
+    filled_trade(session, 1.0, account="AIP", category="PLAN", entry_decision_id=new)
+    filled_trade(session, -1.0, account="AIP", category="PLAN")
+    rep = performance_summary(session, None)["planner"]["report"]
+    assert rep["trades"] == 3 and rep["new_prompt"] == {"trades": 1, "avg_r_mexc": pytest.approx(1.0 - 0.16, abs=0.01)}

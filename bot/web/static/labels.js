@@ -92,3 +92,13 @@ export function moveResult(m) {
   if (m.result === "WRONG_SIDE") return `Salah arah, ${m.side === "LONG" ? "SHORT" : "LONG"} #${m.trade_id}`;
   return `${m.result === "REJECTED" ? "Ditolak" : "Terlewat"}, ${m.reason || "sebabnya tidak tercatat"}`;
 }
+
+/** Trade AI Perencana sebelum dan sesudah instruksi rencana yang memuat letak harga (30 Des 2026). */
+export function newPromptNote(p, total) {
+  const name = "instruksi rencana baru (letak harga di rentang 24 jam)";
+  const old = total > p.trades ? ` ${total - p.trades} trade memakai instruksi lama.` : "";
+  if (!p.trades) return `Belum ada trade selesai dengan ${name}.${old}`;
+  const r = p.avg_r_mexc;
+  const avg = r == null ? "" : `, rata-rata ${r < 0 ? "−" : "+"}${Math.abs(r).toFixed(2)}R dengan fee MEXC`;
+  return `${p.trades} trade memakai ${name}${avg}.${old}`;
+}

@@ -270,7 +270,16 @@ def _planner_report(session: Session) -> dict:
         rep["verdict"] = "no_peer"
     elif rep["verdict"] == "continue" and rep["avg_r_mexc"] <= peer:
         rep["verdict"] = "not_yet"
-    return rep | {"peer_avg_r_mexc": peer, "peer_trades": len(peer_rs), "stop_r": STOP_TOTAL_R}
+    return rep | {"new_prompt": _new_prompt(session, mine), "peer_avg_r_mexc": peer, "peer_trades": len(peer_rs), "stop_r": STOP_TOTAL_R}
+
+
+def _new_prompt(session: Session, mine: list[Trade]) -> dict:
+    """The trades planned with the range_24h instructions (30 Des 2026), judged apart from the older ones."""
+    ids = {i for i, in session.query(AIDecision.id).filter(
+        AIDecision.id.in_([t.entry_decision_id for t in mine if t.entry_decision_id]),
+        AIDecision.prompt.contains("recent_by_side", autoescape=True))}
+    new = [t for t in mine if t.entry_decision_id in ids]
+    return {"trades": len(new), "avg_r_mexc": _avg(_mexc_rs(session, new))}
 
 
 def _planner(session: Session, period_id: int | None, closed: int) -> dict:

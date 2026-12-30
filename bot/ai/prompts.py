@@ -112,6 +112,14 @@ PLAN_SYSTEM = (
     "Letakkan SL di luar level yang jelas jadi sasaran stop hunt (high/low terdekat, angka bulat). "
     "Dasarkan setiap level pada struktur harga di candle atau `levels`, bukan pada hitungan R:R saja. "
     "Untuk skenario yang melawan tren 4h atau 1d, sebutkan di `reason` apa tanda pembalikannya.\n"
+    "Letak harga: `range_24h` pada Status bot berisi rentang 24 jam terakhir. `position_pct` 0 berarti harga di dasar, 100 "
+    "di puncak, dan di luar 0 sampai 100 berarti rentang itu sudah ditembus. Itu letak, bukan sinyal arah. SHORT dengan "
+    "`confirm_price` di bawah `edge_low` (25% terbawah) dan LONG dengan `confirm_price` di atas `edge_high` (25% teratas) "
+    "mudah terkena pantulan. Untuk skenario seperti itu, sebutkan di `reason` tanda bahwa geraknya berlanjut, atau "
+    "tunggu pullback yang lebih jauh, atau pilih NONE.\n"
+    "Trade terakhir: `recent_by_side` pada Status bot berisi trade yang selesai dalam 24 jam terakhir, maksimal 3 per arah, "
+    "dan `entry_position_pct` adalah letak harga masuknya. Daftar kosong berarti belum diketahui, bukan tanda arah itu "
+    "lebih baik. Bila skenario searah baru saja rugi, sebutkan di `reason` apa yang berbeda sekarang.\n"
     "Batas entry harian sudah dicek kode sebelum kamu ditanya, jadi bukan alasan memilih NONE."
 )
 

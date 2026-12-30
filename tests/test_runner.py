@@ -239,6 +239,19 @@ async def test_plan_context_fetches_closed_15m_candles(session_factory, monkeypa
         await LiveMarketView(feed, session_factory).plan_context(now)
 
 
+async def test_range_24h_uses_the_candles_of_the_last_plan_context(session_factory):
+    now = T0 // 86400 * 86400 + 86400 + 8
+    feed = FakeFeed()
+    context_feed(feed, now)
+    view = LiveMarketView(feed, session_factory)
+    assert view.range_24h(now, PRICE) is None  # belum ada candle
+    feed.candles["Min15"] = [Candle(t, PRICE, PRICE + 1000, PRICE - 1000, PRICE, 1.0) for t in range(now - 8 - 6 * 86400, now, 900)]
+    ctx = await view.plan_context(now)
+    assert len(ctx["candles_15m"]) == 48 and "range_24h" not in ctx  # Position Manager tidak melihatnya
+    assert view.range_24h(now, PRICE - 500)["position_pct"] == 25
+    assert view.range_24h(now - 95 * 3600, PRICE)["position_pct"] == 50  # entry tertua yang masih mungkin ditunjukkan
+
+
 async def test_health_degraded_when_feed_stale(session_factory, monkeypatch):
     r, *_ = make_runner(session_factory)
     monkeypatch.setattr(runner_mod, "_now", lambda: T0)

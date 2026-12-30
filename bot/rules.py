@@ -280,6 +280,17 @@ RULES: tuple[Rule, ...] = (
     _code("plan_candles", PLAN, "Candle 15 menit untuk AI", lambda: f"{context.PLAN_15M} candle",
           "AI Perencana melihat data yang sama dengan akun AI, ditambah candle 15 menit sebanyak ini.",
           covers=("context.PLAN_15M",)),
+    _code("plan_range", PLAN, "Letak harga untuk AI",
+          lambda: f"rentang {_num(context.RANGE_15M / 4)} jam, ujungnya {context.RANGE_EDGE_PCT}%",
+          "Saat menulis rencana, AI diberi tahu letak harga di rentang ini. Untuk SHORT di dekat dasar atau LONG di dekat "
+          "puncak, AI diminta menyebut tanda geraknya berlanjut, menunggu pullback, atau tidak membuat rencana. Kode "
+          "tidak menolaknya, supaya rally dan crash tetap bisa diikuti.",
+          covers=("context.RANGE_15M", "context.RANGE_EDGE_PCT")),
+    _code("plan_recent", PLAN, "Trade terakhir untuk AI",
+          lambda: f"{_num(planner.RECENT_S / 3600)} jam terakhir, maks {planner.RECENT_PER_SIDE} per arah",
+          "Saat menulis rencana, AI melihat hasil dan letak masuk trade akun ini per arah. Bila belum ada, AI diberi tahu "
+          "bahwa itu berarti belum diketahui. Hanya bahan pertimbangan, bukan syarat masuk.",
+          covers=("planner.RECENT_S", "planner.RECENT_PER_SIDE")),
     _code("plan_scenarios", PLAN, "Skenario",
           lambda: f"maks {scenario.MAX_SCENARIOS}, berlaku {_num(scenario.SCENARIO_TTL_S / 3600)} jam",
           "AI menulis skenario lebih dulu: zona entry, harga konfirmasi, SL, TP, dan harga batal. Skenario habis bila "
