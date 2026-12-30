@@ -20,7 +20,7 @@ from bot.engine.trigger_watcher import HOUR_CATCH_UP_S
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub, activity
 from bot.exits import CLOSE_KINDS
-from bot.market.context import N_EMA, RANGE_HISTORY_15M, build_market_context, range_24h, with_15m
+from bot.market.context import N_EMA, RANGE_15M, build_market_context, range_24h, with_15m
 from bot.market.feed import (
     CLOCK_SLACK_S, STEP, TF, FeedStream, MarketFeed, check_fresh, closed_only, has_holes)
 from bot.market.indicators import atr_simple
@@ -40,6 +40,8 @@ HOLE_WINDOW = 260  # candle terbaru yang harus lengkap sebelum AI ditanya
 N_4H, N_1D = 260, 30  # candles requested: >= 250 closed (T1 levels) / >= 20 closed
 N_5M = 30  # volume_spike needs 21 closed 5m candles
 N_PLAN_15M = 3  # candle 15m untuk konfirmasi skenario: cukup yang baru tutup
+# candle 15m untuk letak entry trade yang ditutup dalam 24 jam terakhir: 72 jam lama posisi paling panjang + 24 jam + rentangnya
+N_RANGE_15M = (72 + 24) * 4 + RANGE_15M
 HOUR_DELAY_S = 5  # detik setelah candle 1 jam tutup
 HOUR_CHECKED = "hour_check_ts"  # bot_state: pergantian jam terakhir yang selesai diperiksa
 PLANNER_DELAY_S = 8  # detik setelah candle 15 menit tutup
@@ -190,7 +192,7 @@ class LiveMarketView:
     async def plan_context(self, now: int) -> dict:
         """The same context plus closed 15m candles, for the AI Perencana account."""
         context = await self.context(now)
-        self._c15 = await fetch_closed(self.feed, "Min15", RANGE_HISTORY_15M + 1, now, CONTEXT_TRIES)
+        self._c15 = await fetch_closed(self.feed, "Min15", N_RANGE_15M + 1, now, CONTEXT_TRIES)
         return with_15m(context, self._c15)
 
     def range_24h(self, ts: int, price: float) -> dict | None:

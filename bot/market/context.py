@@ -14,8 +14,6 @@ ROUND_STEP = 1000.0
 PLAN_15M = 48  # candle 15m tambahan untuk AI Perencana
 RANGE_15M = 96  # rentang 24 jam
 RANGE_EDGE_PCT = 25  # bagian terbawah dan teratas rentang yang disebut ujung
-# Untuk letak entry trade yang ditutup dalam 24 jam terakhir: 72 jam lama posisi paling panjang + 24 jam + rentangnya
-RANGE_HISTORY_15M = (72 + 24) * 4 + RANGE_15M
 N_EMA = 800  # candle 1h dan 4h yang diambil: dengan 260, EMA200 masih meleset sampai 3,7%
 
 

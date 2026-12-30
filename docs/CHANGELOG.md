@@ -25,6 +25,12 @@ git log --oneline -- bot/risk_guard.py
 
 ---
 
+## 2026-12-30
+
+### Fitur
+
+- `3c6a890` AI Perencana: saat menulis rencana, AI melihat letak harga di rentang 24 jam dan hasil trade terakhir per arah beserta letak masuknya. Untuk SHORT di dekat dasar atau LONG di dekat puncak, AI diminta menyebut tanda geraknya berlanjut, menunggu pullback, atau tidak membuat rencana; kode tidak menolaknya. Halaman Performa memisahkan trade dengan instruksi baru. Belum diuji replay. Detail: [design](superpowers/specs/2026-12-30-konteks-rentang-aip-design.md). Deploy: belum
+
 ## 2026-12-29
 
 ### Perbaikan bug

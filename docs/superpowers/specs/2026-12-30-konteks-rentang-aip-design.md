@@ -1,6 +1,6 @@
 # AI Perencana: letak harga di rentang 24 jam dan hasil searah terakhir
 
-Status: Menunggu persetujuan (2026-12-30, branch `feat/konteks-rentang-aip`)
+Status: Sedang dikerjakan (disetujui 2026-12-30, branch `feat/konteks-rentang-aip`)
 
 ## 1. Masalah
 
@@ -28,13 +28,13 @@ AI sudah tahu sedang rugi beruntun dan tetap SHORT. Jadi menambah data saja belu
 
 ## 4. Data baru (hanya untuk penulisan rencana)
 
-`range_24h`, dari 24 candle 1 jam tertutup dan harga sekarang:
+`range_24h`, dari 96 candle 15 menit tertutup dan harga sekarang:
 
 ```json
-{"high": 49284.3, "low": 47710.3, "position_pct": 14}
+{"high": 49268.1, "low": 47670.3, "position_pct": 14, "edge_low": 48069.8, "edge_high": 48868.7}
 ```
 
-0 berarti di dasar, 100 di puncak. Bila harga menembus rentang, angkanya di bawah 0 atau di atas 100, jadi crash dan rally terlihat jelas. Bila candle kurang dari 24 atau bolong, isinya null.
+0 berarti di dasar, 100 di puncak. Bila harga menembus rentang, angkanya di bawah 0 atau di atas 100, jadi crash dan rally terlihat jelas. `edge_low` dan `edge_high` adalah batas 25% terbawah dan teratas dalam harga, supaya AI tidak menghitung sendiri. Bila candle kurang dari 24 jam atau bolong, isinya null.
 
 `recent_by_side` menggantikan `last_trades` di prompt rencana, supaya tidak dobel:
 
@@ -44,7 +44,7 @@ AI sudah tahu sedang rugi beruntun dan tetap SHORT. Jadi menambah data saja belu
 
 - Hanya trade yang ditutup dalam 24 jam terakhir, maksimal 3 per arah, terbaru di depan.
 - Kosong berarti belum ada trade searah.
-- `entry_position_pct` dihitung dari candle 1 jam sebelum trade itu masuk, jadi tidak perlu perubahan database.
+- `entry_position_pct` dihitung dari candle 15 menit sebelum trade itu masuk, jadi tidak perlu perubahan database.
 
 ## 5. Tambahan instruksi
 
@@ -76,6 +76,6 @@ Pelajaran lama yang dijaga: memberi tahu AI arah tren yang lolos pernah gagal re
 
 ## 9. File yang tersentuh
 
-`bot/market/context.py` (rentang), `bot/engine/planner.py` (data rencana), `bot/ai/prompts.py` (instruksi), `bot/rules.py` (menu Proses), `bot/performance.py` dan `performance.js` (catatan trade lama), test, dan dokumen. Tanpa perubahan database.
+`bot/market/context.py` dan `bot/engine/runner.py` (rentang), `bot/engine/planner.py` (data rencana), `bot/ai/prompts.py` (instruksi), `bot/rules.py` (menu Proses), `bot/performance.py` dan `performance.js` (catatan trade lama), test, dan dokumen. Tanpa perubahan database.
 
 Tingkat: sulit · Model: opus (prompt AI), dengan review terpisah.
