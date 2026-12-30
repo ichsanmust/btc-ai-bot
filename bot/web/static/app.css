@@ -1401,6 +1401,27 @@ td.sub { padding-left: 28px; }
   grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap;
   padding: 10px 20px; border-radius: var(--radius); background: var(--down-soft); color: var(--text); font-size: var(--fs-sm);
 }
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 16px; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
+.pager .pg-nav, .pager .pg-nums { display: flex; align-items: center; gap: 4px; }
+.pager .pg-nav { gap: 8px; }
+.pager .btn { padding: 0 12px; }
+@media (min-width: 1200px) {
+  .audit .table-trades th, .audit .table-trades td { padding-left: 8px; padding-right: 8px; }  /* kolom Hasil tidak terpotong */
+  .audit .grid-audit .scroll { max-height: max(320px, calc(100dvh - 310px)); }  /* tombol halaman tetap terlihat */
+}
+.pager .pg { position: relative; min-width: 32px; height: 32px; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: var(--text-soft); font: inherit; cursor: pointer; }
+.pager .pg:hover { background: var(--surface); color: var(--text); }
+.pager .pg.on { background: var(--surface); color: var(--accent); font-weight: 600; }
+@media (hover: none) and (pointer: coarse) {
+  .pager .pg-nums { gap: 12px; }
+  .pager .pg::before { content: ""; position: absolute; inset: -6px; }
+}
+@media (hover: none) and (pointer: coarse) and (min-width: 1200px) { .audit .grid-audit .scroll { max-height: max(320px, calc(100dvh - 356px)); } }  /* tombol halaman dua baris */
+@media (max-width: 599px) {
+  .pager .pg-nav { width: 100%; justify-content: space-between; }
+  .pager .pg-nums .pg:not(.on), .pager .pg-nums > span { display: none; }
+  .pager .pg.on::before { content: "Halaman "; position: static; }
+}
 .audit .more-row td { padding: 14px; text-align: center; }
 .check { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; color: var(--text-soft); font-size: var(--fs-sm); cursor: pointer; }
 .audit .filters .check { flex: 0 1 auto; flex-direction: row; margin: 0; }

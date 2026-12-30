@@ -102,3 +102,12 @@ export function newPromptNote(p, total) {
   const avg = r == null ? "" : `, rata-rata ${r < 0 ? "−" : "+"}${Math.abs(r).toFixed(2)}R dengan fee MEXC`;
   return `${p.trades} trade memakai ${name}${avg}.${old}`;
 }
+
+/** Nomor halaman yang tampil, paling banyak 7; null berarti ada yang dilewati. */
+export function pageNumbers(page, pages) {
+  const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  if (pages <= 7) return range(1, pages);
+  if (page <= 4) return [...range(1, 5), null, pages];
+  if (page >= pages - 3) return [1, null, ...range(pages - 4, pages)];
+  return [1, null, page - 1, page, page + 1, null, pages];
+}
