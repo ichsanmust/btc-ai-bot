@@ -1,6 +1,6 @@
 // Dashboard (spec 6.10): price and position of the picked AI account first, then status line, chart, account comparison, Daily Brake, activity.
 import { bindDotsToggle, createCandleChart } from "/static/chart.js";
-import { CLOSE_KINDS, accountLabel, activityText, categoryLabel, scenarioLabel, triggerLabel } from "/static/labels.js";
+import { CLOSE_KINDS, accountLabel, activityText, categoryLabel, isSpikeTrail, scenarioLabel, triggerLabel } from "/static/labels.js";
 import { onStatusMessage, startStatusCard } from "/static/status-card.js";
 import { api, confirmDialog, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, marginUsdt, PALETTE } from "/static/shell.js";
 
@@ -167,7 +167,7 @@ async function loadMarkers() {
     if (activeId !== view.posId[picked()]) return;  // akun diganti atau posisi berubah selagi memuat
     const t = detail.trade;
     const dots = [
-      ...detail.events.map((e) => eventDot(e, t)),
+      ...detail.events.filter((e) => !isSpikeTrail(e, t)).map((e) => eventDot(e, t)),
       ...detail.decisions.map(decisionDot),
     ].filter(Boolean);
     chart.setMarkers([]);
@@ -359,13 +359,14 @@ function renderHeadline(t) {
   track.hidden = false;
   track.replaceChildren(
     el("div", { class: "track", role: "img",
-      "aria-label": `Harga di antara SL ${fmtPrice(t.sl_current)} dan ${t.tp == null ? "TP awal" : "TP"} ${fmtPrice(t.tp ?? t.tp_initial)}` },
+      "aria-label": `${t.tp == null && t.tp_initial == null ? `SL ${fmtPrice(t.sl_current)}, tanpa TP`
+        : `Harga di antara SL ${fmtPrice(t.sl_current)} dan ${t.tp == null ? "TP awal" : "TP"} ${fmtPrice(t.tp ?? t.tp_initial)}`}` },
       el("i", { class: "track-loss", style: `width:${split.toFixed(2)}%` }),
       el("i", { class: "track-gain", style: `width:${(100 - split).toFixed(2)}%` }),
       el("i", { class: "track-now", hidden: true })),
     el("div", { class: "track-ends" },
       end("SL", t.sl_current, ""),
-      t.tp == null ? el("div", { class: "track-end right" }, el("span", { text: "TP dilepas" }), el("span", { class: "muted", text: "trailing stop aktif" }))
+      t.tp == null ? el("div", { class: "track-end right" }, el("span", { text: t.tp_initial == null ? "Tanpa TP" : "TP dilepas" }), el("span", { class: "muted", text: "trailing stop aktif" }))
         : end("TP", t.tp, "right")));
 }
 
@@ -413,7 +414,7 @@ function renderAI(t) {
   $("ai-body").replaceChildren(...[kv([
     ...entryRows(t),
     ["SL awal", fmtPrice(t.sl_initial)],
-    ["TP awal", fmtPrice(t.tp_initial)],
+    t.tp_initial == null ? ["TP", "Tanpa TP"] : ["TP awal", fmtPrice(t.tp_initial)],
     ...sizeRows(t),
   ]), ageBar(t), reason, manualActions(t, pending)].filter(Boolean));  // null akan tampil sebagai teks
   const entryPrice = t.status === "PENDING" ? t.entry_price : t.fill_price;

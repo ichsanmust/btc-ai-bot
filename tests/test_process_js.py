@@ -19,7 +19,7 @@ def js(tmp_path):
 
     def run(body: str):
         (tmp_path / "t.js").write_text(
-            'import * as L from "./process-logic.js";\nimport * as S from "./scene-common.js";\nimport { decisionVerdict, moveResult, newPromptNote, pageNumbers, planStatus, reportVerdict } from "./labels.js";\n'
+            'import * as L from "./process-logic.js";\nimport * as S from "./scene-common.js";\nimport { decisionVerdict, moveResult, newPromptNote, pageNumbers, planStatus, foldTrail, reportVerdict, spikeNote } from "./labels.js";\n'
             f"const out = (() => {{ {body} }})();\nconsole.log(JSON.stringify(out));\n")
         done = subprocess.run([NODE, str(tmp_path / "t.js")], capture_output=True, text=True, timeout=30)
         assert done.returncode == 0, done.stderr
@@ -291,3 +291,17 @@ def test_page_numbers_stay_short(js):
     assert js("return [pageNumbers(1, 20), pageNumbers(4, 20), pageNumbers(10, 20), pageNumbers(17, 20), pageNumbers(20, 20)];") == [
         [1, 2, 3, 4, 5, None, 20], [1, 2, 3, 4, 5, None, 20], [1, None, 9, 10, 11, None, 20],
         [1, None, 16, 17, 18, 19, 20], [1, None, 16, 17, 18, 19, 20]]
+
+
+def test_spike_note(js):
+    assert js("return spikeNote({trades: 4, avg_r_mexc: 0.5});") == "4 trade ikut lonjakan tanpa AI, rata-rata +0.50R dengan fee MEXC."
+
+
+def test_trailing_of_a_spike_trade_is_one_row(js):
+    out = js("""
+      const sl = (ts, old, now, actor = "Trailing Stop") => ({ts, kind: "SL_MOVED", actor, detail: {old, new: now}});
+      const events = [{ts: 0, kind: "FILLED", actor: "Paper Broker", detail: {}}, sl(1, 10, 11), sl(2, 11, 12), sl(3, 12, 14),
+                      {ts: 4, kind: "TRAIL", actor: "Paper Broker", detail: {}}];
+      const row = (e) => [e.ts, e.kind, e.detail.old ?? null, e.detail.new ?? null, e.moves ?? null];
+      return [foldTrail(events, {category: "SPIKE"}).map(row), foldTrail(events, {category: "PLAN"}).length];""")
+    assert out == [[[0, "FILLED", None, None, None], [3, "SL_MOVED", 10, 14, 3], [4, "TRAIL", None, None, None]], 5]

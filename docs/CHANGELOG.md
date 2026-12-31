@@ -29,7 +29,12 @@ git log --oneline -- bot/risk_guard.py
 
 ### Perbaikan bug
 
-- `3b628f5` SL kunci untung dari AI yang terlalu dekat dengan harga digeser ke jarak minimal 0,3× ATR selama masih mengunci untung, tidak lagi ditolak. Berlaku untuk akun AI dan AI Perencana. Trade #31 kehilangan kunci untung +0,9R karena kurang 9 USDT. Detail: [kunci-untung-terlalu-dekat](superpowers/fixes/2026-12-31-kunci-untung-terlalu-dekat.md). Deploy: belum
+- `3b628f5` SL kunci untung dari AI yang terlalu dekat dengan harga digeser ke jarak minimal 0,3× ATR selama masih mengunci untung, tidak lagi ditolak. Berlaku untuk akun AI dan AI Perencana. Trade #31 kehilangan kunci untung +0,9R karena kurang 9 USDT. Detail: [kunci-untung-terlalu-dekat](superpowers/fixes/2026-12-31-kunci-untung-terlalu-dekat.md). Deploy: VPS sejak 2026-12-31 09:22 WIB
+
+### Fitur
+
+- `2ee2523` AI Perencana langsung ikut lonjakan harga: begitu rally atau crash besar terdeteksi, kode masuk market searah lonjakan tanpa bertanya ke AI, tanpa TP, dan keluar lewat trailing stop longgar (SL awal 2× ATR, jarak trailing 4× ATR, maksimal 72 jam). Batas harian dan berhenti total −10R tetap berlaku, dan hasilnya tampil terpisah dari skenario AI. Detail: [ikut-lonjakan](superpowers/specs/2026-12-31-ikut-lonjakan-design.md). Deploy: belum
+- `4174f7f` AI Perencana tidak masuk melawan lonjakan harga selama 4 jam: SHORT ditolak setelah lonjakan naik, LONG setelah lonjakan turun. Diperiksa saat rencana ditulis dan sebelum candle konfirmasi dibaca. Detail: [larangan-lawan-lonjakan](superpowers/specs/2026-12-31-larangan-lawan-lonjakan-design.md). Deploy: belum
 
 ## 2026-12-30
 

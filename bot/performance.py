@@ -10,7 +10,7 @@ from bot.broker import FeeConfig
 from bot.exits import CLOSE_KINDS
 from bot.market.types import Candle
 from bot.ai.agents import NOT_LLM
-from bot.engine.planner import REVIEW_TRADES, STOP_TOTAL_R
+from bot.engine.planner import REVIEW_TRADES, SPIKE_CATEGORY, STOP_TOTAL_R
 from bot.models import Account, AIDecision, Counterfactual, PaperPeriod, Trade, TradeEvent
 
 T1_EXPECTED = {"pf": 1.24, "win_rate": 32.2, "trades_per_month": 4.6, "avg_r": 0.165}
@@ -259,18 +259,22 @@ def _planner_report(session: Session) -> dict:
     """Since the account exists, like the limits it is judged by. It must also beat the AI account over the same
     dates: the AI trades opened since the first one of AI Perencana."""
     trades = _closed(session, None)
-    mine = [t for t in trades if t.account == "AIP"]
+    everything = [t for t in trades if t.account == "AIP"]
+    mine = [t for t in everything if t.category != SPIKE_CATEGORY]  # skenario AI; ikut lonjakan dinilai sendiri
+    spikes = [t for t in everything if t.category == SPIKE_CATEGORY]
     start = min((t.created_ts for t in mine), default=None)
     peers = [] if start is None else [t for t in trades if t.account == "AI" and t.created_ts >= start]
     peer_rs = _mexc_rs(session, peers)
     rep, peer = _report(session, mine, REVIEW_TRADES), _avg(peer_rs)
+    rep["total_r"] = compute_stats([t.r_multiple for t in everything]).total_r  # batas berhenti menghitung semuanya
     if rep["total_r"] <= STOP_TOTAL_R:
         rep["verdict"] = "stopped"
     elif rep["verdict"] == "continue" and peer is None:
         rep["verdict"] = "no_peer"
     elif rep["verdict"] == "continue" and rep["avg_r_mexc"] <= peer:
         rep["verdict"] = "not_yet"
-    return rep | {"new_prompt": _new_prompt(session, mine), "peer_avg_r_mexc": peer, "peer_trades": len(peer_rs), "stop_r": STOP_TOTAL_R}
+    return rep | {"new_prompt": _new_prompt(session, mine), "peer_avg_r_mexc": peer, "peer_trades": len(peer_rs),
+                  "spike": {"trades": len(spikes), "avg_r_mexc": _avg(_mexc_rs(session, spikes))}, "stop_r": STOP_TOTAL_R}
 
 
 NEW_PROMPT_MARK = "recent_by_side"  # hanya ada di instruksi rencana sejak 30 Des 2026

@@ -161,12 +161,15 @@ def judge_scenario(row: PlanScenario, trade: Trade | None, tape: Tape, rules: Ru
             out.note = "harga batal tertembus"
             return out
         until = row.renewed_ts + WATCH_S
-        if (row.state == REJECTED and row.ended_ts > row.ts) or row.end_reason == MISSED_CONFIRM:  # harganya sudah pasti
+        spiked = row.end_reason == "against_spike" and row.ended_ts > row.ts  # berakhir tanpa menunggu konfirmasi
+        if (row.state == REJECTED and row.ended_ts > row.ts and not spiked) or row.end_reason == MISSED_CONFIRM:  # harganya sudah pasti
             start = row.ended_ts // CANDLE_S * CANDLE_S
             price = tape.close_at(start)
             kind = PENDING if price is None else ENTERED
         else:
-            kind, start, price = watch(row, row.ended_ts, ARMED if row.touched_ts else WAITING, until, tape)
+            # candle yang tutup saat skenario dihapus karena lonjakan belum diperiksa, jadi ikut dinilai
+            begin = max(row.ts, row.ended_ts // CANDLE_S * CANDLE_S - 60) if spiked else row.ended_ts
+            kind, start, price = watch(row, begin, ARMED if row.touched_ts else WAITING, until, tape)
         if kind == PENDING:
             if now < max(until, row.ended_ts) + LOST_S:
                 return None

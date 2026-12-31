@@ -25,6 +25,7 @@ from bot.exits import CLOSE_KINDS
 from bot.events import activity
 from bot.ai.agents import TREND_FILTER_MODEL
 from bot.engine import scenario
+from bot.engine.ai_runner import without_unused_tp
 from bot.engine.planner import NAME as PLANNER, STOP_TOTAL_R, describe
 from bot.market.feed import STEP, TF
 from bot.models import (Account, AIDecision, Counterfactual, EquitySnapshot, PaperPeriod, PlanScenario, Trade,
@@ -57,7 +58,7 @@ def _now() -> int:
 
 # ---- serializers -------------------------------------------------------------
 def trade_dict(t: Trade) -> dict:
-    d = {k: getattr(t, k) for k in _TRADE_COLUMNS}
+    d = without_unused_tp({k: getattr(t, k) for k in _TRADE_COLUMNS})
     if t.status != "CLOSED":  # before CLOSED the column holds banked gross PnL, not net
         d["realized_pnl_usdt"] = None
     return d
@@ -386,6 +387,8 @@ async def get_activity(request: Request, limit: int = Query(50, ge=1, le=200)):
         decisions = (s.query(AIDecision).options(*NO_AI_TEXT).filter(~((AIDecision.role == "PLAN") & (AIDecision.action == "KEEP")))
                      .order_by(AIDecision.ts.desc(), AIDecision.id.desc()).limit(limit).all())
         events = (s.query(TradeEvent, Trade.account).join(Trade, Trade.id == TradeEvent.trade_id)
+                  # SL trade ikut lonjakan digeser tiap 5 menit: terlihat di chart dan Audit, bukan di sini
+                  .filter(~((Trade.category == "SPIKE") & (TradeEvent.kind == "SL_MOVED") & (TradeEvent.actor == "Trailing Stop")))
                   .order_by(TradeEvent.ts.desc(), TradeEvent.id.desc()).limit(limit).all())
         decision_ts = {d.id: d.ts for d in decisions}
         ranked = [((d.ts, 0), _decision_activity(d)) for d in decisions]

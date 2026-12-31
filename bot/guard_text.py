@@ -36,6 +36,7 @@ GUARD_REASON_ID = {
     "add_after_partial": "posisi yang sudah ditutup sebagian tidak boleh ditambah",
     "planner_stop": "total hasil AI Perencana sudah mencapai batas berhenti",
     "planner_disabled": "AI Perencana sedang dimatikan di Setting",
+    "against_spike": "arah entry melawan lonjakan harga yang baru terjadi",
     "scenario_armed": "harga sudah masuk zona saat AI menjawab, jadi skenario lama tetap menunggu konfirmasi",
     "price_gap": "data harga sempat putus saat AI menjawab, jadi jawabannya sudah basi",
 }
@@ -182,6 +183,13 @@ def _zone_wide(d):
             f"{_g(d['limit_mult'])}\u00d7 (\u2264 {format_number(d['limit_dist'])})"), None, None
 
 
+def _against_spike(d):
+    if not _need(d, "spike", "minutes_ago", "block_h"):
+        return None
+    word, side = ("naik", "SHORT") if d["spike"] == "UP" else ("turun", "LONG")
+    return f"harga melonjak {word} {_g(d['minutes_ago'])} menit lalu, {side} ditahan {_g(d['block_h'])} jam", None, None
+
+
 def _planner_stop(d):
     if not _need(d, "total_r", "limit_r"):
         return None
@@ -235,6 +243,7 @@ _BUILDERS = {
     "not_enough_profit": _profit,
     "net_rr_too_low": _net_rr,
     "zone_too_wide": _zone_wide,
+    "against_spike": _against_spike,
     "planner_stop": _planner_stop,
     "add_not_enough_profit": _add_profit,
     "max_entries": _entries,

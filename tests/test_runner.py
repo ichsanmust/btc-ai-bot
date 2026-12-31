@@ -449,13 +449,43 @@ def spike_feed(feed, at, close):
                              for t in range(at - 30 * 3600, at, 3600)]
 
 
+async def test_market_view_remembers_the_spike_for_four_hours(session_factory):
+    feed = FakeFeed()
+    view, at = LiveMarketView(feed, session_factory), T0 // 3600 * 3600
+    assert view.spike(at) is None
+    spike_feed(feed, at, PRICE + 1500)
+    feed.candles["Min15"] = flat("Min15", at - 130 * 900, at - 100 * 900) + feed.candles["Min15"]
+    feed.candles["Min60"] = [Candle(t, PRICE, PRICE + 200, PRICE - 200, PRICE, 1.0)
+                             for t in range(at - 40 * 3600, at, 3600)]
+    await view.load_spike(at + 8)
+    assert (view.spike(at + 8).side, view.spike(at + 8).ts) == ("UP", at)
+    feed.candles["Min15"] = []  # MEXC gagal: yang terakhir diketahui tetap dipakai sampai waktunya habis
+    await view.load_spike(at + 908)
+    assert view.spike(at + 4 * 3600 - 1) is not None and view.spike(at + 4 * 3600) is None
+
+
+async def test_spike_check_does_not_wait_for_a_hole(session_factory, monkeypatch, caplog):
+    slept = []
+
+    async def fake_sleep(s):
+        slept.append(s)
+
+    monkeypatch.setattr(runner_mod, "_sleep", fake_sleep)
+    feed = FakeFeed()
+    view, at = LiveMarketView(feed, session_factory), T0 // 3600 * 3600
+    spike_feed(feed, at, PRICE + 1500)
+    feed.candles["Min15"].pop(40)
+    await view.load_spike(at + 8)
+    assert slept == [] and view.spike(at + 8) is None and "lonjakan tidak bisa dicek" in caplog.text
+
+
 async def test_spike_notifies_once_per_side_without_trading(session_factory):
     r, feed, notifier, hub = make_runner(session_factory)
     at = T0 // 3600 * 3600
     spike_feed(feed, at, PRICE + 1500)
     await r._spike_step(at + 10)
     assert len(notifier.sent) == 1 and "naik 3.8× ATR" in notifier.sent[0]
-    assert "sekarang 101,500\n" in notifier.sent[0] and "tidak membuka posisi" in notifier.sent[0]
+    assert "sekarang 101,500\n" in notifier.sent[0] and "hanya info" in notifier.sent[0]
     r2, feed2, notifier2, _ = make_runner(session_factory)  # setelah restart, jeda tetap diingat
     spike_feed(feed2, at + 900, PRICE + 1500)
     await r2._spike_step(at + 910)

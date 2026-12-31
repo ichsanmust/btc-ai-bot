@@ -47,6 +47,7 @@ DETAILS = {
     "not_tighter": dict(sl_current=99500, new_sl=99000, side="LONG"),
     "wrong_side": dict(new_sl=100500, price=100000, side="LONG"),
     "too_close_to_price": dict(dist=50, atr1h=500, atr_mult=0.1, limit_mult=0.3, limit_dist=150),
+    "against_spike": dict(spike="UP", minutes_ago=45, block_h=4),
     "bep_zone": dict(lock_r=0.1, min_r=0.5),
     "r_too_low": dict(r_now=0.6, min_r=1.0),
     "trend_mismatch": dict(action="SHORT", allowed="LONG", trend_4h="UP", trend_1d="UP"),

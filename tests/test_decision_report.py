@@ -497,6 +497,17 @@ def test_missed_confirmation_enters_at_the_candle_that_confirmed():
     assert row.entry_ts == T0 + 2 * H and row.r > 1.9
 
 
+def test_scenario_ended_by_a_spike_still_has_to_confirm():
+    """The live check stopped at the spike, so nothing says it confirmed: the candles after it decide."""
+    kw = dict(state="REJECTED", touched_ts=T0 + H, ended_ts=T0 + 2 * H + 8, end_reason="against_spike")
+    confirmed = path(T0 + H, 99_700.0, (60, 100_050.0), (60, 101_800.0))  # candle yang tutup saat itu mengonfirmasi
+    row = judge_scenario(scen(**kw), None, Tape(confirmed), RULES, confirmed[-1].time + 60)
+    assert row.entry_ts == T0 + 2 * H and row.r > 1.9
+    never = path(T0 + H, 99_700.0, (60, 99_800.0), (60 * 5, 99_800.0))
+    row = judge_scenario(scen(**kw), None, Tape(never), RULES, never[-1].time + 60)
+    assert row.r is None and row.note == "tidak terkonfirmasi"
+
+
 def test_funding_settled_at_the_moment_of_entry_is_not_paid():
     m1 = path(T0, P, (60, 102_100.0))
     a = dr.hold("LONG", P, 99_000.0, 102_000.0, T0, 24, Tape(m1), RULES.mexc)

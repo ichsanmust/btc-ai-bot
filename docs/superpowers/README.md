@@ -72,6 +72,8 @@ Bug fix:
 | 2026-12-28 | Akun paper keempat AI Perencana: AI menulis skenario, kode masuk saat terkonfirmasi, posisi dicek tiap 15 menit dan bisa ditambah sekali | [design](specs/2026-12-28-ai-perencana-design.md) | [plan](plans/2026-12-28-ai-perencana.md) | Selesai 2026-12-28; di VPS sejak 28 Des 15:04, bawaan mati | `45d8b6b..45c826c` |
 | 2026-12-29 | Rapor keputusan AI Perencana: skenario batal, rally dan crash, pembanding tanpa AI | [design](specs/2026-12-29-rapor-keputusan-design.md) | di §8 design | Selesai 2026-12-29; di VPS sejak 29 Des 19:30 | `6c80004..5f2bd54` |
 | 2026-12-30 | AI Perencana: letak harga di rentang 24 jam dan hasil searah terakhir di prompt rencana | [design](specs/2026-12-30-konteks-rentang-aip-design.md) | — | Selesai 2026-12-30; di VPS sejak 30 Des 16:29 | `3c6a890..3f6fb37` |
+| 2026-12-31 | AI Perencana: tidak masuk melawan lonjakan harga selama 4 jam | [design](specs/2026-12-31-larangan-lawan-lonjakan-design.md) | — | Selesai di branch, belum aktif | `4174f7f` |
+| 2026-12-31 | AI Perencana: langsung ikut lonjakan harga dengan trailing stop | [design](specs/2026-12-31-ikut-lonjakan-design.md) | — | Selesai di branch, belum aktif | `2ee2523` |
 
 ## Daftar bug fix
 
@@ -94,4 +96,4 @@ Bug fix:
 | 2026-12-29 | AI gagal menjawab karena bot hanya menunggu 60 detik padahal Haiku berpikir dulu | [batas-tunggu-ai](fixes/2026-12-29-batas-tunggu-ai.md) | Aktif di VPS sejak 29 Des 09:24 | `2ffcd49` |
 | 2026-12-29 | TP dan SL terlewat saat harga hanya menyentuh sebentar (trade #24) | [tp-sl-sumbu-terlewat](fixes/2026-12-29-tp-sl-sumbu-terlewat.md) | Aktif di VPS sejak 29 Des 16:05 | `8a3c4ae`, `8ef99f2` |
 | 2026-12-29 | SL dan TP terlewat saat WebSocket MEXC putus | [celah-websocket-putus](fixes/2026-12-29-celah-websocket-putus.md) | Aktif di VPS sejak 29 Des 16:24 | `d29e06e`..`005aa67` |
-| 2026-12-31 | Kunci untung ditolak karena SL sedikit terlalu dekat dengan harga (trade #31) | [kunci-untung-terlalu-dekat](fixes/2026-12-31-kunci-untung-terlalu-dekat.md) | Selesai di branch, belum aktif | `3b628f5`, `970877d` |
+| 2026-12-31 | Kunci untung ditolak karena SL sedikit terlalu dekat dengan harga (trade #31) | [kunci-untung-terlalu-dekat](fixes/2026-12-31-kunci-untung-terlalu-dekat.md) | Aktif di VPS sejak 31 Des 09:22 | `3b628f5`, `970877d` |

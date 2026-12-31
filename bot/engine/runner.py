@@ -15,7 +15,7 @@ from bot.broker import BrokerEvent, FeeConfig, PaperBroker
 from bot.engine.ai_runner import AIRunner
 from bot.engine.planner import PlannerRunner
 from bot.engine.scenario import CANDLE_S
-from bot.engine.spike import COOLDOWN_S, N_15M, spike_signal
+from bot.engine.spike import BLOCK_S, COOLDOWN_S, N_15M, RecentSpike, recent_spike, spike_signal
 from bot.engine.trigger_watcher import HOUR_CATCH_UP_S
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub, activity
@@ -45,6 +45,7 @@ N_RANGE_15M = (72 + 24) * 4 + RANGE_15M
 HOUR_DELAY_S = 5  # detik setelah candle 1 jam tutup
 HOUR_CHECKED = "hour_check_ts"  # bot_state: pergantian jam terakhir yang selesai diperiksa
 PLANNER_DELAY_S = 8  # detik setelah candle 15 menit tutup
+SPIKE_WAIT_S = 15  # cek lonjakan paling lama ditunggu sebelum candle 15 menit diperiksa
 N_ATR = 30  # ATR14(1h) needs 15 closed 1h candles
 OI_EVERY = 300
 OI_WINDOW = 4 * H
@@ -84,12 +85,12 @@ JOBS = (
         "Batas harga masuk T1 dan T1-LONG dihitung ulang dari candle 4 jam. Tanpa AI."),
     Job("5m", 300, "_five_min_step", 5, "Cek volume",
         "Saat ada posisi AI, volume 5 menit yang melonjak memanggil Position Manager lebih cepat, bila harganya "
-        "melawan posisi."),
+        "melawan posisi. Trailing stop trade ikut lonjakan juga digeser."),
     Job("15m", 900, "_planner_step", PLANNER_DELAY_S, "AI Perencana",
         "Skenario diperiksa terhadap candle 15 menit yang baru tutup, posisi AI Perencana dinilai, dan rencana baru "
-        "diminta tiap jam."),
+        "diminta tiap jam. Lonjakan yang baru terjadi langsung diikuti."),
     Job("spike", 900, "_spike_step", 10, "Cek lonjakan harga",
-        "Mengirim notifikasi bila harga bergerak sangat cepat. Tidak membuka order."),
+        "Mengirim notifikasi bila harga bergerak sangat cepat. Entry ikut lonjakan dikerjakan jadwal AI Perencana."),
     Job("funding", 60, "_funding_step", 1, "Funding",
         "Biaya funding dihitung ke posisi yang terbuka saat jadwalnya tiba."),
     Job("feed", 5, "_feed_step", 0, "Pantau data harga",
@@ -127,9 +128,10 @@ def _replayable(broker: PaperBroker, c: Candle) -> Candle | None:
     return Candle(c.time, c.close, c.close, c.close, c.close, c.volume) if c.time < changed else c
 
 
-async def fetch_closed(feed: MarketFeed, interval: str, n: int, now: int, tries: int) -> list[Candle]:
+async def fetch_closed(feed: MarketFeed, interval: str, n: int, now: int, tries: int,
+                       holes_ok: bool = False) -> list[Candle]:
     """The last n closed candles, asked again while MEXC fails or the newest one is missing. A hole further
-    back is asked again too, but accepted on the last try: MEXC may simply not have that candle."""
+    back is asked again too (not with `holes_ok`), but accepted on the last try: MEXC may simply not have that candle."""
     step = STEP[interval]
     for left in range(tries - 1, -1, -1):
         try:
@@ -139,7 +141,7 @@ async def fetch_closed(feed: MarketFeed, interval: str, n: int, now: int, tries:
             if left == 0:
                 raise
         else:
-            if not has_holes(closed[-HOLE_WINDOW:], step):  # lubang yang lebih tua nyaris tidak menggeser EMA
+            if holes_ok or not has_holes(closed[-HOLE_WINDOW:], step):  # lubang yang lebih tua nyaris tidak menggeser EMA
                 return closed
             if left == 0:
                 log.warning("%s candles have holes", interval)
@@ -158,6 +160,7 @@ class LiveMarketView:
         self._atr = math.nan
         self._atr_ts = 0  # candle 1h terbaru di balik ATR itu
         self._c15: list[Candle] = []  # dari load_range terakhir
+        self._spike: RecentSpike | None = None  # lonjakan terbaru yang diketahui load_spike
 
     async def _closed(self, interval: str, n: int, now: int) -> list[Candle]:
         step = STEP[interval]
@@ -204,6 +207,27 @@ class LiveMarketView:
     def range_24h(self, ts: int, price: float) -> dict | None:
         """Where `price` was in the 24 hours before `ts`, from the candles of the last load_range."""
         return range_24h(self._c15, price, ts)
+
+    async def load_spike(self, now: int) -> None:
+        """Look for a spike in the last hours. The one already known stays when the candles are missing or incomplete.
+        The 1h candles are asked once, without waiting for the newest: the ATR leaves the last hour out anyway, and an
+        entry may be waiting for this."""
+        try:
+            c15, c1h = await asyncio.gather(
+                fetch_closed(self.feed, "Min15", N_15M + BLOCK_S // CANDLE_S + 1, now, CONTEXT_TRIES, holes_ok=True),
+                self._closed("Min60", N_ATR + BLOCK_S // H, now))
+            found = recent_spike(c15, c1h, now)
+        except Exception as e:
+            log.warning("spike check failed: %s", e)
+            return
+        if has_holes(c15, CANDLE_S):
+            log.warning("candle 15m berlubang, lonjakan tidak bisa dicek dengan lengkap")
+        if found is not None and (self._spike is None or found.ts >= self._spike.ts):
+            self._spike = found
+
+    def spike(self, now: int) -> RecentSpike | None:
+        """The newest spike whose direction AI Perencana may not trade against at `now`."""
+        return self._spike if self._spike is not None and now - self._spike.ts < BLOCK_S else None
 
     def atr1h(self) -> float:
         return self._atr
@@ -785,6 +809,11 @@ class BotRunner:
                 return False
             await self.wait_price()  # pemeriksaan singkat, bukan harga yang putus
             now = max(now, _now())
+        if self.planner is not None and self._blind_from is None:  # harga yang terlewat dicek dulu dengan SL lama
+            try:
+                await self.planner.on_5m_trail(now)
+            except Exception:
+                log.exception("AI Perencana spike trailing failed")
         c5 = closed_only(await self.feed.klines("Min5", now - N_5M * 300, now), 300, now)
         self._spawn(self.ai.on_5m_close(c5, now, self.price), "AI 5m close")
         return PENDING
@@ -806,11 +835,16 @@ class BotRunner:
         c15: list[Candle] = []
         for _ in range(2):  # kedua kali bila menunggu harga melewati batas 15 menit berikutnya
             boundary = now // CANDLE_S * CANDLE_S
+            spike_task = asyncio.create_task(self.market.load_spike(now))  # bersamaan, supaya entry tidak tertahan
             if self.planner.scenarios:
                 try:
                     c15 = await fetch_closed(self.feed, "Min15", N_PLAN_15M, now, CONTEXT_TRIES)
                 except Exception:  # tidak ada yang bisa dikonfirmasi, tetapi posisi dan rencana tetap diurus
                     log.exception("15m candles for AI Perencana failed")
+            try:
+                await asyncio.wait_for(spike_task, SPIKE_WAIT_S)
+            except TimeoutError:
+                log.warning("spike check took too long, the last known spike is used")
             if await self.wait_price():
                 now = max(now, _now())
             if now // CANDLE_S * CANDLE_S == boundary:

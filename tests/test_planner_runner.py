@@ -12,7 +12,7 @@ from bot.models import Account, EquitySnapshot, PlanScenario, Trade
 from bot.settings_store import get_state, save_settings, set_state
 from tests.test_ai_runner import FakeAgent, FakePM, RecHub, RecNotifier, manage, until
 from tests.test_planner import LONG, PlanMarket, plan
-from tests.test_runner import FEES, PRICE, RecAI, STEP, flat, make_runner, order, reload, set_last_tick, wait_synced
+from tests.test_runner import FEES, PRICE, RecAI, STEP, flat, make_runner, order, reload, set_last_tick, spike_feed, wait_synced
 
 T0 = 1_797_008_400  # pergantian jam
 Q = 900
@@ -456,3 +456,75 @@ async def test_report_job_reads_only_and_never_touches_the_account(rig, monkeypa
 async def test_report_job_without_ai_perencana(session_factory):
     r, *_ = make_runner(session_factory)
     assert await r._report_step(T0) is None
+
+
+async def test_spike_is_loaded_before_the_15m_close_is_checked(session_factory, monkeypatch):
+    rig = Rig(session_factory, monkeypatch)
+    order = []
+
+    async def load(now):
+        order.append(("spike", now // Q * Q))
+
+    async def close(c15, now, price):
+        order.append(("close", now // Q * Q))
+
+    monkeypatch.setattr(rig.r.market, "load_spike", load)
+    monkeypatch.setattr(rig.planner, "on_15m_close", close)
+    await rig.price(PRICE, T0 + 1)
+    await rig.step(T0 + 8)
+    assert order == [("spike", T0), ("close", T0)]
+
+
+async def test_a_stuck_spike_check_does_not_hold_the_15m_close(session_factory, monkeypatch):
+    rig = Rig(session_factory, monkeypatch)
+    checked = []
+
+    async def stuck(now):
+        await asyncio.Event().wait()
+
+    async def close(c15, now, price):
+        checked.append(now)
+
+    monkeypatch.setattr(runner_mod, "SPIKE_WAIT_S", 0.01)
+    monkeypatch.setattr(rig.r.market, "load_spike", stuck)
+    monkeypatch.setattr(rig.planner, "on_15m_close", close)
+    await rig.price(PRICE, T0 + 1)
+    task = asyncio.create_task(rig.r._planner_step(T0 + 8))
+    await asyncio.sleep(0.05)
+    await rig.price(PRICE, T0 + 9)
+    await asyncio.wait_for(task, 1)
+    await asyncio.sleep(0.01)
+    assert len(checked) == 1
+
+
+async def test_spike_entry_end_to_end_with_real_candles(session_factory, monkeypatch):
+    """Candle MEXC -> lonjakan -> entry -> trailing 5 menit, lewat jadwal bot yang sebenarnya."""
+    rig = Rig(session_factory, monkeypatch)
+    rig.planner.market = rig.r.market
+    spike_feed(rig.feed, T0, PRICE + 1500)
+    await rig.price(PRICE + 1500, T0 + 1)
+    await rig.step(T0 + 8)
+    t = rig.broker.active_trade()
+    assert t.category == "SPIKE" and t.side == "LONG" and rig.ag.calls == []
+    assert t.sl_initial == pytest.approx(PRICE + 1500 - 2 * 400)
+    for i in range(1, 7):
+        await rig.price(PRICE + 1500 + 500 * i, T0 + 9 + 45 * i)
+    await rig.r._five_min_step(T0 + 305)
+    assert rig.broker.active_trade().sl_current == pytest.approx(PRICE + 4500 - 2 * (t.fill_price - t.sl_initial))
+
+
+async def test_spike_stop_waits_while_missed_prices_are_unchecked(session_factory, monkeypatch):
+    rig = Rig(session_factory, monkeypatch)
+    moved = []
+
+    async def trail(now):
+        moved.append(now)
+
+    monkeypatch.setattr(rig.planner, "on_5m_trail", trail)
+    await rig.price(PRICE, T0 + 1)
+    rig.r._blind_from = T0
+    await rig.r._five_min_step(T0 + 5)
+    assert moved == []
+    rig.r._blind_from = None
+    await rig.r._five_min_step(T0 + 305)
+    assert len(moved) == 1

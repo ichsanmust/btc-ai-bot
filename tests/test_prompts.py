@@ -181,6 +181,12 @@ def test_plan_prompt_numbers_match_the_code():
     assert f"{risk_guard.ADD_SL_GAP_R}R dari harga" in PLAN_MANAGE_SYSTEM
 
 
+def test_plan_prompt_explains_the_spike_block_without_inviting_a_trade():
+    from bot.engine import spike
+    assert "`spike`" in PLAN_SYSTEM and "blocked_side" in PLAN_SYSTEM and "blocked_side" not in PLAN_MANAGE_SYSTEM + ENTRY_SYSTEM
+    assert f"{spike.BLOCK_S // 3600} jam" in PLAN_SYSTEM and "bukan ajakan" in PLAN_SYSTEM
+
+
 def test_plan_prompt_explains_the_range_and_recent_trades():
     from bot.engine import planner
     from bot.market import context

@@ -45,7 +45,7 @@ class Trade(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     period_id: Mapped[int] = mapped_column(Integer, index=True)
     account: Mapped[str] = mapped_column(String(16), index=True)
-    category: Mapped[str] = mapped_column(String(16))  # FIRST|REENTRY|FLIP|T1|T1L|PLAN
+    category: Mapped[str] = mapped_column(String(16))  # FIRST|REENTRY|FLIP|T1|T1L|PLAN|SPIKE
     side: Mapped[str] = mapped_column(String(8))  # LONG|SHORT
     order_type: Mapped[str] = mapped_column(String(8))  # MARKET|LIMIT
     status: Mapped[str] = mapped_column(String(12), index=True)  # PENDING|OPEN|CLOSED|CANCELLED|EXPIRED

@@ -123,6 +123,9 @@ PLAN_SYSTEM = (
     "Trade terakhir: `recent_by_side` pada Status bot berisi trade yang selesai dalam 24 jam terakhir, maksimal 3 per arah, "
     "dan `entry_position_pct` adalah letak harga masuknya. Daftar kosong berarti belum diketahui, bukan tanda arah itu "
     "lebih baik. Bila skenario searah baru saja rugi, sebutkan di `reason` apa yang berbeda sekarang.\n"
+    "Lonjakan harga: `spike` pada Status bot terisi bila harga baru bergerak sangat cepat menembus rentang 24 jam. Selama 4 "
+    "jam sejak itu kode menolak skenario ke arah `blocked_side`, jadi jangan menulisnya. Ini bukan ajakan masuk ke arah "
+    "sebaliknya: skenario searah lonjakan dinilai seperti biasa, dan NONE tetap boleh.\n"
     "Batas entry harian sudah dicek kode sebelum kamu ditanya, jadi bukan alasan memilih NONE."
 )
 
