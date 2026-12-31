@@ -1,6 +1,6 @@
 # AI Perencana: langsung ikut lonjakan harga dengan trailing stop
 
-Status: Selesai di branch `feat/ikut-lonjakan` (`2ee2523`), belum aktif
+Status: Selesai 2026-12-31 (`2ee2523`), di VPS sejak 31 Des 09:49 WIB
 
 Pemilik ingin AI Perencana lincah menangkap rally dan crash, dan memilih mencobanya langsung di akun paper tanpa uji resmi.
 
