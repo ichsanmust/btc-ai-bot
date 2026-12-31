@@ -1,6 +1,6 @@
 # Kunci untung ditolak karena SL sedikit terlalu dekat
 
-Status: Selesai di branch `fix/kunci-untung-terlalu-dekat` (`3b628f5`, `970877d`), belum aktif
+Status: Aktif di VPS sejak 2026-12-31 09:22 WIB (`3b628f5`, `970877d`)
 
 ## Gejala
 
