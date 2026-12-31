@@ -6,7 +6,7 @@ const LABEL = {
   PENDING: "Order dipasang", FILLED: "Posisi terisi", ADDED: "Posisi ditambah", EXPIRED: "Order kedaluwarsa", CANCELLED: "Order dibatalkan",
   SL_MOVED: "SL dipindah", TP_RELEASED: "TP dilepas, trailing stop aktif", PARTIAL: "Sebagian posisi ditutup",
   SL: "Keluar, kena SL", TP: "Keluar, kena TP", TRAIL: "Keluar, kena trailing stop", LIQUIDATION: "Terlikuidasi",
-  TIME: "Keluar, batas waktu habis", AI_CLOSE: "Ditutup AI", MANUAL: "Ditutup manual",
+  TIME: "Keluar, batas waktu habis", AI_CLOSE: "Ditutup AI", MANUAL: "Ditutup manual", SPIKE_FLIP: "Ditutup, melawan lonjakan",
 };
 
 const TRIGGER = {
@@ -43,7 +43,7 @@ export function planStatus(d) {
 export const accountLabel = (code) => ACCOUNT[code] || code;
 
 // Versi pendek untuk badge "Keluar" di tabel Audit.
-const EXIT = { SL: "Kena SL", TP: "Kena TP", TRAIL: "Trailing stop", LIQUIDATION: "Likuidasi", TIME: "Batas waktu", AI_CLOSE: "Ditutup AI", MANUAL: "Ditutup manual" };
+const EXIT = { SL: "Kena SL", TP: "Kena TP", TRAIL: "Trailing stop", LIQUIDATION: "Likuidasi", TIME: "Batas waktu", AI_CLOSE: "Ditutup AI", MANUAL: "Ditutup manual", SPIKE_FLIP: "Melawan lonjakan" };
 
 export const CLOSE_KINDS = Object.keys(EXIT);
 

@@ -27,7 +27,7 @@ class FeeConfig:
 
 @dataclass
 class BrokerEvent:
-    kind: str  # FILLED, EXPIRED, SL, TP, TRAIL, LIQUIDATION, TIME, AI_CLOSE, MANUAL, CANCELLED, PARTIAL, ADDED, SL_MOVED, TP_RELEASED
+    kind: str  # FILLED, EXPIRED, SL, TP, TRAIL, LIQUIDATION, TIME, AI_CLOSE, MANUAL, SPIKE_FLIP, CANCELLED, PARTIAL, ADDED, SL_MOVED, TP_RELEASED
     trade_id: int
     price: float
     ts: int

@@ -181,6 +181,8 @@ class PlannerRunner(AIRunner):
             self._end_against_spike(now)
             entered = (spike is not None and await self._enter_spike(spike, price, now)) \
                 or await self._confirm(c15_closed, now, price)
+        elif spike is not None:
+            entered = await self._enter_spike(spike, price, now)
         if entered:
             self._remember(CHECKED_15M, boundary)
             return
@@ -334,7 +336,7 @@ class PlannerRunner(AIRunner):
 
     def _new_spike(self, boundary: int) -> RecentSpike | None:
         """The spike of the candle that closed at `boundary`, once per side in SPIKE_EVERY_S. It counts as used even
-        when a position or a limit keeps it from being traded: a late entry is a different trade."""
+        when a limit or a position on the same side keeps it from being traded: a late entry is a different trade."""
         spike = self.market.spike(boundary)
         if spike is None or spike.ts != boundary:
             return None
@@ -345,38 +347,55 @@ class PlannerRunner(AIRunner):
             set_state(s, SPIKES_SEEN, seen | {spike.side: boundary})
         return spike
 
-    async def _enter_spike(self, spike: RecentSpike, price: float, now: int) -> bool:
-        """Follow the spike at market, without asking the AI. Same limits as a scenario; broker.open with no await
-        after the checks."""
-        now, price = self._latest(now, price)
-        side = spike.followed_side
-        if now - spike.ts > SPIKE_LATE_S:  # misalnya bot baru dimulai ulang: geraknya bisa sudah selesai
-            self._activity(NAME, f"Lonjakan {side} tidak diikuti, pemeriksaannya terlambat", now)
-            return False
+    def _spike_order(self, spike: RecentSpike, price: float, now: int):
+        """(rejection code, its detail, limit newly reached, order) for following the spike right now."""
         with self.session_factory() as s:
             settings = self._settings(s)
             balance = s.get(Account, self.account).balance
-        trade, new_brake = None, False
-        reason, detail = self._off(), None
-        if reason is None:
-            reason, detail, new_brake = self._brake(CATEGORY, now)
-        if reason is None:
-            g = check_spike_entry(side, price, spike.atr, balance, settings, self.market.mmr, self.env.liq_buffer_pct)
-            reason, detail = g.reason, g.detail
+        off = self._off()
+        if off is not None:
+            return off, None, False, None
+        reason, detail, new_brake = self._brake(CATEGORY, now)
+        if reason is not None:
+            return reason, detail, new_brake, None
+        g = check_spike_entry(spike.followed_side, price, spike.atr, balance, settings, self.market.mmr,
+                              self.env.liq_buffer_pct)
+        return g.reason, g.detail, False, g.order
+
+    async def _enter_spike(self, spike: RecentSpike, price: float, now: int) -> bool:
+        """Follow the spike at market, without asking the AI. A position against the spike is closed first, but only
+        when the new entry is allowed. Same limits as a scenario; no await between the checks, close and open."""
+        now, price = self._latest(now, price)
+        side, held = spike.followed_side, self.broker.active_trade()
+        if held is not None and (held.status != "OPEN" or held.side == side):
+            return False  # sudah ikut geraknya
+        if now - spike.ts > SPIKE_LATE_S:  # misalnya bot baru dimulai ulang: geraknya bisa sudah selesai
+            self._activity(NAME, f"Lonjakan {side} tidak diikuti, pemeriksaannya terlambat", now)
+            return False
+        msgs, trade = [], None
+        reason, detail, new_brake, order = self._spike_order(spike, price, now)
+        if reason is None and held is not None:
+            closed = self.broker.close(held.id, price, now, reason="SPIKE_FLIP", actor=NAME)
+            msgs = self._event_msgs([closed])
+            reason, detail, new_brake, order = self._spike_order(spike, price, now)  # saldo dan batas sesudah ditutup
         if reason is None:
             try:
-                trade = self.broker.open(g.order, SPIKE_CATEGORY, SPIKE_HOLD_H, now, price=price, trail=True,
+                trade = self.broker.open(order, SPIKE_CATEGORY, SPIKE_HOLD_H, now, price=price, trail=True,
                                          ai_reason=f"Lonjakan {'naik' if side == 'LONG' else 'turun'}, langsung diikuti "
                                                    "kode tanpa AI. Keluar lewat trailing stop.")
             except RuntimeError:
                 reason = "trade_active"
+        if trade is not None:
+            self._replaced_by(trade, "masuk mengikuti lonjakan", now)
+        if msgs:
+            self.publish_position()
+            await self._emit(msgs)
         if trade is None:
             self._activity("Risk Guard", "\n".join([f"{NAME} {side}: entry ikut lonjakan ditolak",
                                                    *guard_lines(reason, detail)]), now, "warn",
                            guard_reason=reason, guard_detail=detail)
             await self._brake_notice(reason, new_brake, now, detail)
             return False
-        self._replaced_by(trade, "masuk mengikuti lonjakan", now)
         self._trace("event", "rule", f"{NAME} masuk {side} mengikuti lonjakan", now)
         await self._announce(trade, now)
         return True
