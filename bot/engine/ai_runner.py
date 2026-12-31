@@ -27,7 +27,7 @@ from bot.notifier import (
 from bot.process_log import ProcessLog, trace_call
 from bot.risk_guard import (
     BEP_MIN_R, MARKET_BAND_ATR, ROUTINE_TIGHTEN_MIN_R, SL_MAX_ATR, SL_MIN_ATR, TIGHTEN_MIN_ATR, EntryProposal, check_entry, check_release_tp,
-    check_tighten_sl, release_lock_sl,
+    fit_tighten_sl, release_lock_sl,
 )
 from bot.settings_store import BotSettings, get_state, load_settings, set_state
 from bot.timeutil import wib_day_start
@@ -405,7 +405,7 @@ class AIRunner:
             return False
         self._trace("stage", "guard", "pass", "Aksi dijalankan", now)
         # Build every message from a snapshot before the first await: a tick may close the trade later.
-        msgs = [("Position Manager", fmt_manage(t, d), now, t.id, True)]
+        msgs = [("Position Manager", fmt_manage(t, d, sl=ev.price), now, t.id, True)]
         if d.action == "RELEASE_TP":
             msgs.append(("Position Manager", fmt_tp_released(self.broker.active_trade()), now, t.id, True))
         msgs += self._event_msgs([ev])
@@ -429,8 +429,8 @@ class AIRunner:
         if d.action == "TIGHTEN_SL":
             if not _atr_ok(atr):
                 return "atr_unavailable", None, None
-            rejected = check_tighten_sl(t.side, entry, t.sl_initial, t.sl_current, d.new_stop_loss, price, atr,
-                                        emergency=trigger != self.routine)
+            sl, rejected = fit_tighten_sl(t.side, entry, t.sl_initial, t.sl_current, d.new_stop_loss, price, atr,
+                                          emergency=trigger != self.routine)
             if rejected is not None:
                 return rejected[0], rejected[1], None
         if d.action == "RELEASE_TP":
@@ -443,8 +443,8 @@ class AIRunner:
             if d.action == "PARTIAL_CLOSE":
                 return None, None, self.broker.partial_close(t.id, price, now, decision_id=did)
             if d.action == "TIGHTEN_SL":
-                return None, None, self.broker.set_sl(t.id, d.new_stop_loss, now, actor="Position Manager",
-                                                      decision_id=did)
+                return None, None, self.broker.set_sl(t.id, sl, now, actor="Position Manager", decision_id=did,
+                                                      asked=d.new_stop_loss)
             new_sl = release_lock_sl(t.side, entry, t.sl_initial, t.sl_current)
             return None, None, self.broker.release_tp(t.id, new_sl, price, now, decision_id=did)
         except ValueError:  # closed underneath us

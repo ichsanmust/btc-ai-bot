@@ -150,7 +150,9 @@ RULES: tuple[Rule, ...] = (
           "melewati harga sekarang.", reasons=("not_tighter", "wrong_side")),
     _code("tighten_distance", MANAGE, "Jarak SL baru dari harga",
           lambda: f"minimal {_num(risk_guard.TIGHTEN_MIN_ATR)}\u00d7 ATR 1 jam",
-          "SL yang diperketat AI harus berjarak minimal ini dari harga, supaya tidak tersentuh gerakan kecil.",
+          "SL yang diperketat AI harus berjarak minimal ini dari harga, supaya tidak tersentuh gerakan kecil. Bila "
+          "terlalu dekat, SL digeser ke jarak minimal selama masih mengunci untung dan lolos aturan lain; selain itu "
+          "ditolak.",
           covers=("risk_guard.TIGHTEN_MIN_ATR",), reasons=("too_close_to_price",)),
     _code("routine_tighten", MANAGE, "Perketat SL pada cek per jam",
           lambda: (f"untung minimal {_num(risk_guard.ROUTINE_TIGHTEN_MIN_R)}R, SL mengunci lebih dari "

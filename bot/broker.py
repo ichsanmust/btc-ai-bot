@@ -236,12 +236,14 @@ class PaperBroker:
             return ev
 
     def set_sl(self, trade_id: int, new_sl: float, now: int, actor: str,
-               decision_id: int | None = None) -> BrokerEvent:
+               decision_id: int | None = None, asked: float | None = None) -> BrokerEvent:
+        """`asked`: the SL the AI wanted, recorded when Risk Guard moved it."""
         with self.session_factory() as s:
             t = self._get_open(s, trade_id)
             old = t.sl_current
             t.sl_current = new_sl
-            ev = self._log(s, t, "SL_MOVED", now, new_sl, actor, decision_id, old=old, new=new_sl)
+            ev = self._log(s, t, "SL_MOVED", now, new_sl, actor, decision_id, old=old, new=new_sl,
+                           **({} if asked in (None, new_sl) else {"asked": asked}))
             s.commit()
             return ev
 

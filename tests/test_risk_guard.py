@@ -1,3 +1,5 @@
+import random
+
 import pytest
 
 from bot.broker import FeeConfig
@@ -11,6 +13,7 @@ from bot.risk_guard import (
     check_release_tp,
     check_scenario,
     check_tighten_sl,
+    fit_tighten_sl,
     net_rr,
     release_lock_sl,
 )
@@ -378,3 +381,65 @@ def test_add_respects_max_leverage_and_liquidation():
     s = BotSettings(max_leverage=2)
     assert add(position(), 110.0, s=s, equity=100)[1].leverage == 2  # 155 USDT dari saldo 100
     assert code(add(position(), 110.0, s=s, equity=60)[0]) == "leverage_impossible"
+
+
+def test_tighten_sl_too_close_moves_to_the_minimum_distance():
+    """Trade #31, 30 Des 22:00: 114.7 from the price while 0.3x ATR is 123.68; the price had moved while the AI answered."""
+    args = ("LONG", 48_686.6, 48_380.0, 48_380.0)
+    assert code(check_tighten_sl(*args, 48_974.4, 49_089.1, 412.27857, False)) == "too_close_to_price"
+    assert fit_tighten_sl(*args, 48_974.4, 49_089.1, 412.27857, False) == (48_965.4, None)
+    assert fit_tighten_sl("SHORT", 100_000, 101_000, 101_000, 98_550.0, 98_500, 501, False) == (98_650.3, None)
+
+
+def test_fit_tighten_sl_keeps_an_allowed_sl():
+    assert fit_tighten_sl("LONG", 100_000, 99_000, 99_000, 100_600.123, 101_500, 500, False) == (100_600.123, None)
+
+
+@pytest.mark.parametrize("sl_current, new_sl, price, emergency, reason", [
+    (101_380.0, 101_400.0, 101_500, True, "too_close_to_price"),   # digeser berarti melonggarkan SL
+    (99_000.0, 100_550.0, 100_600, False, "too_close_to_price"),   # untung belum +1R
+    (99_000.0, 101_600.0, 101_500, True, "wrong_side"),
+    (99_000.0, 100_100.0, 101_500, False, "bep_zone"),
+    (99_000.0, 98_500.0, 101_500, True, "not_tighter"),
+])
+def test_fit_tighten_sl_still_rejects_with_the_reason_of_the_asked_sl(sl_current, new_sl, price, emergency, reason):
+    args = ("LONG", 100_000, 99_000, sl_current, new_sl, price, 500, emergency)
+    sl, rejected = fit_tighten_sl(*args)
+    assert sl == new_sl and rejected[0] == reason and rejected == check_tighten_sl(*args)
+
+
+def test_fit_tighten_sl_after_moving_must_still_lock_profit():
+    """+1.05R with a wide ATR: the minimum distance would lock only +0.45R, so a routine check still refuses."""
+    assert fit_tighten_sl("LONG", 100_000, 99_000, 99_000, 100_700, 101_050, 2_000, False)[1][0] == "too_close_to_price"
+    assert fit_tighten_sl("LONG", 100_000, 99_000, 99_000, 100_700, 101_050, 2_000, True) == (100_450.0, None)
+
+
+def test_fit_tighten_sl_is_only_for_locking_profit():
+    """An emergency check on a losing position: moving the SL would only make a small bounce close it at a loss."""
+    assert fit_tighten_sl("LONG", 100_000, 99_000, 99_000, 99_190, 99_200, 500, True)[1][0] == "too_close_to_price"
+    assert fit_tighten_sl("SHORT", 100_000, 101_000, 101_000, 100_810, 100_800, 500, True)[1][0] == "too_close_to_price"
+
+
+def test_fit_tighten_sl_is_not_refused_by_float_rounding():
+    """price + 0.3x ATR falls exactly on a 0.1 step, but its float distance is 1e-11 short."""
+    sl, rejected = fit_tighten_sl("SHORT", 117_000, 117_500, 117_500, 115_900, 115_796.1, 826, False)
+    assert rejected is None and sl == pytest.approx(116_044.0)
+
+
+def test_fitted_sl_always_passes_the_guard():
+    rnd, fitted = random.Random(1), 0
+    for _ in range(3000):
+        side, d = rnd.choice((("LONG", 1), ("SHORT", -1)))
+        entry, risk, atr = 50_000 + rnd.random() * 999, 100 + rnd.random() * 900, 100 + rnd.random() * 900
+        price = entry + d * risk * rnd.uniform(0.5, 4)
+        args = (side, entry, entry - d * risk, entry - d * risk * rnd.uniform(-2, 1))
+        asked, emergency = price - d * atr * rnd.uniform(0, 0.4), rnd.random() < 0.5
+        sl, rejected = fit_tighten_sl(*args, asked, price, atr, emergency)
+        if rejected is None:
+            assert check_tighten_sl(*args, sl, price, atr, emergency) is None
+            assert d * (asked - sl) >= 0  # tidak pernah lebih dekat ke harga daripada yang diminta AI
+            fitted += sl != asked
+        elif rejected[0] == "too_close_to_price":  # sedikit lebih jauh dari jarak minimal pun tidak boleh
+            far = price - d * (0.3 * atr + 0.3)
+            assert check_tighten_sl(*args, far, price, atr, emergency) is not None or d * (far - entry) <= 0.3
+    assert fitted > 500

@@ -614,6 +614,18 @@ async def test_answer_lost_to_a_price_gap_is_asked_again_at_the_next_close(rig):
 
 
 # ---- letak harga dan hasil searah terakhir di prompt rencana -----------------------------------------
+async def test_profit_lock_too_close_is_moved_on_the_15m_check(rig):
+    """Trade #31 happened on this account."""
+    r, broker, _, pm, *_ = rig
+    t = await enter(rig, LONG)
+    price = round(t.fill_price + 2 * (t.fill_price - t.sl_initial), 1)
+    gap = 0.3 * r.market.atr1h()
+    pm.answers.append(pm_says("TIGHTEN_SL", new_stop_loss=price - gap + 9))
+    await r.on_15m_close([], T0 + 2 * Q + 8, price)
+    assert pm.calls[0]["trigger"] == M15_CLOSE and pm.marks[1001] == ("ACCEPTED", None)
+    assert broker.active_trade().sl_current == pytest.approx(price - gap, abs=0.11)
+
+
 def closed_trade(id, side="SHORT", ago=3600, r=-0.914, **kw):
     now = T0 + 8
     base = dict(id=id, period_id=1, account="AIP", category="PLAN", side=side, order_type="MARKET", status="CLOSED",
