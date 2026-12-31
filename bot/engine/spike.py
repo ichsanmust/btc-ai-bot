@@ -1,5 +1,5 @@
-"""Pendeteksi lonjakan harga untuk notifikasi Telegram. Hanya info: tidak membuka posisi dan tidak memanggil AI.
-Pemicunya sama dengan spec 2026-12-23 §4 (jalur breakout AI, tidak lolos replay)."""
+"""Pendeteksi lonjakan harga: notifikasi Telegram, dan larangan AI Perencana masuk melawan arahnya. Tidak membuka
+posisi dan tidak memanggil AI. Pemicunya sama dengan spec 2026-12-23 §4 (jalur breakout AI, tidak lolos replay)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -12,6 +12,7 @@ MOVE_BARS = 4  # gerak diukur dalam 1 jam terakhir
 RANGE_BARS = 96  # rentang 24 jam sebelum gerak itu
 N_15M = MOVE_BARS + RANGE_BARS
 COOLDOWN_S = 4 * 3600  # satu lonjakan satu notifikasi, per arah
+BLOCK_S = 4 * 3600  # AI Perencana tidak masuk melawan lonjakan selama ini
 STEP_15M = 900
 H = 3600
 
@@ -23,6 +24,21 @@ class Spike:
     level: float  # high/low 24 jam yang ditembus
     close: float
     atr: float  # ATR 1h sebelum lonjakan
+
+
+@dataclass(frozen=True)
+class RecentSpike:
+    side: str  # UP|DOWN
+    ts: int  # candle 15m yang memicunya tutup
+
+    @property
+    def blocked_side(self) -> str:
+        return "SHORT" if self.side == "UP" else "LONG"
+
+    def status(self, now: int) -> dict:
+        """Untuk Status bot di prompt rencana."""
+        return {"side": self.side, "minutes_ago": max(0, now - self.ts) // 60, "blocked_side": self.blocked_side,
+                "blocked_for_minutes": (self.ts + BLOCK_S - now) // 60}
 
 
 def spike_signal(c15: list[Candle], c1h: list[Candle], now: int) -> Spike | None:
@@ -46,3 +62,20 @@ def spike_signal(c15: list[Candle], c1h: list[Candle], now: int) -> Spike | None
     if down > MOVE_ATR and close < lo:
         return Spike("DOWN", down, lo, close, atr[-1])
     return None
+
+
+def recent_spike(c15: list[Candle], c1h: list[Candle], now: int) -> RecentSpike | None:
+    """Lonjakan terbaru yang masih kurang dari BLOCK_S, dihitung ulang dari candle."""
+    last = now // STEP_15M * STEP_15M
+    for t in range(last, now - BLOCK_S, -STEP_15M):
+        found = spike_signal([c for c in c15 if c.time < t], c1h, t)
+        if found is not None:
+            return RecentSpike(found.side, t)
+    return None
+
+
+def against_spike(side: str, spike: RecentSpike | None, now: int) -> tuple[str, dict] | None:
+    """Kode penolakan bila `side` melawan lonjakan yang masih berlaku."""
+    if spike is None or side != spike.blocked_side:
+        return None
+    return "against_spike", {"spike": spike.side, "minutes_ago": max(0, now - spike.ts) // 60, "block_h": BLOCK_S // H}

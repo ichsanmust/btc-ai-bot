@@ -269,6 +269,11 @@ RULES: tuple[Rule, ...] = (
     _code("plan_target_rr", PLAN, "Target R:R untuk AI", lambda: f"Min R:R ditambah {_num(planner.TARGET_RR_MARGIN)}",
           "AI diminta menulis TP sedikit lebih jauh dari batas, karena harga masuk bisa bergeser dari harga konfirmasi.",
           covers=("planner.TARGET_RR_MARGIN",)),
+    _code("plan_against_spike", PLAN, "Tidak melawan lonjakan", lambda: f"{_num(spike.BLOCK_S / 3600)} jam",
+          "Setelah lonjakan naik, SHORT ditolak; setelah lonjakan turun, LONG ditolak. Syarat lonjakannya sama dengan "
+          "notifikasi lonjakan, dihitung dari lonjakan terakhir, dan diperiksa saat rencana ditulis serta tiap candle 15 "
+          "menit tutup. Posisi yang sudah terbuka tidak terpengaruh.",
+          covers=("spike.BLOCK_S",), reasons=("against_spike",)),
     _code("plan_slip", PLAN, "Cadangan geser harga masuk", lambda: f"{_num(planner.ENTRY_SLIP_ATR)}\u00d7 ATR 1 jam",
           "Candle konfirmasi selalu tutup sedikit melewati harga konfirmasi. AI diminta memberi ruang sebesar ini pada "
           "TP dan batas SL, supaya entry yang sah tidak ditolak karena R:R. Batas Risk Guard sendiri tidak berubah.",

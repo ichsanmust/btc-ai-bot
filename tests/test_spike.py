@@ -1,7 +1,7 @@
 """Sinyal lonjakan 15m untuk notifikasi Telegram."""
 import pytest
 
-from bot.engine.spike import spike_signal
+from bot.engine.spike import BLOCK_S, RecentSpike, against_spike, recent_spike, spike_signal
 from bot.market.types import Candle
 
 NOW = 1_797_000_000 // 3600 * 3600
@@ -63,3 +63,35 @@ def test_not_enough_data():
     assert spike_signal(quarters(101_300.0, n=99), hours(), NOW) is None
     assert spike_signal(quarters(101_300.0), hours(n=15), NOW) is None  # 14 candle setelah jam terakhir dibuang
     assert spike_signal([], [], NOW) is None
+
+
+def after_spike(n_after, close=101_300.0, back=None):
+    """The spike candle closed `n_after` quarters before NOW; the price then stays there, or goes to `back`."""
+    then = NOW - n_after * 900
+    rest = back or close
+    return quarters(close, now=then) + [Candle(then + i * 900, rest, rest + 10, rest - 10, rest, 1.0)
+                                        for i in range(n_after)]
+
+
+@pytest.mark.parametrize("n_after", [0, 1, 8, 15])
+def test_recent_spike_is_found_again_from_candles(n_after):
+    assert recent_spike(after_spike(n_after, back=101_000.0), hours(40), NOW) == RecentSpike("UP", NOW - n_after * 900)
+
+
+def test_recent_spike_older_than_the_block_is_gone():
+    assert BLOCK_S == 16 * 900
+    assert recent_spike(after_spike(16, back=101_000.0), hours(40), NOW) is None
+
+
+def test_recent_spike_is_the_newest_one():
+    c = after_spike(8)
+    c[-3] = Candle(c[-3].time, 101_300.0, 101_310.0, 98_000.0, 98_000.0, 1.0)  # turun menembus low 24 jam
+    c[-2], c[-1] = (Candle(x.time, 98_500.0, 98_510.0, 98_490.0, 98_500.0, 1.0) for x in c[-2:])
+    assert recent_spike(c, hours(40), NOW).side == "DOWN"
+
+
+def test_against_spike():
+    up = RecentSpike("UP", NOW - 2700)
+    assert against_spike("SHORT", up, NOW) == ("against_spike", {"spike": "UP", "minutes_ago": 45, "block_h": 4})
+    assert against_spike("LONG", up, NOW) is None and against_spike("SHORT", None, NOW) is None
+    assert against_spike("LONG", RecentSpike("DOWN", NOW), NOW)[0] == "against_spike"

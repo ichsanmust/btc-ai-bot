@@ -456,3 +456,42 @@ async def test_report_job_reads_only_and_never_touches_the_account(rig, monkeypa
 async def test_report_job_without_ai_perencana(session_factory):
     r, *_ = make_runner(session_factory)
     assert await r._report_step(T0) is None
+
+
+async def test_spike_is_loaded_before_the_15m_close_is_checked(session_factory, monkeypatch):
+    rig = Rig(session_factory, monkeypatch)
+    order = []
+
+    async def load(now):
+        order.append(("spike", now // Q * Q))
+
+    async def close(c15, now, price):
+        order.append(("close", now // Q * Q))
+
+    monkeypatch.setattr(rig.r.market, "load_spike", load)
+    monkeypatch.setattr(rig.planner, "on_15m_close", close)
+    await rig.price(PRICE, T0 + 1)
+    await rig.step(T0 + 8)
+    assert order == [("spike", T0), ("close", T0)]
+
+
+async def test_a_stuck_spike_check_does_not_hold_the_15m_close(session_factory, monkeypatch):
+    rig = Rig(session_factory, monkeypatch)
+    checked = []
+
+    async def stuck(now):
+        await asyncio.Event().wait()
+
+    async def close(c15, now, price):
+        checked.append(now)
+
+    monkeypatch.setattr(runner_mod, "SPIKE_WAIT_S", 0.01)
+    monkeypatch.setattr(rig.r.market, "load_spike", stuck)
+    monkeypatch.setattr(rig.planner, "on_15m_close", close)
+    await rig.price(PRICE, T0 + 1)
+    task = asyncio.create_task(rig.r._planner_step(T0 + 8))
+    await asyncio.sleep(0.05)
+    await rig.price(PRICE, T0 + 9)
+    await asyncio.wait_for(task, 1)
+    await asyncio.sleep(0.01)
+    assert len(checked) == 1

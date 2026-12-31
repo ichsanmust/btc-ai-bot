@@ -15,6 +15,7 @@ from bot.engine.ai_runner import AIRunner, _atr_ok, _guard_text
 from bot.engine.scenario import (
     ARMED, DROPPED, ENTERED, EXPIRED, INVALID, LIVE, REJECTED, REPLACED, Scenario, confirmed, on_missed_minute, on_price,
 )
+from bot.engine.spike import against_spike
 from bot.engine.trigger_watcher import HOUR_CLOSE
 from bot.guard_text import format_number, guard_lines
 from bot.market.types import Candle
@@ -150,6 +151,7 @@ class PlannerRunner(AIRunner):
             self.drop_scenarios(_guard_text(off, None), now)
         elif self.broker.active_trade() is None:
             now, price = self._latest(now, price)
+            self._end_against_spike(now)
             entered = await self._confirm(c15_closed, now, price)
         if entered:
             self._remember(CHECKED_15M, boundary)
@@ -208,6 +210,23 @@ class PlannerRunner(AIRunner):
         if had or n:
             self.publish_plan()
             self._activity(NAME, f"Skenario dihapus: {reason}", now, kind="scenario")
+
+    def _refused(self, sc: Scenario, reason: str, detail: dict | None, now: int) -> None:
+        self._activity("Risk Guard", "\n".join([f"{NAME}: skenario {describe(sc)} ditolak", *guard_lines(reason, detail)]),
+                       now, "warn", guard_reason=reason, guard_detail=detail, kind="scenario")
+
+    def _end_against_spike(self, now: int) -> None:
+        """Before the confirming candle is read: a scenario against a fresh spike ends. With none left, a new plan is
+        asked for at this same 15-minute boundary."""
+        spike, ended = self.market.spike(now), False
+        for sc in list(self.scenarios):
+            bad = against_spike(sc.side, spike, now)
+            if bad is not None:
+                self._end(sc, REJECTED, now, bad[0])
+                self._refused(sc, *bad, now)
+                ended = True
+        if ended and not self.scenarios:
+            self._fresh = True
 
     def _remember(self, key: str, value) -> None:
         """Only helps the next start, so a failed write must not stop the decision under way."""
@@ -371,7 +390,7 @@ class PlannerRunner(AIRunner):
             return True
         self._trace("stage", "brake", "pass", "Lolos", now)
         self._trace("stage", "data", "run", "", now)
-        gaps, waiting = self.gaps, [sc for sc in self.scenarios if sc.state == scenario.WAITING]
+        told, gaps, waiting = self.market.spike(now), self.gaps, [sc for sc in self.scenarios if sc.state == scenario.WAITING]
         context = await self._context(self.entry_agent, "PLAN", trigger, now)
         await self.market.load_range(now)
         self._trace("stage", "data", "pass", "Lengkap", now)
@@ -419,6 +438,9 @@ class PlannerRunner(AIRunner):
             return True
         self._trace("stage", "plan", "pass", "REPLACE", now)
         self._replace_plan(d, did, price, now)
+        spike = self.market.spike(now)
+        if not self.scenarios and spike is not None and (told is None or told.side != spike.side):
+            self._fresh = True  # ditolak karena lonjakan yang belum diketahui AI: ditanya lagi di batas 15 menit berikutnya
         return True
 
     def _plan_status(self, now: int, price: float) -> dict:
@@ -439,7 +461,9 @@ class PlannerRunner(AIRunner):
                     "entry_position_pct": at and at["position_pct"]})
         status = self._status(now, CATEGORY)
         del status["last_trades"]
-        return status | {"range_24h": self.market.range_24h(fetched, price), "recent_by_side": recent}
+        spike = self.market.spike(now)
+        return status | {"range_24h": self.market.range_24h(fetched, price), "recent_by_side": recent,
+                         "spike": None if spike is None else spike.status(now)}
 
     def _replace_plan(self, d, did: int, price: float, now: int) -> None:
         """Old scenarios out, the ones that pass Risk Guard in. No await: no price can come in between."""
@@ -447,11 +471,11 @@ class PlannerRunner(AIRunner):
             settings = self._settings(s)
         for sc in list(self.scenarios):
             self._end(sc, REPLACED, now, "rencana baru")
-        atr, rejected, kept = self.market.atr1h(), [], []
+        atr, spike, rejected, kept = self.market.atr1h(), self.market.spike(now), [], []
         for x in d.scenarios:
             sc = Scenario(side=x.side, **{k: getattr(x, k) for k in _LEVELS}, reason=x.reason, ts=now, renewed_ts=now,
                           decision_id=did)
-            bad = check_scenario(sc, price, atr, settings, self.broker.fees)
+            bad = check_scenario(sc, price, atr, settings, self.broker.fees) or against_spike(sc.side, spike, now)
             if bad is not None:
                 sc.state = REJECTED
                 rejected.append((sc, *bad))
@@ -465,6 +489,8 @@ class PlannerRunner(AIRunner):
             if bad is None:
                 kept.append(sc)
         self.scenarios = kept
+        if kept:
+            self._fresh = False  # diminta oleh skenario yang dihapus selagi rencana ini ditulis
         self.publish_plan()
         first = rejected[0][1:] if rejected else (None, None)
         self.entry_agent.mark(did, "ACCEPTED" if kept else "REJECTED", *(() if kept else first))
@@ -473,9 +499,7 @@ class PlannerRunner(AIRunner):
         if kept:
             self._activity(NAME, "\n".join(["Rencana baru: " + "; ".join(describe(sc) for sc in kept), d.reason]), now)
         for sc, reason, detail in rejected:
-            self._activity("Risk Guard", "\n".join([f"{NAME}: skenario {describe(sc)} ditolak",
-                                                   *guard_lines(reason, detail)]), now, "warn",
-                           guard_reason=reason, guard_detail=detail, kind="scenario")
+            self._refused(sc, reason, detail, now)
 
     # ---- position --------------------------------------------------------
     def _apply(self, trade_id: int, d, did: int, trigger: str, price: float,

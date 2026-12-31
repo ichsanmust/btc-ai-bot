@@ -7,6 +7,7 @@ from bot.ai.schemas import PlanDecision, PlannerManageDecision
 from bot.broker import FeeConfig, PaperBroker
 from bot.config import Env
 from bot.engine.planner import M15_CLOSE, PLAN_MOVE, PLAN_START, PlannerRunner
+from bot.engine.spike import BLOCK_S, RecentSpike
 from bot.engine.trigger_watcher import HOUR_CLOSE
 from bot.market.types import Candle
 from bot.models import Account, Counterfactual, PlanScenario, Trade
@@ -24,6 +25,11 @@ SHORT = dict(side="SHORT", zone_low=100_600.0, zone_high=100_900.0, confirm_pric
 class PlanMarket(FakeMarket):
     async def plan_context(self, now):
         return {"now": now, "candles_15m": []}
+
+    spiked = None
+
+    def spike(self, now):
+        return self.spiked if self.spiked and now - self.spiked.ts < BLOCK_S else None
 
     async def load_range(self, now):
         self.loaded = getattr(self, "loaded", 0) + 1
@@ -624,6 +630,100 @@ async def test_profit_lock_too_close_is_moved_on_the_15m_check(rig):
     await r.on_15m_close([], T0 + 2 * Q + 8, price)
     assert pm.calls[0]["trigger"] == M15_CLOSE and pm.marks[1001] == ("ACCEPTED", None)
     assert broker.active_trade().sl_current == pytest.approx(price - gap, abs=0.11)
+
+
+def spiked(side, ago=600, now=T0 + 8):
+    return RecentSpike(side, now - ago)
+
+
+@pytest.mark.parametrize("spike_side, blocked, free", [("UP", SHORT, LONG), ("DOWN", LONG, SHORT)])
+async def test_plan_against_a_spike_is_refused(rig, spike_side, blocked, free):
+    r, _, ag, _, _, _, market = rig
+    market.spiked = spiked(spike_side)
+    await ask(rig, plan(blocked, free))
+    assert [sc.side for sc in r.scenarios] == [free["side"]] and ag.marks[1] == ("ACCEPTED", None)
+    assert [(x.state, x.end_reason) for x in rows(r) if x.side == blocked["side"]] == [("REJECTED", "against_spike")]
+    assert ag.calls[0]["status"]["spike"] == {"side": spike_side, "minutes_ago": 10, "blocked_side": blocked["side"],
+                                              "blocked_for_minutes": 230}
+
+
+async def test_only_a_plan_against_the_spike_is_marked_rejected(rig):
+    r, _, ag, _, _, _, market = rig
+    market.spiked = spiked("UP")
+    await ask(rig, plan(SHORT))
+    assert r.scenarios == [] and ag.marks[1] == ("REJECTED", "against_spike")
+
+
+async def test_no_spike_or_an_old_one_blocks_nothing(rig):
+    r, _, ag, _, _, _, market = rig
+    market.spiked = spiked("UP", ago=BLOCK_S)
+    await ask(rig, plan(SHORT))
+    assert len(r.scenarios) == 1 and ag.calls[0]["status"]["spike"] is None
+
+
+async def test_spike_ends_an_armed_scenario_before_it_can_enter(rig):
+    """Trade #32: the SHORT confirmed 45 minutes after the spike up."""
+    r, broker, ag, _, _, _, market = rig
+    await ask(rig, plan(SHORT))
+    await r.on_tick(100_700.0, T0 + 60)
+    assert r.scenarios[0].state == "ARMED"
+    now = T0 + Q + 8
+    market.spiked = spiked("UP", ago=8, now=now)
+    ag.answers.append(plan(LONG))
+    await r.on_15m_close(c15(now, low=100_300.0, high=100_400.0, close=100_350.0), now, 100_350.0)
+    assert broker.active_trade() is None and rows(r)[0].end_reason == "against_spike"
+    assert len(ag.calls) == 2 and [sc.side for sc in r.scenarios] == ["LONG"]  # rencana baru langsung diminta
+
+
+async def test_spike_leaves_the_other_scenario_and_does_not_ask_again(rig):
+    r, _, ag, _, _, _, market = rig
+    await ask(rig, plan(LONG, SHORT))
+    market.spiked = spiked("UP", ago=8, now=T0 + Q + 8)
+    await r.on_15m_close([], T0 + Q + 8, PRICE + 100)
+    assert [sc.side for sc in r.scenarios] == ["LONG"] and len(ag.calls) == 1
+
+
+async def test_plan_written_while_the_spike_was_checked_is_not_asked_again(rig):
+    """A plan under way at the 15m close: the spike ends the old SHORT, the answer brings a LONG, and that is enough."""
+    r, _, ag, _, _, _, market = rig
+    await ask(rig, plan(SHORT))
+    now, gate = T0 + Q + 8, asyncio.Event()
+    ag.gate = gate
+    ag.answers += [plan(LONG), plan(LONG)]
+    writing = asyncio.create_task(r._locked(r._plan(PLAN_MOVE, PRICE + 100, now - 10)))
+    await asyncio.sleep(0.01)
+    market.spiked = spiked("UP", ago=8, now=now)
+    check = asyncio.create_task(r.on_15m_close([], now, PRICE + 100))
+    await asyncio.sleep(0.01)
+    gate.set()
+    await asyncio.gather(writing, check)
+    assert len(ag.calls) == 2 and [sc.side for sc in r.scenarios] == ["LONG"]
+
+
+async def test_plan_refused_for_a_spike_the_ai_did_not_know_is_asked_again_once(rig):
+    r, _, ag, _, _, _, market = rig
+    decide = ag.decide
+
+    async def late_spike(**kw):
+        market.spiked = spiked("UP", ago=1)
+        return await decide(**kw)
+
+    ag.decide = late_spike
+    await ask(rig, plan(SHORT))
+    assert r.scenarios == []
+    await ask(rig, plan(SHORT), now=T0 + Q + 8)  # sekarang AI sudah diberi tahu
+    assert len(ag.calls) == 2 and ag.calls[1]["status"]["spike"] is not None
+    await r.on_15m_close([], T0 + 2 * Q + 8, PRICE + 100)
+    assert len(ag.calls) == 2
+
+
+async def test_spike_does_not_touch_an_open_position(rig):
+    r, broker, _, pm, _, _, market = rig
+    t = await enter(rig, SHORT)
+    now = T0 + 2 * Q + 8
+    market.spiked = spiked("UP", ago=8, now=now)
+    await r.on_15m_close([], now, 100_350.0)
+    assert broker.active_trade().id == t.id and len(pm.calls) == 1 and "spike" not in pm.calls[0]["status"]
 
 
 def closed_trade(id, side="SHORT", ago=3600, r=-0.914, **kw):
