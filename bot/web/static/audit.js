@@ -1,7 +1,7 @@
 // Audit (spec 6.10): trade list + filters, trade chart with decision markers and stepped SL, decision trail,
 // actual vs held, and the separate "Keputusan tanpa trade" list.
 import { bindDotsToggle, createCandleChart } from "/static/chart.js";
-import { CLOSE_KINDS, accountLabel, actionLabel, categoryLabel, exitLabel, pageNumbers, planStatus, roleLabel, scenarioLabel, tradeStatusLabel, triggerLabel } from "/static/labels.js";
+import { CLOSE_KINDS, accountLabel, actionLabel, categoryLabel, exitLabel, foldTrail, isSpikeTrail, pageNumbers, planStatus, roleLabel, scenarioLabel, tradeStatusLabel, triggerLabel } from "/static/labels.js";
 import { api, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, marginUsdt, PALETTE } from "/static/shell.js";
 
 const WIB_OFFSET = 7 * 3600;
@@ -242,8 +242,9 @@ function levelLines(t, events, end) {
     }
   }
   sl.push([end, sl[sl.length - 1][1]]);
-  return [
-    { points: sl, color: PALETTE.down, dashed: true },
+  const stop = { points: sl, color: PALETTE.down, dashed: true };
+  return t.tp_initial == null ? [stop] : [
+    stop,
     { points: [[from, t.tp_initial], [tpEnd, t.tp_initial]], color: PALETTE.up, dashed: true },
   ];
 }
@@ -269,7 +270,7 @@ async function drawChart(detail, token) {
   if (token !== view.token) return;
   chart.setCandles(candles, step);
   chart.setMarkers([]);
-  const dots = [...detail.events.map((e) => eventDot(e, t)), ...detail.decisions.map(decisionDot)].filter(Boolean);
+  const dots = [...detail.events.filter((e) => !isSpikeTrail(e, t)).map((e) => eventDot(e, t)), ...detail.decisions.map(decisionDot)].filter(Boolean);
   chart.setDots(dots);
   const filled = t.fill_price != null;
   const entryPrice = firstEntry(t);
@@ -283,7 +284,7 @@ async function drawChart(detail, token) {
     entry: entryPrice,
     sl: t.sl_initial,
     tp: t.tp_initial,
-    trailing: !!tpRel,
+    trailing: !!tpRel || t.tp_initial == null,
     tpTitle: rr != null ? `TP (${fmtNum(rr, 2)}R)` : "TP",
   });
   chart.setLines(filled ? levelLines(t, detail.events, end) : []);
@@ -351,7 +352,7 @@ function eventText(e) {
   const d = e.detail;
   switch (e.kind) {
     case "FILLED": return `Terisi di ${fmtPrice(e.price)}`;
-    case "SL_MOVED": return `SL ${fmtPrice(d.old)} → ${fmtPrice(d.new)}${d.asked == null ? "" : ` (AI meminta ${fmtPrice(d.asked)}, terlalu dekat dengan harga)`}`;
+    case "SL_MOVED": return `SL ${fmtPrice(d.old)} → ${fmtPrice(d.new)}${d.asked == null ? "" : ` (AI meminta ${fmtPrice(d.asked)}, terlalu dekat dengan harga)`}${e.moves ? `, digeser ${e.moves} kali` : ""}`;
     case "TP_RELEASED": return `lepas TP ${fmtPrice(d.old_tp)}, lalu SL ${fmtPrice(d.old_sl)} → ${fmtPrice(d.new_sl)}, trailing aktif`;
     case "ADDED": return `${actionLabel(e.kind)} ${fmtNum(d.qty, 4)} BTC di ${fmtPrice(e.price)}, SL dari ${fmtPrice(d.old_sl)} ke ${fmtPrice(d.new_sl)}`;
     case "PARTIAL": return `tutup ${fmtNum(d.qty, 4)} BTC @ ${fmtPrice(e.price)}`;
@@ -446,13 +447,13 @@ function renderTrace(detail) {
   const decisionTs = new Map(detail.decisions.map((d) => [d.id, d.ts]));
   const rows = [
     ...detail.decisions.map((d) => ({ ts: d.ts, order: 0, node: decisionRow(d) })),
-    ...detail.events.map((e) => {
+    ...foldTrail(detail.events, t).map((e) => {
       const parentTs = e.decision_id != null ? decisionTs.get(e.decision_id) : null;
       return { ts: parentTs != null ? Math.max(e.ts, parentTs) : e.ts, order: 1, node: eventRow(e, t.account) };
     }),
   ];
   if (!detail.decisions.length) {
-    const text = `order ${t.order_type} ${t.side} ${fmtPrice(t.entry_price)} dengan SL ${fmtPrice(t.sl_initial)} dan TP ${fmtPrice(t.tp_initial)}`;
+    const text = `order ${t.order_type} ${t.side} ${fmtPrice(t.entry_price)} dengan SL ${fmtPrice(t.sl_initial)}${t.tp_initial == null ? ", tanpa TP" : ` dan TP ${fmtPrice(t.tp_initial)}`}`;
     rows.push({ ts: t.created_ts, order: -1, node: traceRow(t.created_ts, accountLabel(t.account), text) });
   }
   rows.sort((a, b) => a.ts - b.ts || a.order - b.order);
@@ -473,7 +474,7 @@ function renderHead(t) {
     : [["Entry pertama", firstEntry(t)], ["Entry rata-rata", t.fill_price]];
   $("detail-sub").replaceChildren(
     ...[...entries, ["SL awal", t.sl_initial], ["TP awal", t.tp_initial]]
-      .map(([k, v]) => el("span", { class: "num", text: `${k} ${fmtPrice(v)}` })));
+      .map(([k, v]) => el("span", { class: "num", text: v == null ? "Tanpa TP" : `${k} ${fmtPrice(v)}` })));
 }
 
 async function selectTrade(id, scroll = true) {

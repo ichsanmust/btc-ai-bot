@@ -91,7 +91,8 @@ def _planner_status(s: Session, runner, now: int) -> dict:
     if planner is not None and (info["enabled"] or trade is not None):
         next_ts = planner_next_ts(planner, trade, now)
     if trade is not None:
-        note = f"menjaga posisi {trade.side} #{trade.id}"
+        note = (f"mengikuti lonjakan dengan trailing stop, {trade.side} #{trade.id}" if trade.category == plan.SPIKE_CATEGORY
+                else f"menjaga posisi {trade.side} #{trade.id}")
     elif not info["switched_on"]:
         note = "belum dinyalakan"
     elif planner is None:

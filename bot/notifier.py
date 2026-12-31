@@ -106,7 +106,7 @@ class QueuedNotifier(Notifier):
             log.warning("telegram: %d messages unsent at shutdown", len(self._queue))
 
 
-_CATEGORY_NOTE = {"REENTRY": " (entry ulang)", "FLIP": " (balik arah)"}
+_CATEGORY_NOTE = {"REENTRY": " (entry ulang)", "FLIP": " (balik arah)", "SPIKE": " (ikut lonjakan)"}
 
 
 ACCOUNT_NAME = {"AIP": "AI Perencana"}  # akun lain memakai kodenya
@@ -176,6 +176,7 @@ def fmt_order(trade) -> str:
     lines = [
         _head(trade, f"order {trade.order_type.lower()} {_px(entry)}{_note(trade)}"),
         f"SL: {_px(trade.sl_initial)}",
+        "TP: trailing" if trade.category == "SPIKE" else
         f"TP: {_px(trade.tp_initial)}{_rr(entry, trade.sl_initial, trade.tp_initial)}",
         *_size_lines(trade, entry),
     ]
@@ -294,7 +295,7 @@ def fmt_spike(spike) -> str:
     return "\n".join([
         f"BTC {word} {spike.move_atr:.1f}× ATR dalam 1 jam, sekarang {_px(spike.close)}",
         f"Menembus {edge} 24 jam: {_px(spike.level)}",
-        "Hanya info, bot tidak membuka posisi dari pesan ini.",
+        "Pesan ini hanya info. AI Perencana bisa masuk mengikuti lonjakan ini bila aktif.",
     ])
 
 

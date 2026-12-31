@@ -101,7 +101,7 @@ class PaperBroker:
         return self._log(s, t, kind, ts, price, actor, decision_id, pnl=t.realized_pnl_usdt, r=t.r_multiple)
 
     def _sl_kind(self, t: Trade) -> str:
-        return "TRAIL" if t.trail_active else "SL"
+        return "TRAIL" if t.trail_active and t.sl_current != t.sl_initial else "SL"
 
     def _check_open(self, s: Session, t: Trade, ts: int, hit_sl, hit_tp, sl_exit, time_exit,
                     liq_hit) -> list[BrokerEvent]:
@@ -118,7 +118,8 @@ class PaperBroker:
 
     # ---- public API ----------------------------------------------------
     def open(self, order: SizedOrder, category: str, max_hold_hours: int, now: int, ai_reason: str = "",
-             decision_id: int | None = None, price: float | None = None) -> Trade:
+             decision_id: int | None = None, price: float | None = None, trail: bool = False) -> Trade:
+        """`trail`: tanpa TP, SL digeser mengikuti harga sejak awal."""
         with self.session_factory() as s:
             if self._active(s) is not None:
                 raise RuntimeError(f"akun {self.account} sudah punya trade aktif")
@@ -126,7 +127,7 @@ class PaperBroker:
                 period_id=current_period(s).id, account=self.account, category=category, side=order.side,
                 order_type=order.order_type, status="PENDING", entry_price=order.entry,
                 sl_initial=order.stop_loss, sl_current=order.stop_loss, tp_initial=order.take_profit,
-                tp=order.take_profit, trail_active=False, qty=order.qty, qty_open=order.qty,
+                tp=None if trail else order.take_profit, trail_active=trail, qty=order.qty, qty_open=order.qty,
                 leverage=order.leverage, liq_price=order.liq_price, risk_usdt=order.risk_usdt,
                 max_hold_hours=max_hold_hours, created_ts=now, fees_usdt=0.0, funding_usdt=0.0,
                 realized_pnl_usdt=0.0, partial_done=False, ai_reason=ai_reason, entry_decision_id=decision_id,
@@ -137,6 +138,8 @@ class PaperBroker:
                 ref = order.entry if price is None else price
                 fill = ref * (1 + _dir(t) * self.fees.slippage_pct / 100)
                 self._fill(s, t, fill, self.fees.taker_pct, now)
+                if trail:
+                    t.trail_best = ref
             else:
                 t.expires_ts = now + LIMIT_TTL
             s.commit()

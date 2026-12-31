@@ -15,6 +15,7 @@ from bot.settings_store import BotSettings
 RR_TOLERANCE = 0.01
 SL_MIN_ATR = 0.5          # entry SL distance bounds, in ATR 1h
 SL_MAX_ATR = 3
+SPIKE_SL_ATR = 2.0  # SL awal entry ikut lonjakan
 TIGHTEN_MIN_ATR = 0.3     # tightened SL at least this far from price, in ATR 1h
 MARKET_BAND_ATR = 0.1      # entry within this distance of price fills MARKET, in ATR 1h
 BEP_MIN_R = 0.5           # routine tighten must lock more than this many R
@@ -257,6 +258,18 @@ def check_plan_entry(sc: Scenario, price: float, atr1h: float, equity: float, s:
         if rejected is not None:
             return _reject(rejected[0], **rejected[1])
     return r
+
+
+def check_spike_entry(side: str, price: float, atr1h: float, equity: float, s: BotSettings, mmr: float,
+                      liq_buffer_pct: float) -> GuardResult:
+    """Market entry that follows a spike: no TP, so no R:R. The order's take_profit holds the entry price, unused."""
+    if not _finite(price, atr1h) or atr1h <= 0:
+        return _reject("invalid_number")
+    sl = price - (1 if side == "LONG" else -1) * SPIKE_SL_ATR * atr1h
+    order = size_order(side, "MARKET", price, sl, price, equity, s.risk_per_trade_pct, s.max_leverage, mmr, liq_buffer_pct)
+    if order is None:
+        return _reject("leverage_impossible", max_leverage=s.max_leverage, sl_dist_pct=_ratio(abs(price - sl) * 100, price))
+    return GuardResult(True, None, order)
 
 
 def check_add(t: Trade, price: float, atr1h: float, equity: float, s: BotSettings, mmr: float, liq_buffer_pct: float,

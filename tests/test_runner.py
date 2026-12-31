@@ -485,7 +485,7 @@ async def test_spike_notifies_once_per_side_without_trading(session_factory):
     spike_feed(feed, at, PRICE + 1500)
     await r._spike_step(at + 10)
     assert len(notifier.sent) == 1 and "naik 3.8× ATR" in notifier.sent[0]
-    assert "sekarang 101,500\n" in notifier.sent[0] and "tidak membuka posisi" in notifier.sent[0]
+    assert "sekarang 101,500\n" in notifier.sent[0] and "hanya info" in notifier.sent[0]
     r2, feed2, notifier2, _ = make_runner(session_factory)  # setelah restart, jeda tetap diingat
     spike_feed(feed2, at + 900, PRICE + 1500)
     await r2._spike_step(at + 910)

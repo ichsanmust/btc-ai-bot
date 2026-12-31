@@ -85,12 +85,12 @@ JOBS = (
         "Batas harga masuk T1 dan T1-LONG dihitung ulang dari candle 4 jam. Tanpa AI."),
     Job("5m", 300, "_five_min_step", 5, "Cek volume",
         "Saat ada posisi AI, volume 5 menit yang melonjak memanggil Position Manager lebih cepat, bila harganya "
-        "melawan posisi."),
+        "melawan posisi. Trailing stop trade ikut lonjakan juga digeser."),
     Job("15m", 900, "_planner_step", PLANNER_DELAY_S, "AI Perencana",
         "Skenario diperiksa terhadap candle 15 menit yang baru tutup, posisi AI Perencana dinilai, dan rencana baru "
-        "diminta tiap jam."),
+        "diminta tiap jam. Lonjakan yang baru terjadi langsung diikuti."),
     Job("spike", 900, "_spike_step", 10, "Cek lonjakan harga",
-        "Mengirim notifikasi bila harga bergerak sangat cepat. Tidak membuka order."),
+        "Mengirim notifikasi bila harga bergerak sangat cepat. Entry ikut lonjakan dikerjakan jadwal AI Perencana."),
     Job("funding", 60, "_funding_step", 1, "Funding",
         "Biaya funding dihitung ke posisi yang terbuka saat jadwalnya tiba."),
     Job("feed", 5, "_feed_step", 0, "Pantau data harga",
@@ -809,6 +809,11 @@ class BotRunner:
                 return False
             await self.wait_price()  # pemeriksaan singkat, bukan harga yang putus
             now = max(now, _now())
+        if self.planner is not None and self._blind_from is None:  # harga yang terlewat dicek dulu dengan SL lama
+            try:
+                await self.planner.on_5m_trail(now)
+            except Exception:
+                log.exception("AI Perencana spike trailing failed")
         c5 = closed_only(await self.feed.klines("Min5", now - N_5M * 300, now), 300, now)
         self._spawn(self.ai.on_5m_close(c5, now, self.price), "AI 5m close")
         return PENDING

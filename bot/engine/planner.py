@@ -15,15 +15,15 @@ from bot.engine.ai_runner import AIRunner, _atr_ok, _guard_text
 from bot.engine.scenario import (
     ARMED, DROPPED, ENTERED, EXPIRED, INVALID, LIVE, REJECTED, REPLACED, Scenario, confirmed, on_missed_minute, on_price,
 )
-from bot.engine.spike import against_spike
+from bot.engine.spike import RecentSpike, against_spike
 from bot.engine.trigger_watcher import HOUR_CLOSE
 from bot.guard_text import format_number, guard_lines
 from bot.market.types import Candle
 from bot.models import Account, PlanScenario, Trade
 from bot.notifier import fmt_filled, fmt_order, fmt_rejected
-from bot.risk_guard import check_add, check_plan_entry, check_scenario
+from bot.risk_guard import check_add, check_plan_entry, check_scenario, check_spike_entry
 from bot.settings_store import BotSettings, get_state, load_settings, set_state
-from bot.trailing import apply_trailing
+from bot.trailing import apply_trailing, trail_sl
 
 log = logging.getLogger(__name__)
 
@@ -37,11 +37,18 @@ TARGET_RR_MARGIN = 0.2       # R:R yang diminta ke AI di atas batas, karena harg
 
 ENTRY_SLIP_ATR = 0.25        # cadangan geser: candle konfirmasi selalu tutup melewati confirm_price
 
+SPIKE_TRAIL_R = 2.0          # jarak trailing ikut lonjakan, kali risiko awal (SL awal 2x ATR, jadi 4x ATR)
+SPIKE_HOLD_H = 72            # paling lama posisi ikut lonjakan
+SPIKE_LATE_S = 180           # setelah candle-nya tutup selama ini, lonjakan tidak dikejar lagi
+SPIKE_EVERY_S = 4 * 3600     # satu entry ikut lonjakan per arah
+
 M15_CLOSE = "M15_CLOSE"
 PLAN_MOVE = "PLAN_MOVE"
 PLAN_START = "PLAN_START"
 NAME = "AI Perencana"
 CATEGORY = "PLAN"
+SPIKE_CATEGORY = "SPIKE"
+SPIKES_SEEN = "planner_spikes"      # bot_state: {arah: waktu} lonjakan terakhir yang dianggap sinyal
 PLAN_AT = "planner_plan_at"       # bot_state: [waktu, harga] saat rencana terakhir diminta
 CHECKED_15M = "planner_15m_ts"   # bot_state: candle 15 menit terakhir yang sudah diperiksa
 _LEVELS = ("zone_low", "zone_high", "confirm_price", "stop_loss", "take_profit", "invalid_price")
@@ -99,12 +106,14 @@ class PlannerRunner(AIRunner):
         n, total = self._results()
         due = []
         with self.session_factory() as s:
+            planned = s.query(func.count(Trade.id)).filter(Trade.account == self.account, Trade.status == "CLOSED",
+                                                           Trade.category == CATEGORY).scalar()
             for hit, key, text, level in (
                 (total <= STOP_TOTAL_R, "planner_stop_notified",
                  f"{NAME} berhenti membuka posisi\nTotal hasil {total:+.2f}R dari {n} trade, batasnya "
                  f"{STOP_TOTAL_R:g}R. Posisi terbuka tetap dijaga.", "warn"),
-                (n >= REVIEW_TRADES, "planner_review_notified",
-                 f"{NAME} sudah {n} trade tertutup, total {total:+.2f}R\nSaatnya menilai: diteruskan atau dihentikan. "
+                (planned >= REVIEW_TRADES, "planner_review_notified",
+                 f"{NAME} sudah {planned} trade skenario tertutup, total akun {total:+.2f}R\nSaatnya menilai: diteruskan atau dihentikan. "
                  "Angkanya ada di halaman Performa.", "info"),
             ):
                 if hit and not get_state(s, key):
@@ -122,10 +131,28 @@ class PlannerRunner(AIRunner):
 
     async def on_hour_trail(self, now: int) -> None:
         atr = self.market.atr1h()
-        if _atr_ok(atr):
+        if _atr_ok(atr) and self._spike_trade() is None:
             ev = apply_trailing(self.broker, atr, now)
             if ev is not None:
                 await self._handle_events([ev])
+
+    def _spike_trade(self) -> Trade | None:
+        t = self.broker.active_trade()
+        return t if t is not None and t.category == SPIKE_CATEGORY else None
+
+    async def on_5m_trail(self, now: int) -> None:
+        """A trade that follows a spike: the stop stays SPIKE_TRAIL_R times the first risk behind the best price."""
+        t = self._spike_trade()
+        if t is None or t.trail_best is None:
+            return
+        sl = trail_sl(t.side, t.sl_current, t.trail_best, abs(entry_ref(t) - t.sl_initial), SPIKE_TRAIL_R)
+        if sl != t.sl_current:
+            self.broker.set_sl(t.id, sl, now, actor="Trailing Stop")
+            self.publish_position()  # tanpa baris Aktivitas: terlalu sering
+
+    def _dispatch_emergency(self, t: Trade, trigger: str, price: float, now: int) -> None:
+        if t.category != SPIKE_CATEGORY:  # keluar hanya lewat SL yang mengikuti harga
+            super()._dispatch_emergency(t, trigger, price, now)
 
     async def on_tick(self, price: float, now: int) -> None:
         await super().on_tick(price, now)
@@ -146,13 +173,14 @@ class PlannerRunner(AIRunner):
         boundary = now // scenario.CANDLE_S * scenario.CANDLE_S
         entered = False
         await self._milestones(now)
-        off = self._off()
+        off, spike = self._off(), self._new_spike(boundary)
         if off is not None:
             self.drop_scenarios(_guard_text(off, None), now)
         elif self.broker.active_trade() is None:
             now, price = self._latest(now, price)
             self._end_against_spike(now)
-            entered = await self._confirm(c15_closed, now, price)
+            entered = (spike is not None and await self._enter_spike(spike, price, now)) \
+                or await self._confirm(c15_closed, now, price)
         if entered:
             self._remember(CHECKED_15M, boundary)
             return
@@ -160,7 +188,7 @@ class PlannerRunner(AIRunner):
             now, price = self._latest(now, price)
             t = self.broker.active_trade()
             if t is not None:
-                if t.status == "OPEN":
+                if t.status == "OPEN" and t.category != SPIKE_CATEGORY:
                     await self._manage(t.id, M15_CLOSE, price, now)
             elif off is None and (hour_turn or self._fresh):
                 await self._plan(HOUR_CLOSE if hour_turn else PLAN_START, price, now)
@@ -304,6 +332,69 @@ class PlannerRunner(AIRunner):
                 return True
         return False
 
+    def _new_spike(self, boundary: int) -> RecentSpike | None:
+        """The spike of the candle that closed at `boundary`, once per side in SPIKE_EVERY_S. It counts as used even
+        when a position or a limit keeps it from being traded: a late entry is a different trade."""
+        spike = self.market.spike(boundary)
+        if spike is None or spike.ts != boundary:
+            return None
+        with self.session_factory() as s:
+            seen = get_state(s, SPIKES_SEEN) or {}
+            if boundary - seen.get(spike.side, 0) < SPIKE_EVERY_S:
+                return None
+            set_state(s, SPIKES_SEEN, seen | {spike.side: boundary})
+        return spike
+
+    async def _enter_spike(self, spike: RecentSpike, price: float, now: int) -> bool:
+        """Follow the spike at market, without asking the AI. Same limits as a scenario; broker.open with no await
+        after the checks."""
+        now, price = self._latest(now, price)
+        side = spike.followed_side
+        if now - spike.ts > SPIKE_LATE_S:  # misalnya bot baru dimulai ulang: geraknya bisa sudah selesai
+            self._activity(NAME, f"Lonjakan {side} tidak diikuti, pemeriksaannya terlambat", now)
+            return False
+        with self.session_factory() as s:
+            settings = self._settings(s)
+            balance = s.get(Account, self.account).balance
+        trade, new_brake = None, False
+        reason, detail = self._off(), None
+        if reason is None:
+            reason, detail, new_brake = self._brake(CATEGORY, now)
+        if reason is None:
+            g = check_spike_entry(side, price, spike.atr, balance, settings, self.market.mmr, self.env.liq_buffer_pct)
+            reason, detail = g.reason, g.detail
+        if reason is None:
+            try:
+                trade = self.broker.open(g.order, SPIKE_CATEGORY, SPIKE_HOLD_H, now, price=price, trail=True,
+                                         ai_reason=f"Lonjakan {'naik' if side == 'LONG' else 'turun'}, langsung diikuti "
+                                                   "kode tanpa AI. Keluar lewat trailing stop.")
+            except RuntimeError:
+                reason = "trade_active"
+        if trade is None:
+            self._activity("Risk Guard", "\n".join([f"{NAME} {side}: entry ikut lonjakan ditolak",
+                                                   *guard_lines(reason, detail)]), now, "warn",
+                           guard_reason=reason, guard_detail=detail)
+            await self._brake_notice(reason, new_brake, now, detail)
+            return False
+        self._replaced_by(trade, "masuk mengikuti lonjakan", now)
+        self._trace("event", "rule", f"{NAME} masuk {side} mengikuti lonjakan", now)
+        await self._announce(trade, now)
+        return True
+
+    def _replaced_by(self, trade: Trade, why: str, now: int) -> None:
+        """The other scenarios end. The position is already open, so a failed write must not hold back its message."""
+        try:
+            for other in list(self.scenarios):
+                self._end(other, REPLACED, now, why)
+        except Exception:
+            log.exception("scenario bookkeeping failed after entry #%d", trade.id)
+            self.scenarios = []
+
+    async def _announce(self, trade: Trade, now: int) -> None:
+        self.publish_position()
+        await self._emit([(NAME, fmt_order(trade), now, trade.id, True),
+                          ("Paper Broker", fmt_filled(trade), now, trade.id, True)])
+
     async def _enter(self, sc: Scenario, price: float, now: int) -> bool:
         """Every limit and rule again at the live price, then broker.open with no await in between."""
         now, price = self._latest(now, price)
@@ -354,9 +445,7 @@ class PlannerRunner(AIRunner):
             except Exception:
                 log.exception("scenario bookkeeping failed after entry #%d", trade.id)
                 self.scenarios = []
-            self.publish_position()
-            await self._emit([(NAME, fmt_order(trade), now, trade.id, True),
-                              ("Paper Broker", fmt_filled(trade), now, trade.id, True)])
+            await self._announce(trade, now)
             return True
         finally:
             stage("end", now)
@@ -449,7 +538,7 @@ class PlannerRunner(AIRunner):
         fetched, (now, price) = now, self._latest(now, price)  # candle rentang diambil pada `fetched`
         with self.session_factory() as s:
             closed = (s.query(Trade).filter(Trade.account == self.account, Trade.status == "CLOSED",
-                                            Trade.closed_ts >= now - RECENT_S)
+                                            Trade.category == CATEGORY, Trade.closed_ts >= now - RECENT_S)
                       .order_by(Trade.closed_ts.desc(), Trade.id.desc()).all())
         recent = {"LONG": [], "SHORT": []}
         for t in closed:

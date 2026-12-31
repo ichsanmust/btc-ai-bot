@@ -44,6 +44,11 @@ _TRADE_FIELDS = ("id", "category", "side", "order_type", "status", "entry_price"
                  "ai_reason", "base_price", "added_ts")
 
 
+def without_unused_tp(d: dict) -> dict:
+    """Trade ikut lonjakan tidak punya TP; kolom tp_initial yang wajib terisi berisi harga masuk."""
+    return d | {"tp_initial": None} if d["category"] == "SPIKE" else d
+
+
 def _guard_text(reason: str, detail: dict | None) -> str:
     """Kalimat alasan untuk halaman Proses. Tidak boleh melempar: dipanggil di jalur keputusan."""
     try:
@@ -652,5 +657,5 @@ class AIRunner:
 
     def publish_position(self) -> None:
         t = self.broker.active_trade()
-        data = None if t is None else {k: getattr(t, k) for k in _TRADE_FIELDS}
+        data = None if t is None else without_unused_tp({k: getattr(t, k) for k in _TRADE_FIELDS})
         self.hub.publish("position", {"account": self.account, "trade": data})

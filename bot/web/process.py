@@ -154,6 +154,7 @@ def _planner_headline(s: Session, planner, info: dict, health: dict, trade, trou
         return _headline("off", title, detail, next_ts)
     if held is not None:
         return _headline("position", f"Menjaga {held}",
+                         "Mengikuti lonjakan. SL digeser tiap 5 menit, tanpa AI." if trade.category == "SPIKE" else
                          "Position Manager mengecek tiap 15 menit, atau lebih cepat bila darurat.", next_ts)
     blocked = planner_blocked(s, planner, now)
     if blocked is not None:
@@ -174,6 +175,8 @@ def _hm(ts: int) -> str:
 def _triggers(engine, market, trade, price: float | None, now: int, volume: bool = True) -> list[dict]:
     """Harga yang akan memanggil Position Manager di luar jadwal, memakai konstanta trigger_watcher."""
     out = []
+    if getattr(trade, "category", None) == "SPIKE":  # AI tidak mengelola trade ini
+        return out
     long = trade.side == "LONG"
     dist = (entry_ref(trade) - trade.sl_current) * (1 if long else -1)
     if dist > 0:

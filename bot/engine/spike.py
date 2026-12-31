@@ -1,8 +1,8 @@
-"""Pendeteksi lonjakan harga: notifikasi Telegram, dan larangan AI Perencana masuk melawan arahnya. Tidak membuka
-posisi dan tidak memanggil AI. Pemicunya sama dengan spec 2026-12-23 §4 (jalur breakout AI, tidak lolos replay)."""
+"""Pendeteksi lonjakan harga: notifikasi Telegram, larangan AI Perencana melawan arahnya, dan sinyal entry ikut
+lonjakan (PlannerRunner). Tidak memanggil AI. Pemicunya sama dengan spec 2026-12-23 §4 (jalur breakout AI, tidak lolos replay)."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from bot.market.indicators import atr_simple
 from bot.market.types import Candle
@@ -30,6 +30,11 @@ class Spike:
 class RecentSpike:
     side: str  # UP|DOWN
     ts: int  # candle 15m yang memicunya tutup
+    atr: float = field(default=0.0, compare=False)  # ATR 1h sebelum lonjakan
+
+    @property
+    def followed_side(self) -> str:
+        return "LONG" if self.side == "UP" else "SHORT"
 
     @property
     def blocked_side(self) -> str:
@@ -70,7 +75,7 @@ def recent_spike(c15: list[Candle], c1h: list[Candle], now: int) -> RecentSpike 
     for t in range(last, now - BLOCK_S, -STEP_15M):
         found = spike_signal([c for c in c15 if c.time < t], c1h, t)
         if found is not None:
-            return RecentSpike(found.side, t)
+            return RecentSpike(found.side, t, found.atr)
     return None
 
 

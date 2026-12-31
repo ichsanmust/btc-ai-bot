@@ -274,6 +274,17 @@ RULES: tuple[Rule, ...] = (
           "notifikasi lonjakan, dihitung dari lonjakan terakhir, dan diperiksa saat rencana ditulis serta tiap candle 15 "
           "menit tutup. Posisi yang sudah terbuka tidak terpengaruh.",
           covers=("spike.BLOCK_S",), reasons=("against_spike",)),
+    _code("plan_spike_entry", PLAN, "Ikut lonjakan",
+          lambda: f"SL {_num(risk_guard.SPIKE_SL_ATR)}\u00d7 ATR, trailing {_num(planner.SPIKE_TRAIL_R)}\u00d7 risiko awal",
+          "Saat lonjakan terdeteksi di candle 15 menit yang baru tutup, kode langsung masuk market searah lonjakan tanpa "
+          "bertanya ke AI dan tanpa TP. SL digeser tiap 5 menit mengikuti harga terbaik. AI tidak mengelola posisi ini. "
+          "Lonjakan saat akun sudah punya posisi dilewati. Batas harian dan berhenti total tetap berlaku.",
+          covers=("risk_guard.SPIKE_SL_ATR", "planner.SPIKE_TRAIL_R")),
+    _code("plan_spike_limits", PLAN, "Batas ikut lonjakan",
+          lambda: f"1 entry per arah tiap {_num(planner.SPIKE_EVERY_S / 3600)} jam, paling lama {planner.SPIKE_HOLD_H} jam",
+          f"Posisi yang belum kena SL ditutup di batas waktunya. Lonjakan yang baru diperiksa lebih dari "
+          f"{_num(planner.SPIKE_LATE_S / 60)} menit setelah candle-nya tutup tidak dikejar.",
+          covers=("planner.SPIKE_LATE_S", "planner.SPIKE_EVERY_S", "planner.SPIKE_HOLD_H")),
     _code("plan_slip", PLAN, "Cadangan geser harga masuk", lambda: f"{_num(planner.ENTRY_SLIP_ATR)}\u00d7 ATR 1 jam",
           "Candle konfirmasi selalu tutup sedikit melewati harga konfirmasi. AI diminta memberi ruang sebesar ini pada "
           "TP dan batas SL, supaya entry yang sah tidak ditolak karena R:R. Batas Risk Guard sendiri tidak berubah.",
@@ -347,7 +358,7 @@ RULES: tuple[Rule, ...] = (
           lambda: (f"lebih dari {_num(spike.MOVE_ATR)}\u00d7 ATR dalam {_num(spike.MOVE_BARS / 4)} jam, menembus "
                    f"rentang {_num(spike.RANGE_BARS / 4)} jam"),
           "Bila harga bergerak sangat cepat dan menembus harga tertinggi atau terendah sebelumnya, Telegram "
-          "mengirim info. Tidak ada order dan AI tidak dipanggil.",
+          "mengirim info. AI tidak dipanggil. AI Perencana memakai syarat yang sama untuk ikut lonjakan.",
           covers=("spike.MOVE_ATR", "spike.MOVE_BARS", "spike.RANGE_BARS")),
     _code("spike_cooldown", SPIKE, "Jeda notifikasi lonjakan",
           lambda: f"{_num(spike.COOLDOWN_S / 3600)} jam per arah",
