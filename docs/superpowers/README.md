@@ -94,4 +94,4 @@ Bug fix:
 | 2026-12-29 | AI gagal menjawab karena bot hanya menunggu 60 detik padahal Haiku berpikir dulu | [batas-tunggu-ai](fixes/2026-12-29-batas-tunggu-ai.md) | Aktif di VPS sejak 29 Des 09:24 | `2ffcd49` |
 | 2026-12-29 | TP dan SL terlewat saat harga hanya menyentuh sebentar (trade #24) | [tp-sl-sumbu-terlewat](fixes/2026-12-29-tp-sl-sumbu-terlewat.md) | Aktif di VPS sejak 29 Des 16:05 | `8a3c4ae`, `8ef99f2` |
 | 2026-12-29 | SL dan TP terlewat saat WebSocket MEXC putus | [celah-websocket-putus](fixes/2026-12-29-celah-websocket-putus.md) | Aktif di VPS sejak 29 Des 16:24 | `d29e06e`..`005aa67` |
-| 2026-12-31 | Kunci untung ditolak karena SL sedikit terlalu dekat dengan harga (trade #31) | [kunci-untung-terlalu-dekat](fixes/2026-12-31-kunci-untung-terlalu-dekat.md) | Selesai di branch, belum aktif | `3b628f5` |
+| 2026-12-31 | Kunci untung ditolak karena SL sedikit terlalu dekat dengan harga (trade #31) | [kunci-untung-terlalu-dekat](fixes/2026-12-31-kunci-untung-terlalu-dekat.md) | Selesai di branch, belum aktif | `3b628f5`, `970877d` |

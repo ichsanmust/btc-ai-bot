@@ -1,6 +1,6 @@
 # Kunci untung ditolak karena SL sedikit terlalu dekat
 
-Status: Selesai di branch `fix/kunci-untung-terlalu-dekat` (`3b628f5`), belum aktif
+Status: Selesai di branch `fix/kunci-untung-terlalu-dekat` (`3b628f5`, `970877d`), belum aktif
 
 ## Gejala
 
@@ -30,11 +30,11 @@ AI menghitung jarak dari harga saat dipanggil (49.102 sampai 49.115). Jawabannya
 ## Verifikasi
 
 - Test dengan angka asli #31: gagal sebelum perbaikan, sesudahnya SL menjadi 48.965,4 (mengunci +0,91R sebelum biaya).
-- Test acak 3.000 kasus: setiap SL hasil geseran lolos aturan yang sama dan tidak lebih dekat dari permintaan.
+- Semua test: 1.276 lolos. Test acak 3.000 kasus: setiap SL hasil geseran lolos aturan yang sama dan tidak lebih dekat dari permintaan.
 
 ## Rollback
 
-`git revert 3b628f5`, lalu restart bot.
+`git revert 970877d 3b628f5`, lalu restart bot.
 
 ## Pelajaran
 
