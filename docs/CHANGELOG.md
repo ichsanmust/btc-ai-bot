@@ -33,6 +33,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
+- `ee410b6` AI Perencana berbalik arah saat lonjakan: bila posisinya melawan lonjakan yang baru terdeteksi, posisi itu ditutup lalu bot langsung masuk searah lonjakan. Posisi yang searah dibiarkan, dan bila batas harian sudah habis posisi lama tetap dikelola. Detail: [ikut-lonjakan](superpowers/specs/2026-12-31-ikut-lonjakan-design.md). Deploy: belum
 - `2ee2523` AI Perencana langsung ikut lonjakan harga: begitu rally atau crash besar terdeteksi, kode masuk market searah lonjakan tanpa bertanya ke AI, tanpa TP, dan keluar lewat trailing stop longgar (SL awal 2× ATR, jarak trailing 4× ATR, maksimal 72 jam). Batas harian dan berhenti total −10R tetap berlaku, dan hasilnya tampil terpisah dari skenario AI. Detail: [ikut-lonjakan](superpowers/specs/2026-12-31-ikut-lonjakan-design.md). Deploy: VPS sejak 2026-12-31 09:49 WIB
 - `4174f7f` AI Perencana tidak masuk melawan lonjakan harga selama 4 jam: SHORT ditolak setelah lonjakan naik, LONG setelah lonjakan turun. Diperiksa saat rencana ditulis dan sebelum candle konfirmasi dibaca. Detail: [larangan-lawan-lonjakan](superpowers/specs/2026-12-31-larangan-lawan-lonjakan-design.md). Deploy: VPS sejak 2026-12-31 09:49 WIB
 
