@@ -278,7 +278,9 @@ RULES: tuple[Rule, ...] = (
           lambda: f"SL {_num(risk_guard.SPIKE_SL_ATR)}\u00d7 ATR, trailing {_num(planner.SPIKE_TRAIL_R)}\u00d7 risiko awal",
           "Saat lonjakan terdeteksi di candle 15 menit yang baru tutup, kode langsung masuk market searah lonjakan tanpa "
           "bertanya ke AI dan tanpa TP. SL digeser tiap 5 menit mengikuti harga terbaik. AI tidak mengelola posisi ini. "
-          "Lonjakan saat akun sudah punya posisi dilewati. Batas harian dan berhenti total tetap berlaku.",
+          "Posisi yang melawan lonjakan ditutup dulu lalu berbalik arah, posisi yang searah dibiarkan. Batas harian dan "
+          "berhenti total tetap berlaku: bila sudah habis, posisi lama tetap dikelola dan tidak ada balik arah. "
+          "Bila rugi dari penutupan itu sendiri yang mencapai batas, posisi tetap tertutup tanpa entry baru.",
           covers=("risk_guard.SPIKE_SL_ATR", "planner.SPIKE_TRAIL_R")),
     _code("plan_spike_limits", PLAN, "Batas ikut lonjakan",
           lambda: f"1 entry per arah tiap {_num(planner.SPIKE_EVERY_S / 3600)} jam, paling lama {planner.SPIKE_HOLD_H} jam",

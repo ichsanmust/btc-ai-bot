@@ -4,7 +4,7 @@ import pytest
 from bot.broker import PaperBroker
 from bot.engine import planner as pl
 from bot.engine.spike import RecentSpike
-from bot.models import Trade
+from bot.models import Account, Trade
 from bot.performance import performance_summary
 from bot.settings_store import save_settings
 from bot.web.api import trade_dict
@@ -107,12 +107,65 @@ async def test_a_late_check_does_not_chase_the_spike(rig):
     assert broker.active_trade() is None
 
 
-async def test_a_spike_during_a_position_is_skipped_for_good(rig):
+async def test_a_spike_in_the_direction_of_the_position_is_skipped_for_good(rig):
     r, broker, _, pm, *_ = rig
     t = await enter(rig)
     assert (await go(rig, ts=T0 + 2 * Q)).id == t.id and len(pm.calls) == 1
     broker.close(t.id, PRICE, T0 + 2 * Q + 60)
     assert await go(rig, ts=T0 + 3 * Q) is None
+
+
+@pytest.mark.parametrize("sc, side, want", [(SHORT, "UP", "LONG"), (LONG, "DOWN", "SHORT")])
+async def test_a_position_against_the_spike_is_closed_and_reversed(rig, sc, side, want):
+    r, broker, ag, pm, notifier, *_ = rig
+    old = await enter(rig, sc)
+    asked, sent = len(ag.calls), len(notifier.sent)
+    t = await go(rig, side, ts=T0 + 2 * Q, price=old.fill_price)
+    assert (t.category, t.side) == ("SPIKE", want) and t.id != old.id
+    with r.session_factory() as s:
+        closed = s.get(Trade, old.id)
+        assert closed.status == "CLOSED" and closed.exit_reason == "SPIKE_FLIP" and closed.closed_ts == t.filled_ts
+        assert t.risk_usdt == pytest.approx(s.get(Account, "AIP").balance * 0.01)  # ukuran dari saldo sesudah ditutup
+    assert pm.calls == [] and len(ag.calls) == asked
+    assert "ditutup, melawan lonjakan" in notifier.sent[sent] and "ikut lonjakan" in notifier.sent[sent + 1]
+
+
+async def test_a_spike_trade_is_reversed_by_the_opposite_spike(rig):
+    first = await go(rig)
+    t = await go(rig, "DOWN", ts=T0 + 2 * Q)
+    assert t.id != first.id and (t.category, t.side) == ("SPIKE", "SHORT")
+
+
+async def test_no_reversal_when_a_new_entry_is_not_allowed(rig):
+    """The daily limit is used up: the old position stays and is still managed."""
+    r, broker, _, pm, *_ = rig
+    old = await enter(rig, SHORT)
+    with r.session_factory() as s:
+        save_settings(s, {"planner_max_entries": 1})
+    assert (await go(rig, ts=T0 + 2 * Q, price=old.fill_price)).id == old.id and len(pm.calls) == 1
+
+
+async def test_no_reversal_when_the_check_is_late_or_the_bot_is_off(rig):
+    r, broker, *_, market = rig
+    old = await enter(rig, SHORT)
+    market.spiked = spike(ts=T0 + 2 * Q)
+    await r.on_tick(old.fill_price, T0 + 2 * Q + 600)
+    await r.on_15m_close([], T0 + 2 * Q + 601, old.fill_price)
+    assert broker.active_trade().id == old.id
+    with r.session_factory() as s:
+        save_settings(s, {"planner_enabled": False})
+    assert (await go(rig, ts=T0 + 30 * Q, price=old.fill_price)).id == old.id
+
+
+async def test_a_loss_that_reaches_a_limit_closes_without_a_new_entry(rig):
+    r, broker, ag, pm, notifier, *_ = rig
+    old = await enter(rig, SHORT)
+    with r.session_factory() as s:
+        save_settings(s, {"planner_max_losing_streak": 1})
+    assert await go(rig, ts=T0 + 2 * Q, price=old.fill_price + 200) is None
+    with r.session_factory() as s:
+        assert s.get(Trade, old.id).exit_reason == "SPIKE_FLIP" and s.query(Trade).count() == 1
+    assert any("ditutup, melawan lonjakan" in x for x in notifier.sent)
 
 
 async def test_waiting_scenarios_are_replaced(rig):
