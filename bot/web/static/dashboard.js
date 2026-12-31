@@ -144,7 +144,7 @@ function eventDot(e, t) {
   }
   if (e.kind === "PARTIAL" || e.kind === "SL_MOVED" || e.kind === "TP_RELEASED") {
     const d = e.detail || {};
-    const title = e.kind === "SL_MOVED" ? `SL ${fmtPrice(d.old)} → ${fmtPrice(d.new)}`
+    const title = e.kind === "SL_MOVED" ? `SL ${fmtPrice(d.old)} → ${fmtPrice(d.new)}${d.asked == null ? "" : ` (AI meminta ${fmtPrice(d.asked)}, terlalu dekat dengan harga)`}`
       : e.kind === "TP_RELEASED" ? `lepas TP ${fmtPrice(d.old_tp)}, lalu SL ${fmtPrice(d.old_sl)} → ${fmtPrice(d.new_sl)}`
       : `tutup ${fmtNum(d.qty, 4)} BTC @ ${fmtPrice(e.price)}`;
     return {

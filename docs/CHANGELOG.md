@@ -25,6 +25,12 @@ git log --oneline -- bot/risk_guard.py
 
 ---
 
+## 2026-12-31
+
+### Perbaikan bug
+
+- `3b628f5` SL kunci untung dari AI yang terlalu dekat dengan harga digeser ke jarak minimal 0,3× ATR selama masih mengunci untung, tidak lagi ditolak. Berlaku untuk akun AI dan AI Perencana. Trade #31 kehilangan kunci untung +0,9R karena kurang 9 USDT. Detail: [kunci-untung-terlalu-dekat](superpowers/fixes/2026-12-31-kunci-untung-terlalu-dekat.md). Deploy: belum
+
 ## 2026-12-30
 
 ### Fitur
