@@ -155,6 +155,22 @@ def check_tighten_sl(
     return None
 
 
+def fit_tighten_sl(side: str, entry: float, sl_initial: float, sl_current: float, new_sl: float, price: float,
+                   atr1h: float, emergency: bool) -> tuple[float, Rejection | None]:
+    """The SL to use and why it is refused, if it is. The price moves while the AI answers, so an SL that is only too
+    close is moved away to the minimum distance, as long as it is still allowed there."""
+    def check(sl: float) -> Rejection | None:
+        return check_tighten_sl(side, entry, sl_initial, sl_current, sl, price, atr1h, emergency)
+
+    rejected = check(new_sl)
+    if rejected is None or rejected[0] != "too_close_to_price":
+        return new_sl, rejected
+    gap = TIGHTEN_MIN_ATR * atr1h
+    # dibulatkan ke 0,1 menjauhi harga, supaya jaraknya tidak kurang lagi
+    moved = math.floor((price - gap) * 10) / 10 if side == "LONG" else math.ceil((price + gap) * 10) / 10
+    return (moved, None) if check(moved) is None else (new_sl, rejected)
+
+
 def check_release_tp(
     side: str, entry: float, sl_initial: float, price: float, trail_active: bool
 ) -> Rejection | None:

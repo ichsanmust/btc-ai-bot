@@ -222,11 +222,14 @@ def fmt_closed(trade, balance: float | None = None) -> str:
     return "\n".join(lines)
 
 
-def fmt_manage(trade, decision) -> str:
-    """Aksi Position Manager yang sudah diterima Risk Guard."""
+def fmt_manage(trade, decision, sl: float | None = None) -> str:
+    """Aksi Position Manager yang sudah diterima Risk Guard. `sl`: SL yang dipasang untuk TIGHTEN_SL."""
     act = decision.action
     if act == "TIGHTEN_SL":
-        what = f"SL diperketat ke {_px(decision.new_stop_loss)}"
+        asked = decision.new_stop_loss
+        what = f"SL diperketat ke {_px(asked if sl is None else sl)}"
+        if sl not in (None, asked):
+            what += f" (AI meminta {_px(asked)}, terlalu dekat dengan harga)"
     else:
         what = {"CLOSE_NOW": "ditutup Position Manager", "PARTIAL_CLOSE": "tutup 50%",
                 "RELEASE_TP": "TP dilepas", "ADD": "posisi ditambah"}.get(act, act)

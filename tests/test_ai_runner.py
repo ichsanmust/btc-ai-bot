@@ -1,4 +1,5 @@
 import asyncio
+import json
 import math
 
 import pytest
@@ -10,7 +11,7 @@ from bot.engine import ai_runner as ai_runner_module
 from bot.engine.ai_runner import AIRunner
 from bot.guard_text import format_number
 from bot.market.types import Candle
-from bot.models import Counterfactual, Trade
+from bot.models import Counterfactual, Trade, TradeEvent
 from bot.settings_store import get_state, save_settings
 from tests.conftest import NOW
 
@@ -257,6 +258,20 @@ async def test_tighten_bep_zone_rejected_on_routine_allowed_on_emergency(rig):
     assert pm.calls[-1]["trigger"] == "EMERGENCY_VOLUME"
     assert pm.marks[1002] == ("ACCEPTED", None)
     assert broker.active_trade().sl_current == 100_100
+
+
+async def test_tighten_too_close_is_moved_to_the_minimum_distance(rig, session_factory):
+    """Trade #31: the price moved while the AI answered, so its SL was 9 USDT too close and the profit was not locked."""
+    runner, broker, ea, pm, notifier, *_ = rig
+    t = await open_long(runner, ea)
+    pm.answers.append(manage("TIGHTEN_SL", new_stop_loss=100_860))
+    await runner.on_hour_close(T0 + 3600, 101_000)  # jarak 140, minimal 150
+    assert pm.marks[1001] == ("ACCEPTED", None) and broker.active_trade().sl_current == 100_850
+    with session_factory() as s:
+        ev = s.query(TradeEvent).filter_by(trade_id=t.id, kind="SL_MOVED").one()
+        assert json.loads(ev.detail) == {"old": t.sl_current, "new": 100_850, "asked": 100_860}
+    sent = [m for m in notifier.sent if "SL diperketat" in m]
+    assert len(sent) == 1 and "SL diperketat ke 100,850 (AI meminta 100,860, terlalu dekat dengan harga)" in sent[0]
 
 
 async def test_release_tp_locks_one_r_and_trailing_moves_on_hour_close(rig):

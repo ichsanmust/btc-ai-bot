@@ -351,7 +351,7 @@ function eventText(e) {
   const d = e.detail;
   switch (e.kind) {
     case "FILLED": return `Terisi di ${fmtPrice(e.price)}`;
-    case "SL_MOVED": return `SL ${fmtPrice(d.old)} → ${fmtPrice(d.new)}`;
+    case "SL_MOVED": return `SL ${fmtPrice(d.old)} → ${fmtPrice(d.new)}${d.asked == null ? "" : ` (AI meminta ${fmtPrice(d.asked)}, terlalu dekat dengan harga)`}`;
     case "TP_RELEASED": return `lepas TP ${fmtPrice(d.old_tp)}, lalu SL ${fmtPrice(d.old_sl)} → ${fmtPrice(d.new_sl)}, trailing aktif`;
     case "ADDED": return `${actionLabel(e.kind)} ${fmtNum(d.qty, 4)} BTC di ${fmtPrice(e.price)}, SL dari ${fmtPrice(d.old_sl)} ke ${fmtPrice(d.new_sl)}`;
     case "PARTIAL": return `tutup ${fmtNum(d.qty, 4)} BTC @ ${fmtPrice(e.price)}`;
