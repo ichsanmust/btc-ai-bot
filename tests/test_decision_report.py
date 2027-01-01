@@ -4,11 +4,11 @@ import pytest
 from bot import decision_report as dr
 from bot.broker import FeeConfig
 from bot.decision_report import (BASELINE, H, SKIPPED, Move, Rules, Tape, find_moves, judge_move, judge_scenario, levels,
-                                 run_baseline, summary, update_report)
+                                 run_baseline, by_version, update_report)
 from bot.engine.scenario import ENTERED
 from bot.market.types import Candle
 from bot.models import AIDecision, PlanScenario, ReportMove, ReportTrade, Trade
-from bot.settings_store import BotSettings, get_state, save_settings
+from bot.settings_store import BotSettings, get_state, put_state, save_settings
 
 T0 = 1_797_120_000  # tengah malam UTC
 Q = 900
@@ -251,13 +251,13 @@ async def test_job_stores_each_result_once(world):
     run, mexc, sf = world
     assert await run(T0 + 90 * 60) == 0  # skenario terkonfirmasi, trade-nya belum selesai
     with sf() as s:
-        assert summary(s)["waiting"] == 1
+        assert by_version(s)[0]["waiting"] == 1
     await run(T0 + 6 * H)
     await run(T0 + 7 * H)
     with sf() as s:
         rows = s.query(ReportTrade).filter(ReportTrade.scenario_id.isnot(None)).all()
         assert len(rows) == 1 and rows[0].source == SKIPPED and rows[0].r > 1.9
-        out = summary(s)
+        out = by_version(s)[0]
         assert out["waiting"] == 0 and out["groups"][SKIPPED]["trades"] == 1 and out["verdict"] == "few"
         base = [(b.entry_ts, b.exit_ts) for b in s.query(ReportTrade).filter(ReportTrade.source == BASELINE).order_by(ReportTrade.id)]
         assert len(set(base)) == len(base)
@@ -406,20 +406,20 @@ def test_summary_compares_ai_with_the_baseline(session):
     n = dr.MIN_RESULTS
     session.add_all([rt(ENTERED, 0.5) for _ in range(n)] + [rt(BASELINE, 0.1) for _ in range(n - 1)])
     session.commit()
-    assert summary(session)["verdict"] == "few"
+    assert by_version(session)[0]["verdict"] == "few"
     session.add(rt(BASELINE, 0.1))
     session.commit()
-    out = summary(session)
+    out = by_version(session)[0]
     assert out["verdict"] == "better" and out["groups"][BASELINE]["avg_r"] == pytest.approx(0.1)
     session.add(rt(ENTERED, -20.0))
     session.commit()
-    assert summary(session)["verdict"] == "worse"
+    assert by_version(session)[0]["verdict"] == "worse"
 
 
 def test_summary_counts_discarded_scenarios_like_one_account(session):
     session.add_all([rt(SKIPPED, 1.0, 0, 100), rt(SKIPPED, 1.0, 50, 90), rt(SKIPPED, -1.0, 100, 200), rt(SKIPPED, None)])
     session.commit()
-    out = summary(session)
+    out = by_version(session)[0]
     assert out["groups"][SKIPPED]["trades"] == 2 and out["groups"][SKIPPED]["avg_r"] == 0 and out["no_entry"] == 1
 
 
@@ -428,7 +428,7 @@ def test_summary_lists_moves_with_the_live_result_of_the_trade(session):
     session.add_all([ReportMove(ts=T0, start_ts=T0, side="SHORT", pct=-4.1, kind="SLOW", result="CAUGHT", trade_id=7),
                      ReportMove(ts=T0 + 60, start_ts=T0, side="LONG", pct=4.0, kind="SLOW", result="MISSED", reason="tidak ada skenario")])
     session.commit()
-    out = summary(session)
+    out = by_version(session)[0]
     assert (out["moves_total"], out["moves_caught"]) == (2, 1)
     assert [m["side"] for m in out["moves"]] == ["LONG", "SHORT"] and out["moves"][1]["r"] is None
 
@@ -455,7 +455,7 @@ def test_two_directions_at_one_close_keep_the_larger():
 def test_a_scenario_rewritten_and_then_entered_counts_once(session):
     session.add_all([rt(ENTERED, 1.9, 8, 500), rt(SKIPPED, 1.9, 0, 500), rt(SKIPPED, -1.0, 600, 700)])
     session.commit()
-    assert summary(session)["groups"][SKIPPED] == {"trades": 1, "win_rate": 0.0, "avg_r": -1.0}
+    assert by_version(session)[0]["groups"][SKIPPED] == {"trades": 1, "win_rate": 0.0, "avg_r": -1.0}
 
 
 def test_summary_shows_a_fast_move_inside_a_long_one_once(session):
@@ -463,8 +463,37 @@ def test_summary_shows_a_fast_move_inside_a_long_one_once(session):
                      ReportMove(ts=T0 + 9 * H, start_ts=T0, side="LONG", pct=4.2, kind="SLOW", result="CAUGHT"),
                      ReportMove(ts=T0 + 2 * H, start_ts=T0, side="SHORT", pct=-1.0, kind="FAST", result="MISSED")])
     session.commit()
-    out = summary(session)
+    out = by_version(session)[0]
     assert out["moves_total"] == 2 and [m["side"] for m in out["moves"]] == ["LONG", "SHORT"] and out["moves_caught"] == 1
+
+
+def test_each_version_has_its_own_report(session):
+    """Skenario ikut versi yang menulisnya, juga bila selesai atau masuk sesudah versi berikutnya dimulai."""
+    start = T0 + 100
+    put_state(session, "planner_versions", [start])
+    rows = [scen(id=1, ts=T0, state="ENTERED"), scen(id=2, ts=start, state="ENTERED"), scen(id=3, ts=start - 1, state="EXPIRED"),
+            scen(id=4, ts=start + 5, state="EXPIRED")]
+    session.add_all(rows + [
+        rt(ENTERED, -1.0, 200, 300, scenario_id=1), rt(ENTERED, 2.0, 400, 500, scenario_id=2),
+        rt(SKIPPED, 1.0, 600, 700, scenario_id=3), rt(BASELINE, 0.5), rt(BASELINE, None),
+        ReportMove(ts=start - 1, start_ts=T0, side="LONG", pct=4.0, kind="SLOW", result="CAUGHT"),
+        ReportMove(ts=start + 50, start_ts=T0, side="LONG", pct=5.0, kind="SLOW", result="MISSED")])
+    session.commit()
+    new, old = by_version(session)
+    assert [(x["version"], x["since"]) for x in (new, old)] == [(2, start), (1, None)]
+    count = lambda d: [d["groups"][k]["trades"] for k in (ENTERED, SKIPPED, BASELINE)]  # noqa: E731
+    assert count(new) == [1, 0, 0] and new["groups"][ENTERED]["avg_r"] == 2.0 and new["waiting"] == 1
+    assert count(old) == [1, 1, 1] and old["groups"][ENTERED]["avg_r"] == -1.0 and old["waiting"] == 0
+    assert (new["moves_total"], new["moves_caught"], old["moves_total"], old["moves_caught"]) == (1, 0, 1, 1)
+
+
+def test_a_new_version_starts_empty(session):
+    session.add(rt(ENTERED, -1.0))
+    put_state(session, "planner_versions", [T0 + 100])
+    session.commit()
+    new, old = by_version(session)
+    assert new["verdict"] == "few" and new["groups"][ENTERED] == {"trades": 0, "win_rate": old["groups"][SKIPPED]["win_rate"], "avg_r": None}
+    assert new["moves"] == [] and old["groups"][ENTERED]["trades"] == 1
 
 
 # ---- temuan review ----------------------------------------------------------------------------------------

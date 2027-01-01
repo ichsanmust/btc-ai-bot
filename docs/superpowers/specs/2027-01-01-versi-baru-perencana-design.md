@@ -13,7 +13,7 @@ Pemilik ingin terus menyetel AI Perencana sampai bagus. Batas berhenti total −
 - Ditolak bila versi yang berjalan belum punya trade, supaya tekan dua kali tidak membuat versi kosong. Halaman yang masih menampilkan versi lama (misalnya di perangkat lain) juga ditolak.
 - Performa menampilkan tabel **Hasil per versi** begitu ada lebih dari satu versi.
 
-Rapor keputusan (simulasi) tetap dihitung sejak akun dibuat. Alasan "berhenti total" pada rally atau crash di rapor itu memakai versi yang berjalan saat geraknya terjadi.
+Rapor keputusan (simulasi) dihitung per versi sejak perubahan pemilik 1 Jan 2027 (awalnya sejak akun dibuat): yang tampil versi sekarang, versi lama bisa dipilih. Skenario ikut versi yang menulisnya. Alasan "berhenti total" pada rally atau crash di rapor itu memakai versi yang berjalan saat geraknya terjadi.
 
 ## Cara yang dipertimbangkan
 1. **Daftar waktu mulai di `bot_state`** (dipilih): tanpa perubahan tabel, versi sebuah trade dihitung dari waktu dibuatnya.

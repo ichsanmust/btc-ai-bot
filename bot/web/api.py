@@ -529,7 +529,7 @@ def _period_id(s, period: str) -> int | None:
 async def get_performance(request: Request, period: str = "current"):
     with request.app.state.session_factory() as s:
         out = performance_summary(s, _period_id(s, period))
-        out["planner"]["decisions"] = decision_report.summary(s)
+        out["planner"]["decisions"] = decision_report.by_version(s)
         return out
 
 

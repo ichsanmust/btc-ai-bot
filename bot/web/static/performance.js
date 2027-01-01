@@ -9,7 +9,7 @@ const ACCOUNT_KEY = "btcbot.account";  // sama dengan Dashboard dan Proses
 
 const $ = (id) => document.getElementById(id);
 const curve = createLineChart($("curve"));
-const view = { periods: [], token: 0, mode: "r", perf: null, equity: null, key: "current",
+const view = { periods: [], token: 0, mode: "r", perf: null, equity: null, key: "current", version: null,
   account: localStorage.getItem(ACCOUNT_KEY) === "AIP" ? "AIP" : "AI" };
 
 function kv(rows) {
@@ -217,7 +217,19 @@ function renderDecisions(d) {
     ...notes.map((text) => el("p", { class: "note", text })),
     el("h4", { text: d.moves_total ? `Rally dan crash, tertangkap ${d.moves_caught} dari ${d.moves_total}` : "Rally dan crash" }),
     moves.length ? el("ul", { class: "moves" }, moves)
-      : el("p", { class: "note", text: "Belum ada gerak besar sejak AI Perencana menyala. Gerak baru muncul 4 jam setelah terdeteksi." }));
+      : el("p", { class: "note", text: "Belum ada gerak besar di versi ini. Gerak baru muncul 4 jam setelah terdeteksi." }));
+}
+
+/** Pilihan versi, terbaru di atas dan terpilih sejak awal. Tersembunyi selama baru ada satu versi. */
+function renderDecisionVersions(reports) {
+  const shown = reports.find((d) => d.version === view.version) ?? reports[0];
+  const pick = $("decisions-version");
+  pick.replaceChildren(...reports.map((d) => el("option", { value: String(d.version),
+    text: `Versi ${d.version}, sejak ${d.since ? fmtWib(d.since, true) : "awal"}` })));
+  pick.value = String(shown.version);
+  pick.hidden = reports.length < 2;
+  $("decisions-note").textContent = reports.length < 2 ? "simulasi, sejak akun dibuat" : "simulasi";
+  renderDecisions(shown);
 }
 
 function renderLlm(l) {
@@ -246,7 +258,7 @@ function renderAccount() {
   $("versions-card").hidden = !planner || !(view.perf?.planner.report.versions.length > 1);
   if (!view.perf) return;
   if (planner) {
-    renderDecisions(view.perf.planner.decisions);
+    renderDecisionVersions(view.perf.planner.decisions);
     renderVersions(view.perf.planner.report.versions);
   }
   const d = planner ? view.perf.planner : view.perf;
@@ -261,6 +273,10 @@ $("acct").addEventListener("click", (ev) => {
   view.account = btn.dataset.account;
   localStorage.setItem(ACCOUNT_KEY, view.account);
   renderAccount();
+});
+$("decisions-version").addEventListener("change", (ev) => {
+  view.version = Number(ev.target.value);
+  renderDecisionVersions(view.perf.planner.decisions);
 });
 renderAccount();
 
