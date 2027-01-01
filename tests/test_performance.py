@@ -336,7 +336,7 @@ def test_report_planner_counts_since_the_account_exists_and_compares_with_ai(ses
     filled_trade(session, -1.0, account="AIP", category="PLAN", created_ts=NOW, period_id=1)
     filled_trade(session, 3.0, account="AIP", category="PLAN", created_ts=NOW + 900, period_id=2)
     rep = performance_summary(session, 2)["planner"]["report"]
-    assert (rep["trades"], rep["target_trades"], rep["total_r"], rep["stop_r"]) == (2, 30, 2.0, -10.0)
+    assert (rep["trades"], rep["target_trades"], rep["total_r"]) == (2, 30, 2.0)
     assert rep["verdict"] == "few"
     assert rep["peer_trades"] == 1 and rep["peer_avg_r_mexc"] == pytest.approx(0.5 - 0.1604)
     for i in range(28):
@@ -353,10 +353,12 @@ def test_report_planner_without_ai_trades_cannot_be_compared(session):
     assert rep["verdict"] == "no_peer" and rep["peer_avg_r_mexc"] is None
 
 
-def test_report_planner_stops_at_the_total_limit(session):
-    for i in range(10):
-        filled_trade(session, -1.0, account="AIP", category="PLAN", created_ts=NOW + i)
-    assert performance_summary(session, None)["planner"]["report"]["verdict"] == "stopped"
+def test_report_planner_shows_old_spike_trades_in_its_versions_only(session):
+    filled_trade(session, 1.0, account="AIP", category="PLAN", created_ts=NOW)
+    filled_trade(session, -3.0, account="AIP", category="SPIKE", created_ts=NOW + 5)
+    rep = performance_summary(session, None)["planner"]["report"]
+    assert (rep["trades"], rep["total_r"]) == (1, 1.0)
+    assert (rep["versions"][0]["trades"], rep["versions"][0]["total_r"]) == (2, -2.0)
 
 
 def test_report_without_events_has_no_mexc_average(session):

@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session, defer
 from bot import planner_versions
 from bot.daily_brake import DayState, brakes_block, load_day_state
 from bot.ai.agents import NO_DATA_MODEL, NOT_LLM
+from bot.engine import follow, scenario
 from bot.engine import planner as plan
-from bot.engine import scenario
 from bot.models import FOLLOW_CATEGORIES, AIDecision, Trade
 from bot.settings_store import BotSettings, load_settings
 from bot.timeutil import fmt_wib, next_boundary, wib_day_start
@@ -53,18 +53,17 @@ def _llm_today(s: Session, now: int) -> dict:
 
 
 # ---- AI Perencana (akun AIP); `planner` None bila bot jalan tanpanya ---------------------------
-def planner_version(s: Session) -> dict:
+def version_info(s: Session, account: str = "AIP") -> dict:
     """Versi yang berjalan dan jumlah trade yang dibuat di dalamnya."""
-    number, start = planner_versions.current(s)
-    n = s.query(func.count(Trade.id)).filter(Trade.account == planner_versions.ACCOUNT, Trade.created_ts >= start).scalar()
-    return {"number": number, "started_ts": start or None, "trades": n}
+    number, start = planner_versions.current(s, account)
+    return {"number": number, "started_ts": start or None, "trades": planner_versions.trades_made(s, account)}
 
 
 def planner_info(s: Session, planner, now: int) -> dict:
     settings = load_settings(s)
     return {"enabled": planner is not None and settings.bot_enabled and settings.planner_enabled,
             "switched_on": settings.planner_enabled,
-            "version": planner_version(s),
+            "version": version_info(s),
             "scenarios": [] if planner is None else planner.scenario_list(now)}
 
 
@@ -73,17 +72,15 @@ def planner_day(s: Session, planner, now: int) -> tuple[BotSettings, DayState]:
     return plan.account_settings(load_settings(s)), load_day_state(s, "AIP", now)
 
 
-def planner_total(planner) -> float:
-    return 0.0 if planner is None else planner._results()[1]
+def _brake_text(day: DayState, settings: BotSettings, now: int, category: str) -> str | None:
+    brake = brakes_block(day, settings, now, category)
+    return None if brake is None else f"Daily Brake: {BRAKE_LABEL.get(brake[0], brake[0])}"
 
 
 def planner_blocked(s: Session, planner, now: int) -> str | None:
     """Kenapa AI Perencana tidak boleh membuka posisi baru, atau None."""
-    if planner_total(planner) <= plan.STOP_TOTAL_R:
-        return f"Berhenti total: total hasil sudah mencapai {plan.STOP_TOTAL_R:g}R"
     settings, day = planner_day(s, planner, now)
-    brake = brakes_block(day, settings, now, plan.CATEGORY)
-    return None if brake is None else f"Daily Brake: {BRAKE_LABEL.get(brake[0], brake[0])}"
+    return _brake_text(day, settings, now, plan.CATEGORY)
 
 
 def planner_next_ts(planner, trade, now: int) -> int:
@@ -100,7 +97,7 @@ def _planner_status(s: Session, runner, now: int) -> dict:
     if planner is not None and (info["enabled"] or trade is not None):
         next_ts = planner_next_ts(planner, trade, now)
     if trade is not None:
-        note = (f"mengikuti {plan.FOLLOW_TEXT[trade.category]} dengan trailing stop, {trade.side} #{trade.id}"
+        note = (f"mengikuti {follow.FOLLOW_TEXT[trade.category]} dengan trailing stop, {trade.side} #{trade.id}"
                 if trade.category in FOLLOW_CATEGORIES
                 else f"menjaga posisi {trade.side} #{trade.id}")
     elif not info["switched_on"]:
@@ -117,6 +114,44 @@ def _planner_status(s: Session, runner, now: int) -> dict:
         note = "menunggu rencana berikutnya"
     return {"enabled": info["enabled"], "switched_on": info["switched_on"], "next_ts": next_ts, "note": note,
             "ai_busy": None if planner is None else planner.current}
+
+
+# ---- Lonjakan (akun SPK), tanpa AI ---------------------------------------------------------------
+def spike_info(s: Session, runner) -> dict:
+    settings = load_settings(s)
+    return {"enabled": getattr(runner, "follow", None) is not None and settings.bot_enabled and settings.spike_enabled,
+            "switched_on": settings.spike_enabled, "version": version_info(s, follow.ACCOUNT)}
+
+
+def spike_day(s: Session, now: int) -> tuple[BotSettings, DayState]:
+    return follow.account_settings(load_settings(s)), load_day_state(s, follow.ACCOUNT, now)
+
+
+def spike_blocked(s: Session, now: int) -> str | None:
+    settings, day = spike_day(s, now)
+    return _brake_text(day, settings, now, follow.SPIKE_CATEGORY)
+
+
+def spike_trade(runner) -> Trade | None:
+    return None if getattr(runner, "follow", None) is None else runner.follow_broker.active_trade()
+
+
+def _spike_status(s: Session, runner, now: int) -> dict:
+    info, trade = spike_info(s, runner), spike_trade(runner)
+    if trade is not None:
+        note = f"mengikuti {follow.FOLLOW_TEXT[trade.category]} dengan trailing stop, {trade.side} #{trade.id}"
+    elif not info["switched_on"]:
+        note = "belum dinyalakan"
+    elif getattr(runner, "follow", None) is None:
+        note = "tidak tersedia"
+    elif not info["enabled"]:
+        note = "bot nonaktif"
+    elif (blocked := spike_blocked(s, now)) is not None:
+        note = f"entry ditahan. {blocked}"
+    else:
+        note = "menunggu lonjakan atau tembus volume kuat"
+    return {"enabled": info["enabled"], "switched_on": info["switched_on"], "note": note,
+            "next_ts": next_boundary(now, scenario.CANDLE_S, PLAN_DELAY) if info["enabled"] or trade is not None else None}
 
 
 def build_status(s: Session, runner, now: int) -> dict:
@@ -179,4 +214,5 @@ def build_status(s: Session, runner, now: int) -> dict:
         "last": {agent: _last_decision(s, agent) for agent in AGENTS},
         "llm_today": _llm_today(s, now),
         "planner": _planner_status(s, runner, now),
+        "spike": _spike_status(s, runner, now),
     }

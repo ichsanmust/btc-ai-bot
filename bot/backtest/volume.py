@@ -12,7 +12,8 @@ from bot.backtest.metrics import summarize
 from bot.backtest.sim import SimBroker
 from bot.broker import FeeConfig
 from bot.engine.breakout import H, RANGE_BARS, breakout
-from bot.engine.planner import SPIKE_EVERY_S, SPIKE_HOLD_H, SPIKE_TRAIL_R
+from bot.engine.follow import SPIKE_EVERY_S, SPIKE_HOLD_H
+from bot.engine.pair import SPIKE_TRAIL_R
 from bot.market.context import VOLUME_AVG_BARS
 from bot.replay.data import tick_path
 from bot.risk_guard import check_spike_entry

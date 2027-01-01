@@ -16,6 +16,7 @@ RR_TOLERANCE = 0.01
 SL_MIN_ATR = 0.5          # entry SL distance bounds, in ATR 1h
 SL_MAX_ATR = 3
 SPIKE_SL_ATR = 2.0  # SL awal entry ikut lonjakan
+RISK_MIN_PCT = 0.1           # sisa batas risiko gabungan di bawah ini: entry ditolak
 TIGHTEN_MIN_ATR = 0.3     # tightened SL at least this far from price, in ATR 1h
 MARKET_BAND_ATR = 0.1      # entry within this distance of price fills MARKET, in ATR 1h
 BEP_MIN_R = 0.5           # routine tighten must lock more than this many R
@@ -258,6 +259,23 @@ def check_plan_entry(sc: Scenario, price: float, atr1h: float, equity: float, s:
         if rejected is not None:
             return _reject(rejected[0], **rejected[1])
     return r
+
+
+def open_risk_pct(t: Trade | None, balance: float) -> float:
+    """What the account loses when the current SL is hit, in % of its balance, before fees and slippage. 0 once the SL
+    is at the entry or better."""
+    if t is None:
+        return 0.0
+    if balance <= 0:
+        return float("inf")
+    d, entry = (1 if t.side == "LONG" else -1), t.entry_price if t.fill_price is None else t.fill_price
+    return max(0.0, d * (entry - t.sl_current) * t.qty_open / balance * 100)
+
+
+def entry_risk_pct(own: float, other: float, limit: float) -> float | None:
+    """Risk of a new position next to the `other` account's open risk, or None when too little is left."""
+    left = round(limit - other, 6)
+    return min(own, left) if left >= RISK_MIN_PCT else None
 
 
 def check_spike_entry(side: str, price: float, atr1h: float, equity: float, s: BotSettings, mmr: float,

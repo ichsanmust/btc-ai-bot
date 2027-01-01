@@ -26,7 +26,8 @@ from bot.events import activity
 from bot.ai.agents import TREND_FILTER_MODEL
 from bot.engine import scenario
 from bot.engine.ai_runner import without_unused_tp
-from bot.engine.planner import NAME as PLANNER, STOP_TOTAL_R, describe
+from bot.engine.follow import NAME as SPIKE
+from bot.engine.planner import NAME as PLANNER, describe
 from bot.market.feed import STEP, TF
 from bot.models import (FOLLOW_CATEGORIES, Account, AIDecision, Counterfactual, EquitySnapshot, PaperPeriod, PlanScenario, Trade,
                         TradeEvent)
@@ -34,7 +35,7 @@ from bot.performance import account_flows, performance_summary, period_bounds
 from bot.settings_store import (PeriodBlocked, current_period, get_state, load_settings, save_settings)
 from bot.timeutil import fmt_wib, wib_day_start
 from bot.web.process import build_process
-from bot.web.status import NO_AI_TEXT, build_status, planner_day, planner_info, planner_total, planner_version
+from bot.web.status import NO_AI_TEXT, build_status, planner_day, planner_info, spike_day, spike_info, version_info
 
 log = logging.getLogger(__name__)
 
@@ -266,7 +267,7 @@ async def get_health(request: Request):
 
 
 # ---- dashboard -----------------------------------------------------------------
-ACCOUNTS = ("AI", "AIP", "T1", "T1L")  # AIP = AI Perencana, T1L = T1-LONG (T1 tanpa short)
+ACCOUNTS = ("AI", "AIP", "SPK", "T1", "T1L")  # AIP = AI Perencana, SPK = Lonjakan, T1L = T1-LONG (T1 tanpa short)
 
 def _position(s, runner, account: str, price: float | None) -> dict | None:
     t = (s.query(Trade).filter(Trade.account == account, Trade.status.in_(ACTIVE))
@@ -276,7 +277,8 @@ def _position(s, runner, account: str, price: float | None) -> dict | None:
     d = trade_dict(t)
     d["unrealized_r"] = None
     if runner is not None and price is not None and t.status == "OPEN":
-        broker = {"AI": runner.ai_broker, "AIP": getattr(runner, "planner_broker", None), "T1": runner.t1_broker,
+        broker = {"AI": runner.ai_broker, "AIP": getattr(runner, "planner_broker", None),
+                  "SPK": getattr(runner, "follow_broker", None), "T1": runner.t1_broker,
                   "T1L": getattr(runner, "t1l_broker", None)}.get(account)
         if broker is not None:
             d["unrealized_r"] = broker.unrealized_r(t, price)
@@ -294,13 +296,11 @@ def _brakes(settings, day, now: int) -> dict:
 
 
 def _all_brakes(s, runner, now: int) -> dict:
-    """Daily Brake per akun AI; AI Perencana punya batas sendiri dan berhenti total."""
-    planner = getattr(runner, "planner", None)
-    total = planner_total(planner)
+    """Daily Brake per akun, masing-masing dengan batas dan hitungannya sendiri."""
     return {
         "AI": _brakes(load_settings(s), load_day_state(s, "AI", now), now),
-        "AIP": _brakes(*planner_day(s, planner, now), now) | {
-            "stopped": total <= STOP_TOTAL_R, "total_r": total, "stop_total_r": STOP_TOTAL_R},
+        "AIP": _brakes(*planner_day(s, getattr(runner, "planner", None), now), now),
+        "SPK": _brakes(*spike_day(s, now), now),
     }
 
 
@@ -324,6 +324,7 @@ async def get_state_(request: Request):
             "t1l_arm": get_state(s, "t1l_arm"),
             "brakes": _all_brakes(s, runner, now),
             "planner": planner_info(s, getattr(runner, "planner", None), now),
+            "spike": spike_info(s, runner),
         }
 
 
@@ -335,7 +336,7 @@ async def get_status(request: Request):
 
 
 @router.get("/process", dependencies=authed)
-async def get_process(request: Request, account: Literal["AI", "AIP"] = "AI"):
+async def get_process(request: Request, account: Literal["AI", "AIP", "SPK"] = "AI"):
     st = request.app.state
     with st.session_factory() as s:
         return build_process(s, st.runner, _now(), account)
@@ -378,7 +379,7 @@ def _marker_kind(kind: str) -> str:
 
 
 @router.get("/markers", dependencies=authed)
-async def get_markers(request: Request, start: int, end: int, account: Literal["AI", "AIP", "T1", "T1L"] = "AI"):
+async def get_markers(request: Request, start: int, end: int, account: Literal["AI", "AIP", "SPK", "T1", "T1L"] = "AI"):
     with request.app.state.session_factory() as s:
         rows = (s.query(TradeEvent, Trade).join(Trade, Trade.id == TradeEvent.trade_id)
                 .filter(Trade.account == account, TradeEvent.ts >= start, TradeEvent.ts <= end)
@@ -412,7 +413,7 @@ async def get_activity(request: Request, limit: int = Query(50, ge=1, le=200)):
 
 # ---- audit -------------------------------------------------------------------
 @router.get("/trades", dependencies=authed)
-async def get_trades(request: Request, account: Literal["AI", "AIP", "T1", "T1L"] | None = None,
+async def get_trades(request: Request, account: Literal["AI", "AIP", "SPK", "T1", "T1L"] | None = None,
                      category: str | None = None,
                      outcome: Literal["win", "loss"] | None = None, start: int | None = None,
                      end: int | None = None, period: int | None = None, before: int | None = None,
@@ -560,12 +561,12 @@ async def get_periods(request: Request):
                 for p in s.query(PaperPeriod).order_by(PaperPeriod.id.desc())]
 
 
-ACCOUNT_NAMES = {"AI": "AI", "AIP": PLANNER, "T1": "T1", "T1L": "T1-LONG"}
+ACCOUNT_NAMES = {"AI": "AI", "AIP": PLANNER, "SPK": SPIKE, "T1": "T1", "T1L": "T1-LONG"}
 
 
 @router.post("/periods", dependencies=mutating, status_code=201)
 async def post_period(request: Request, body: PeriodBody):
-    """Mulai bersama: tutup semua posisi dan order di harga live, lalu periode baru untuk keempat akun. Halaman yang
+    """Mulai bersama: tutup semua posisi dan order di harga live, lalu periode baru untuk semua akun. Halaman yang
     masih menampilkan periode lama ditolak."""
     st = request.app.state
 
@@ -589,13 +590,12 @@ async def post_period(request: Request, body: PeriodBody):
     with st.session_factory() as s:
         equity = load_settings(s).paper_start_equity
     lines = [f"Periode paper #{out['id']} dimulai dari web",
-             f"Saldo AI, {PLANNER}, T1, dan T1-LONG kembali ke {format_number(equity)} USDT. Daily Brake dihitung dari awal."]
+             f"Saldo AI, {PLANNER}, {SPIKE}, T1, dan T1-LONG kembali ke {format_number(equity)} USDT. Daily Brake dihitung dari awal."]
     for x in out["ended"]:
         what = f"{ACCOUNT_NAMES[x['account']]} {x['side']} #{x['trade_id']}"
         lines.append(f"{what}: order dibatalkan" if x["r"] is None
                      else f"{what}: ditutup, " + f"{x['r']:+.2f}R".replace("-", "\u2212"))
-    if out["version"] is not None:
-        lines.append(f"{PLANNER} versi {out['version']} dimulai.")
+    lines += [f"{ACCOUNT_NAMES[a]} versi {n} dimulai." for a, n in out["versions"].items()]
     text = "\n".join(lines)
     st.hub.publish("activity", activity("Paper Broker", text, now, "warn"))
     try:
@@ -626,8 +626,8 @@ async def _ai_trade(request: Request, trade_id: int):
         if t is None:
             raise HTTPException(404, "trade tidak ditemukan")
         account = t.account
-    if account not in ("AI", "AIP") or (runner is not None and account not in runner.ai_engines()):
-        raise HTTPException(409, "hanya posisi AI yang bisa diubah manual")
+    if account not in AI_ACCOUNTS or (runner is not None and account not in runner.ai_engines()):
+        raise HTTPException(409, "hanya posisi AI, AI Perencana, dan Lonjakan yang bisa diubah manual")
     if runner is None or runner.price is None or not runner.synced():
         raise HTTPException(409, NO_LIVE_PRICE)
     await _live_price(runner)
@@ -657,16 +657,16 @@ async def post_trade_cancel(request: Request, trade_id: int):
 BRAKE_RESET_TEXT = {
     "AI": "Daily Brake AI di-reset dari web\nEntry, rugi berturut, rugi harian, dan cooldown SL dihitung ulang dari "
           "sekarang.",
-    "AIP": f"Daily Brake {PLANNER} di-reset dari web\nEntry, rugi berturut, dan rugi harian dihitung ulang dari "
-           f"sekarang. Berhenti total {STOP_TOTAL_R:g}R tidak ikut di-reset.",
+    **{a: f"Daily Brake {name} di-reset dari web\nEntry, rugi berturut, dan rugi harian dihitung ulang dari sekarang."
+       for a, name in (("AIP", PLANNER), ("SPK", SPIKE))},
 }
 
 
 @router.post("/brakes/reset", dependencies=mutating)
 async def post_brakes_reset(request: Request, account: str):
-    """Satu akun saja; akun AI yang lain tidak berubah."""
+    """Satu akun saja; akun yang lain tidak berubah."""
     if account not in AI_ACCOUNTS:
-        raise HTTPException(422, "account: harus AI atau AIP")
+        raise HTTPException(422, "account: harus AI, AIP, atau SPK")
     st = request.app.state
     now = _now()
     with st.session_factory() as s:
@@ -680,31 +680,30 @@ async def post_brakes_reset(request: Request, account: str):
     return brakes
 
 
-@router.post("/planner/version", dependencies=mutating, status_code=201)
-async def post_planner_version(request: Request, body: VersionBody):
-    """Mulai versi baru AI Perencana: berhenti total dan rapornya dihitung lagi dari nol. Halaman yang masih
+@router.post("/versions", dependencies=mutating, status_code=201)
+async def post_version(request: Request, body: VersionBody, account: Literal["AIP", "SPK"]):
+    """Mulai versi baru AI Perencana atau Lonjakan: hasil dan rapornya dihitung lagi dari nol. Halaman yang masih
     menampilkan versi lama ditolak."""
     st = request.app.state
-    now = _now()
+    now, name = _now(), ACCOUNT_NAMES[account]
     with st.session_factory() as s:
-        running = planner_versions.current(s)[0]
+        running = planner_versions.current(s, account)[0]
         if body.number != running:
             raise HTTPException(409, f"sekarang sudah versi {running}")
-        trades, total = planner_versions.results(s)
+        trades, total = planner_versions.results(s, account)
         try:
-            number = planner_versions.start_new_version(s, now)
+            number = planner_versions.start_new_version(s, now, account=account)
         except planner_versions.VersionEmpty as e:
             raise HTTPException(409, str(e)) from None
-        out = planner_version(s)
+        out = version_info(s, account)
     total_text = f"{total:+.2f}".replace("-", "\u2212")
-    text = (f"{PLANNER} versi {number} dimulai dari web\nBerhenti total {STOP_TOTAL_R:g}R dihitung lagi dari 0. "
-            f"Versi {number - 1}: {trades} trade, {total_text}R. Posisi yang masih terbuka tetap dijaga dan hasilnya "
-            f"masuk versi {number - 1}.")
-    st.hub.publish("activity", activity(PLANNER, text, now, "warn", account="AIP"))
+    text = (f"{name} versi {number} dimulai dari web\nVersi {number - 1}: {trades} trade, {total_text}R. Posisi yang "
+            f"masih terbuka tetap dijaga dan hasilnya masuk versi {number - 1}.")
+    st.hub.publish("activity", activity(name, text, now, "warn", account=account))
     try:
         await st.runner.notifier.send(text)
     except Exception:  # Telegram trouble must not fail the new version
-        log.warning("planner version notice failed", exc_info=True)
+        log.warning("version notice failed", exc_info=True)
     return out
 
 

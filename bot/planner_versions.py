@@ -1,5 +1,5 @@
-"""Versi AI Perencana: pemilik memulai versi baru setelah mengubah caranya. Berhenti total dan rapor dihitung lagi dari
-nol; trade lama, saldo, Daily Brake, dan akun lain tidak berubah. Trade ikut versi yang berjalan saat trade itu dibuat."""
+"""Versi AI Perencana dan Lonjakan: pemilik memulai versi baru setelah mengubah cara akun itu. Hanya memisahkan hasil
+dan rapor; trade lama, saldo, Daily Brake, dan akun lain tidak berubah. Trade ikut versi yang berjalan saat dibuat."""
 from __future__ import annotations
 
 from sqlalchemy import func
@@ -9,23 +9,35 @@ from bot.models import Trade
 from bot.settings_store import get_state, put_state
 
 ACCOUNT = "AIP"
-STARTS = "planner_versions"  # bot_state: waktu mulai versi 2 dan seterusnya; versi 1 mulai saat akun dibuat
-STOP_NOTIFIED = "planner_stop_notified"      # bot_state: sudah dikabarkan untuk versi yang berjalan
-REVIEW_NOTIFIED = "planner_review_notified"
+_PREFIX = {"AIP": "planner", "SPK": "spike"}  # awalan kunci bot_state
 
 
 class VersionEmpty(Exception):
     pass
 
 
-def starts(session: Session) -> list[int]:
+def starts_key(account: str = ACCOUNT) -> str:
+    """bot_state: when versions 2 and up started; version 1 started with the account."""
+    return f"{_PREFIX[account]}_versions"
+
+
+def warn_key(account: str = ACCOUNT) -> str:
+    """bot_state: the running version's total loss was announced."""
+    return f"{_PREFIX[account]}_warn_notified"
+
+
+def review_key(account: str = ACCOUNT) -> str:
+    return f"{_PREFIX[account]}_review_notified"
+
+
+def starts(session: Session, account: str = ACCOUNT) -> list[int]:
     """Start of every version, oldest first."""
-    return [0, *(get_state(session, STARTS) or [])]
+    return [0, *(get_state(session, starts_key(account)) or [])]
 
 
-def current(session: Session) -> tuple[int, int]:
+def current(session: Session, account: str = ACCOUNT) -> tuple[int, int]:
     """(number, start) of the running version."""
-    all_starts = starts(session)
+    all_starts = starts(session, account)
     return len(all_starts), all_starts[-1]
 
 
@@ -34,22 +46,28 @@ def start_at(all_starts: list[int], ts: int) -> int:
     return max(x for x in all_starts if x <= ts)
 
 
-def results(session: Session) -> tuple[int, float]:
+def results(session: Session, account: str = ACCOUNT) -> tuple[int, float]:
     """(closed trades, their total R) of the running version."""
     n, total = (session.query(func.count(Trade.id), func.sum(Trade.r_multiple))
-                .filter(Trade.account == ACCOUNT, Trade.status == "CLOSED", Trade.created_ts >= starts(session)[-1]).one())
+                .filter(Trade.account == account, Trade.status == "CLOSED",
+                        Trade.created_ts >= starts(session, account)[-1]).one())
     return n, round(total or 0.0, 6)
 
 
-def start_new_version(session: Session, now: int, commit: bool = True) -> int:
+def trades_made(session: Session, account: str = ACCOUNT) -> int:
+    """Trades of the running version, also the open one."""
+    return session.query(func.count(Trade.id)).filter(
+        Trade.account == account, Trade.created_ts >= starts(session, account)[-1]).scalar()
+
+
+def start_new_version(session: Session, now: int, commit: bool = True, account: str = ACCOUNT) -> int:
     """The new number. Refused while the running version has no trade: nothing to keep apart, or a second click."""
-    all_starts = starts(session)
-    used = session.query(func.count(Trade.id)).filter(Trade.account == ACCOUNT, Trade.created_ts >= all_starts[-1]).scalar()
-    if not used:
+    all_starts = starts(session, account)
+    if not trades_made(session, account):
         raise VersionEmpty(f"versi {len(all_starts)} belum punya trade")
-    for key in (STOP_NOTIFIED, REVIEW_NOTIFIED):
+    for key in (warn_key(account), review_key(account)):
         put_state(session, key, None)
-    put_state(session, STARTS, [*all_starts[1:], now])
+    put_state(session, starts_key(account), [*all_starts[1:], now])
     if commit:
         session.commit()
     return len(all_starts) + 1

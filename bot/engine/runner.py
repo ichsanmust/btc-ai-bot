@@ -14,6 +14,7 @@ from bot import env_settings, planner_versions, rules
 from bot.broker import BrokerEvent, FeeConfig, PaperBroker
 from bot.engine import scenario
 from bot.engine.ai_runner import OWNER, AIRunner
+from bot.engine.follow import FollowRunner
 from bot.engine.planner import PlannerRunner
 from bot.engine.scenario import CANDLE_S
 from bot.engine.breakout import Breakout, breakout
@@ -91,11 +92,11 @@ JOBS = (
     Job("5m", 300, "_five_min_step", 5, "Cek volume",
         "Saat ada posisi AI, volume 5 menit yang melonjak memanggil Position Manager lebih cepat, bila harganya "
         "melawan posisi. Trailing stop trade ikut lonjakan juga digeser."),
-    Job("15m", 900, "_planner_step", PLANNER_DELAY_S, "AI Perencana",
-        "Skenario diperiksa terhadap candle 15 menit yang baru tutup, posisi AI Perencana dinilai, dan rencana baru "
-        "diminta tiap jam. Lonjakan yang baru terjadi langsung diikuti."),
+    Job("15m", 900, "_planner_step", PLANNER_DELAY_S, "AI Perencana dan Lonjakan",
+        "Lonjakan dan tembus volume kuat di candle 15 menit yang baru tutup langsung diikuti akun Lonjakan. Setelah itu "
+        "skenario AI Perencana diperiksa, posisinya dinilai, dan rencana baru diminta tiap jam."),
     Job("spike", 900, "_spike_step", 10, "Cek lonjakan harga",
-        "Mengirim notifikasi bila harga bergerak sangat cepat. Entry ikut lonjakan dikerjakan jadwal AI Perencana."),
+        "Mengirim notifikasi bila harga bergerak sangat cepat. Entry ikut lonjakan dikerjakan jadwal AI Perencana dan Lonjakan."),
     Job("funding", 60, "_funding_step", 1, "Funding",
         "Biaya funding dihitung ke posisi yang terbuka saat jadwalnya tiba."),
     Job("feed", 5, "_feed_step", 0, "Pantau data harga",
@@ -263,7 +264,8 @@ class BotRunner:
                  t1: T1Baseline, ai_broker: PaperBroker, t1_broker: PaperBroker, notifier: Notifier,
                  hub: EventHub, t1l: T1Baseline | None = None, t1l_broker: PaperBroker | None = None,
                  trace: ProcessLog | None = None, planner: PlannerRunner | None = None,
-                 planner_broker: PaperBroker | None = None):
+                 planner_broker: PaperBroker | None = None, follow: FollowRunner | None = None,
+                 follow_broker: PaperBroker | None = None):
         self.env = env
         self.session_factory = session_factory
         self.feed = feed
@@ -276,6 +278,8 @@ class BotRunner:
         self.t1l_broker = t1l_broker
         self.planner = planner  # AI Perencana (akun AIP), opsional
         self.planner_broker = planner_broker
+        self.follow = follow  # Lonjakan (akun SPK), opsional
+        self.follow_broker = follow_broker
         self.notifier = notifier
         self.hub = hub
         self.trace = trace if trace is not None else ProcessLog()
@@ -364,7 +368,7 @@ class BotRunner:
             task.add_done_callback(self._loop_done)
         self.loops_ok = True
         self._spawn(self._catch_up_hour(_now()), "1h catch-up")
-        if self.planner is not None:
+        if self.planner is not None or self.follow is not None:
             self._spawn(self._catch_up_15m(_now()), "15m catch-up")  # waktu loop dijadwalkan, bukan awal start
 
     def sync_rules(self, now: int | None = None) -> None:
@@ -453,21 +457,27 @@ class BotRunner:
             trace_call(self.trace, "event", "job", f"{job.label} {'selesai' if ok else 'gagal'}", now)
 
     def ai_engines(self) -> dict[str, AIRunner]:
-        """Accounts traded by an AI, by account code."""
-        return {"AI": self.ai} | ({"AIP": self.planner} if self.planner is not None else {})
+        """The AI accounts and Lonjakan, by account code: everything but the T1 baselines."""
+        return {"AI": self.ai} | {eng.account: eng for eng, _ in self._pair()}
+
+    def _pair(self) -> list[tuple[PlannerRunner | FollowRunner, PaperBroker]]:
+        """AI Perencana and Lonjakan, whichever this bot runs."""
+        return [(eng, broker) for eng, broker in ((self.planner, self.planner_broker), (self.follow, self.follow_broker))
+                if eng is not None]
 
     def _brokers(self) -> list[PaperBroker]:
         """Every paper account."""
-        return [self.ai_broker, *([self.planner_broker] if self.planner is not None else []),
+        return [self.ai_broker, *(broker for _, broker in self._pair()),
                 *(eng.broker for eng in self._t1_engines())]
 
     def start_period(self, now: int, price: float | None) -> dict:
         """One button for all accounts: end every position and order at `price`, forget plans and the re-entry, then
-        start a new paper period, and a new AI Perencana version when the running one has trades. One transaction and no
+        start a new paper period, and a new version of AI Perencana and of Lonjakan when the running one has
+        trades. One transaction and no
         await, so no price or entry comes in between. PeriodBlocked: nothing changed."""
         if self._blind_from is not None:
             raise PeriodBlocked("harga yang terlewat masih diperiksa, coba lagi sebentar")
-        ended, version = [], None
+        ended, versions = [], {}
         with self.session_factory() as s:
             for broker in self._brokers():
                 if broker.active(s) is None:
@@ -482,12 +492,13 @@ class BotRunner:
                 {"state": scenario.DROPPED, "ended_ts": now, "end_reason": "periode paper baru dimulai"},
                 synchronize_session=False)
             put_state(s, "pending_reentry", None)
-            try:  # detik berikutnya: trade yang baru ditutup tetap masuk versi lama
-                version = planner_versions.start_new_version(s, now + 1, commit=False)
-            except planner_versions.VersionEmpty:
-                pass
+            for eng, _ in self._pair():
+                try:  # detik berikutnya: trade yang baru ditutup tetap masuk versi lama
+                    versions[eng.account] = planner_versions.start_new_version(s, now + 1, commit=False, account=eng.account)
+                except planner_versions.VersionEmpty:
+                    pass
             period = start_new_period(s, now, commit=False)
-            out = {"id": period.id, "started_ts": period.started_ts, "ended": ended, "version": version}
+            out = {"id": period.id, "started_ts": period.started_ts, "ended": ended, "versions": versions}
             s.commit()
         for eng in (*self.ai_engines().values(), *self._t1_engines()):
             try:
@@ -686,7 +697,7 @@ class BotRunner:
                                                    "mungkin terlewat"))
         due = await self._missed_funding(last, now)
         msgs: list[tuple[str, str, int, int, str]] = []
-        planner_ok = self.planner is not None
+        broken: set[str] = set()  # akun yang pemulihannya gagal
         try:
             for c in candles:
                 while due and due[0].next_settle_ts <= c.time:
@@ -699,15 +710,16 @@ class BotRunner:
                     part = _replayable(eng.broker, c)
                     if part is not None:
                         msgs += self._recovery_msgs(eng.label, eng.replay_candle(part, end), note)
-                if planner_ok:  # paling akhir dan terpisah: gagalnya tidak boleh menahan akun lain
+                for eng, broker in self._pair():  # paling akhir dan terpisah: gagalnya tidak boleh menahan akun lain
+                    if eng.account in broken:
+                        continue
                     try:
-                        part = _replayable(self.planner_broker, c)
+                        part = _replayable(broker, c)
                         if part is not None:
-                            msgs += self._recovery_msgs("Paper Broker", self.planner_broker.replay_candle(part, end),
-                                                        note)
+                            msgs += self._recovery_msgs("Paper Broker", broker.replay_candle(part, end), note)
                     except Exception:
-                        log.exception("AIP recovery failed")
-                        planner_ok = False
+                        log.exception("%s recovery failed", eng.account)
+                        broken.add(eng.account)
             for f in due if candles else ():  # jatuh di menit yang candle-nya belum ada
                 self._settle(f, candles[-1].close, now)
             self._replay_scenarios(got, first, now)
@@ -723,9 +735,10 @@ class BotRunner:
                 await self.notifier.send(text_)
                 self.hub.publish("activity", activity(actor, text_, ts, trade_id=trade_id, account=account))
                 trace_call(self.trace, "event", "order", text_.split("\n")[0], ts, account)
-            if self.planner is not None and not planner_ok:
-                await self.notifier.send(fmt_error("pemulihan akun AI Perencana gagal, SL dan TP di jeda itu mungkin "
-                                                   "terlewat"))
+            for eng, _ in self._pair():
+                if eng.account in broken:
+                    await self.notifier.send(fmt_error(f"pemulihan akun {eng.label} gagal, SL dan TP di jeda itu mungkin "
+                                                       "terlewat"))
 
     def _scenario_start(self, start: int) -> int:
         try:
@@ -871,19 +884,20 @@ class BotRunner:
                 return False
             await self.wait_price()  # pemeriksaan singkat, bukan harga yang putus
             now = max(now, _now())
-        if self.planner is not None and self._blind_from is None:  # harga yang terlewat dicek dulu dengan SL lama
+        for eng, _ in self._pair() if self._blind_from is None else ():  # harga yang terlewat dicek dulu dengan SL lama
             try:
-                await self.planner.on_5m_trail(now)
+                await eng.on_5m_trail(now)
             except Exception:
-                log.exception("AI Perencana spike trailing failed")
+                log.exception("%s spike trailing failed", eng.account)
         c5 = closed_only(await self.feed.klines("Min5", now - N_5M * 300, now), 300, now)
         self._spawn(self.ai.on_5m_close(c5, now, self.price), "AI 5m close")
         return PENDING
 
     async def _planner_step(self, now: int, only: int | None = None):
-        """AI Perencana: the 15m candle that just closed, then its position or a new plan (in the background).
-        `only`: give up when waiting took it past this 15m close, the next one has its own run."""
-        if self.planner is None:
+        """The 15m candle that just closed, in the background: first Lonjakan, then AI Perencana with its scenarios, its
+        position, or a new plan. `only`: a catch-up for who missed that 15m close; given up when waiting took it past
+        that candle, the next one has its own run."""
+        if not self._pair():
             return IDLE
         if self.price is None and await self.wait_price():  # harga pertama setelah start
             now = max(now, _now())
@@ -891,14 +905,19 @@ class BotRunner:
             return False
         with self.session_factory() as s:
             settings = load_settings(s)
-        if not (settings.bot_enabled and settings.planner_enabled) and self.planner_broker.active_trade() is None:
+        due = [eng for eng, broker in self._pair()
+               if (settings.bot_enabled and getattr(settings, eng.switch)) or broker.active_trade() is not None]
+        if self.planner not in due:
             self._drop_scenarios("AI Perencana sedang dimatikan")
+        if only is not None:
+            due = [eng for eng in due if eng.missed_15m(now)]
+        if not due:
             return IDLE
         c15: list[Candle] = []
         for _ in range(2):  # kedua kali bila menunggu harga melewati batas 15 menit berikutnya
             boundary = now // CANDLE_S * CANDLE_S
             spike_task = asyncio.create_task(self.market.load_spike(now))  # bersamaan, supaya entry tidak tertahan
-            if self.planner.scenarios:
+            if self.planner in due and self.planner.scenarios:
                 try:
                     c15 = await fetch_closed(self.feed, "Min15", N_PLAN_15M, now, CONTEXT_TRIES)
                 except Exception:  # tidak ada yang bisa dikonfirmasi, tetapi posisi dan rencana tetap diurus
@@ -913,14 +932,33 @@ class BotRunner:
                 break
         if only is not None and now // CANDLE_S * CANDLE_S != only:
             return False
-        self._spawn(self.planner.on_15m_close(c15, now, self.price), "AI Perencana 15m")
+        self._spawn(self._close_15m(due, c15, now), "AI Perencana 15m")
         return PENDING
+
+    async def _close_15m(self, due: list, c15: list[Candle], now: int) -> None:
+        """Lonjakan first: its entry decides what AI Perencana may still do on this candle. Its failure is reported after
+        AI Perencana had its turn."""
+        failed = None
+        if self.follow in due:
+            try:
+                await self.follow.on_15m_close(now, self.price)
+            except Exception as e:
+                failed = e
+        if self.planner in due:
+            try:
+                await self.planner.on_15m_close(c15, now, self.price)
+            except Exception:
+                if failed is not None:
+                    log.error("SPK 15m close failed", exc_info=failed)
+                raise
+        if failed is not None:
+            raise failed
 
     async def _catch_up_15m(self, started: int) -> None:
         """A 15m close that fell while the bot was restarting is checked at the first live price, not 15 minutes later.
         `started`: when the regular jobs were scheduled; their first run is the close after this one."""
         boundary = started // CANDLE_S * CANDLE_S
-        if not self.planner.missed_15m(started):
+        if not any(eng.missed_15m(started) for eng, _ in self._pair()):
             return
         if started < boundary + PLANNER_DELAY_S:
             await _sleep(boundary + PLANNER_DELAY_S - started)

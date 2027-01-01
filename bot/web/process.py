@@ -12,6 +12,7 @@ from bot import llm_connections, rules
 from bot.ai.agents import NO_DATA_MODEL, TREND_FILTER_MODEL
 from bot.broker import entry_ref
 from bot.daily_brake import load_day_state
+from bot.engine import follow
 from bot.engine import planner as plan
 from bot.engine import trigger_watcher as tw
 from bot.engine.runner import FEED_STALE_S, JOBS
@@ -21,10 +22,10 @@ from bot.process_log import stages_of
 from bot.settings_store import BotSettings, load_settings
 from bot.timeutil import fmt_wib, next_boundary
 from bot.web.status import (BRAKE_LABEL, NO_AI_TEXT, build_status, planner_blocked, planner_day, planner_info,
-                            planner_next_ts, planner_total)
+                            planner_next_ts, spike_blocked, spike_day, spike_info, spike_trade)
 
 MINOR_JOBS = {"oi", "equity", "counterfactual", "report"}  # gagalnya cukup terlihat di Jadwal
-OTHER_JOBS = {"AI": {"15m"}, "AIP": {"1h", "5m"}}  # pekerjaan milik akun lain
+OTHER_JOBS = {"AI": {"15m"}, "AIP": {"1h", "5m"}, "SPK": {"1h"}}  # pekerjaan milik akun lain
 UNKNOWN = "Belum ada sejak bot start"
 TRIGGER_LABEL = {
     tw.HOUR_CLOSE: "cek per jam",
@@ -76,10 +77,12 @@ def _trouble(s: Session, trade, settings: BotSettings, blocked: bool, done: dict
     skip = MINOR_JOBS | OTHER_JOBS[account]
     if account == "AIP" and not active:
         skip = skip | {"15m"}
+    return _failed_jobs(done, skip)
+
+
+def _failed_jobs(done: dict, skip: set[str]) -> tuple[str, str] | None:
     failed = [j.label for j in JOBS if j.name not in skip and done.get(j.name, {}).get("ok") is False]
-    if failed:
-        return "Pekerjaan gagal", f"{', '.join(failed)}. Dicoba lagi pada jadwal berikutnya."
-    return None
+    return ("Pekerjaan gagal", f"{', '.join(failed)}. Dicoba lagi pada jadwal berikutnya.") if failed else None
 
 
 def _health_headline(health: dict) -> dict | None:
@@ -154,7 +157,7 @@ def _planner_headline(s: Session, planner, info: dict, health: dict, trade, trou
         return _headline("off", title, detail, next_ts)
     if held is not None:
         return _headline("position", f"Menjaga {held}",
-                         f"Mengikuti {plan.FOLLOW_TEXT[trade.category]}. SL digeser tiap 5 menit, tanpa AI."
+                         f"Mengikuti {follow.FOLLOW_TEXT[trade.category]}. SL digeser tiap 5 menit, tanpa AI."
                          if trade.category in FOLLOW_CATEGORIES else
                          "Position Manager mengecek tiap 15 menit, atau lebih cepat bila darurat.", next_ts)
     blocked = planner_blocked(s, planner, now)
@@ -167,6 +170,31 @@ def _planner_headline(s: Session, planner, info: dict, health: dict, trade, trou
         return _headline("wait", f"Memantau {len(scenarios)} skenario", detail, next_ts)
     when = "pada batas 15 menit berikutnya" if planner._fresh else "pada pergantian jam"
     return _headline("wait", "Menunggu rencana berikutnya", f"AI Perencana menulis rencana {when}.", next_ts)
+
+
+def _spike_headline(s: Session, runner, info: dict, health: dict, trade, done: dict, now: int) -> dict:
+    """Seperti build_headline, untuk akun Lonjakan: tanpa AI, jadi masalahnya hanya data dan jadwal."""
+    problem = _health_headline(health)
+    if problem is not None:
+        return problem
+    on, missing = info["enabled"], getattr(runner, "follow", None) is None
+    next_ts = next_boundary(now, 900, 8) if on or trade is not None else None
+    trouble = _failed_jobs(done, MINOR_JOBS | OTHER_JOBS["SPK"]) if on or trade is not None else None
+    if trouble is not None:
+        return _headline("problem", *trouble, next_ts)
+    if not on:
+        title = ("Akun Lonjakan belum dinyalakan" if not info["switched_on"]
+                 else "Akun Lonjakan tidak tersedia" if missing else "Bot nonaktif")
+        return _headline("off", title, "Lonjakan tidak diikuti." if trade is None
+                         else f"Tidak ada entry baru. Posisi {trade.side} #{trade.id} tetap dijaga.", next_ts)
+    if trade is not None:
+        return _headline("position", f"Menjaga posisi {trade.side} #{trade.id}",
+                         f"Mengikuti {follow.FOLLOW_TEXT[trade.category]}. SL digeser tiap 5 menit, tanpa AI.", next_ts)
+    blocked = spike_blocked(s, now)
+    if blocked is not None:
+        return _headline("blocked", "Entry ditahan", blocked, next_ts)
+    return _headline("wait", "Menunggu lonjakan",
+                     "Candle 15 menit berikutnya diperiksa untuk lonjakan dan tembus volume kuat.", next_ts)
 
 
 def _hm(ts: int) -> str:
@@ -204,14 +232,14 @@ def _position(runner, trade, now: int, account: str = "AI") -> dict | None:
     if trade is None or trade.status != "OPEN":
         return None
     planned = account == "AIP"
-    engine = runner.planner if planned else runner.ai
-    broker = runner.planner_broker if planned else runner.ai_broker
+    engine, broker = {"AI": lambda: (runner.ai, runner.ai_broker), "AIP": lambda: (runner.planner, runner.planner_broker),
+                      "SPK": lambda: (runner.follow, runner.follow_broker)}[account]()
     price = _finite(runner.price)
     r = None if price is None else _finite(broker.unrealized_r(trade, price))
     r = None if r is None else round(r, 2)
     out = {"side": trade.side, "id": trade.id, "r": r, "entry": trade.fill_price, "sl": trade.sl_current,
            "tp": None if trade.trail_active else trade.tp, "price": price,
-           "triggers": _triggers(engine, getattr(runner, "market", None), trade, price, now, volume=not planned)}
+           "triggers": _triggers(engine, getattr(runner, "market", None), trade, price, now, volume=account == "AI")}
     if planned:  # entry = harga rata-rata, base_price = harga masuk pertama
         out |= {"base_price": trade.base_price, "added_ts": trade.added_ts}
     return out
@@ -289,15 +317,12 @@ def _live_values(s: Session, runner, settings: BotSettings, now: int) -> dict[st
     }
 
 
-def _planner_values(s: Session, planner, now: int) -> dict[str, str]:
-    """Hitungan berjalan akun AIP, ditampilkan di kedua akun."""
-    if planner is None:
-        return {}
-    settings, day = planner_day(s, planner, now)
-    total = f"{planner_total(planner):+.1f}".replace(".", ",")
-    return {"planner_max_entries": f"{day.entries} dari {settings.max_entries_per_day}",
-            "planner_max_losing_streak": f"{day.losing_streak} dari {settings.max_losing_streak}",
-            "plan_stop": f"total {total}R"}
+def _own_values(s: Session, planner, now: int) -> dict[str, str]:
+    """Hitungan berjalan akun AIP dan SPK, ditampilkan di semua akun."""
+    days = ([("planner", planner_day(s, planner, now))] if planner is not None else []) + [("spike", spike_day(s, now))]
+    return {k: v for name, (settings, day) in days for k, v in (
+        (f"{name}_max_entries", f"{day.entries} dari {settings.max_entries_per_day}"),
+        (f"{name}_max_losing_streak", f"{day.losing_streak} dari {settings.max_losing_streak}"))}
 
 
 def _daily_loss(day, settings: BotSettings) -> str:
@@ -351,20 +376,26 @@ def build_process(s: Session, runner, now: int, account: str = "AI") -> dict:
         plan_settings = replace(plan_settings, bot_enabled=False)
     plan_trouble = _trouble(s, plan_trade, plan_settings, plan_blocked, snap["jobs"], "AIP")
     plan_head = _planner_headline(s, planner, info, health, plan_trade, plan_trouble, now)
+    spk_trade = spike_trade(runner)
+    spk_head = _spike_headline(s, runner, spike_info(s, runner), health, spk_trade, snap["jobs"], now)
+    heads = {"AI": ai_head, "AIP": plan_head, "SPK": spk_head}
 
     live = _live_values(s, runner, settings, now)
     if account == "AIP":
         live = {"max_daily_loss_pct": _daily_loss(planner_day(s, planner, now)[1], settings)}
         trade = plan_trade
-    live |= _planner_values(s, planner, now)
+    elif account == "SPK":
+        live = {"max_daily_loss_pct": _daily_loss(spike_day(s, now)[1], settings)}
+        trade = spk_trade
+    live |= _own_values(s, planner, now)
     return {
         "now": now,
         "server_started_ts": runner.started_at,
         "account": account,
-        "headline": plan_head if account == "AIP" else ai_head,
-        "trouble": {"AI": ai_head["state"] == "problem", "AIP": plan_head["state"] == "problem"},
+        "headline": heads[account],
+        "trouble": {k: h["state"] == "problem" for k, h in heads.items()},
         "planner": info,
-        "run": _run(s, snap["runs"].get(account), account),
+        "run": None if account == "SPK" else _run(s, snap["runs"].get(account), account),  # Lonjakan tanpa tahap AI
         "position": _position(runner, trade, now, account),
         "jobs": _jobs(snap["jobs"], now),
         "events": snap["events"],

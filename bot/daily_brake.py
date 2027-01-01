@@ -21,7 +21,7 @@ class DayState:
 
 RESET_KEY = "brake_reset_ts"
 NOTIFIED_KEY = "brakes_notified"
-AI_ACCOUNTS = ("AI", "AIP")
+AI_ACCOUNTS = ("AI", "AIP", "SPK")  # akun yang memakai Daily Brake
 
 
 def _key(name: str, account: str) -> str:

@@ -35,6 +35,9 @@ GUARD_REASON_ID = {
     "add_done": "posisi hanya boleh ditambah sekali",
     "add_after_partial": "posisi yang sudah ditutup sebagian tidak boleh ditambah",
     "planner_stop": "total hasil AI Perencana sudah mencapai batas berhenti",
+    "combined_risk": "risiko gabungan AI Perencana dan Lonjakan sudah mencapai batas di Setting",
+    "spike_same_candle": "akun Lonjakan sudah masuk searah di candle yang sama",
+    "spike_disabled": "akun Lonjakan sedang dimatikan di Setting",
     "planner_disabled": "AI Perencana sedang dimatikan di Setting",
     "breakout_weak_volume": "harga menembus rentang 24 jam tanpa volume yang kuat",
     "against_spike": "arah entry melawan lonjakan harga yang baru terjadi",
@@ -42,6 +45,8 @@ GUARD_REASON_ID = {
     "period_started": "periode paper baru dimulai saat AI menjawab, jadi jawabannya dibuang",
     "price_gap": "data harga sempat putus saat AI menjawab, jadi jawabannya sudah basi",
 }
+
+RETIRED_REASONS = frozenset({"planner_stop"})  # tidak dipakai lagi, tetapi masih ada di riwayat
 
 
 def format_number(v) -> str:
@@ -204,6 +209,17 @@ def _planner_stop(d):
     return f"total hasil {_minus(_signed(d['total_r']))}R, batas berhenti {_minus(_g(d['limit_r']))}R", None, None
 
 
+def _combined(d):
+    if not _need(d, "other", "other_pct", "limit_pct"):
+        return None
+    who = {"AIP": "AI Perencana", "SPK": "Lonjakan"}.get(d["other"], d["other"])
+    return f"{who} sedang berisiko {_x(d['other_pct'])}%, batas gabungan {_g(d['limit_pct'])}%", None, None
+
+
+def _same_candle(d):
+    return (f"{d['side']} sudah dibuka akun Lonjakan (#{d['trade_id']})", None, None) if _need(d, "side", "trade_id") else None
+
+
 def _add_profit(d):
     if not _need(d, "r_now", "min_r"):
         return None
@@ -254,6 +270,8 @@ _BUILDERS = {
     "breakout_weak_volume": _weak_volume,
     "against_spike": _against_spike,
     "planner_stop": _planner_stop,
+    "combined_risk": _combined,
+    "spike_same_candle": _same_candle,
     "add_not_enough_profit": _add_profit,
     "max_entries": _entries,
     "losing_streak": _streak,

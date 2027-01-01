@@ -15,7 +15,8 @@ from bot import planner_versions
 from bot.broker import FeeConfig
 from bot.daily_brake import RESET_KEY, DayState, _key, brakes_block
 from bot.engine.ai_runner import _guard_text
-from bot.engine.planner import CATEGORY, ENTRY_SLIP_ATR, STOP_TOTAL_R, TARGET_RR_MARGIN, account_settings
+from bot.engine.follow import ACCOUNT as SPIKE_ACCOUNT
+from bot.engine.planner import CATEGORY, ENTRY_SLIP_ATR, TARGET_RR_MARGIN, account_settings
 from bot.engine.scenario import (
     ARMED, CANDLE_S, ENTERED, EXPIRED, INVALID, LIVE, REJECTED, SCENARIO_TTL_S, WAITING, Scenario, beyond, on_missed_minute,
 )
@@ -335,14 +336,10 @@ def find_moves(after: int, until: int, tape: Tape, last: dict[tuple[str, str], i
     return out
 
 
-def brake_at(ts: int, trades: list[Trade], st: BotSettings, reset_ts: int = 0, starts: Sequence[int] = (0,)) -> tuple[str, dict] | None:
+def brake_at(ts: int, trades: list[Trade], st: BotSettings, reset_ts: int = 0) -> tuple[str, dict] | None:
     """What stopped AI Perencana from asking for a plan at a past moment, with today's settings: the same limits as
-    PlannerRunner._brake, from its trades up to then. `starts`: planner_versions.starts."""
+    PlannerRunner._brake, from its trades up to then."""
     closed = sorted((t for t in trades if t.closed_ts is not None and t.closed_ts <= ts), key=lambda t: t.closed_ts)
-    since = planner_versions.start_at(starts, ts)
-    total = sum(t.r_multiple or 0.0 for t in closed if t.created_ts >= since)
-    if total <= STOP_TOTAL_R:
-        return "planner_stop", {"total_r": total, "limit_r": STOP_TOTAL_R}
     day0 = max(wib_day_start(ts), reset_ts if reset_ts <= ts else 0)
     today = [t for t in closed if t.closed_ts >= day0]
     streak = 0
@@ -358,6 +355,7 @@ def brake_at(ts: int, trades: list[Trade], st: BotSettings, reset_ts: int = 0, s
 
 def judge_move(m: Move, trades: list[Trade], scenarios: list[PlanScenario], decisions: list[AIDecision],
                brake: tuple[str, dict] | None = None) -> ReportMove:
+    """`trades`: of AI Perencana and Lonjakan, so a move either of them rode counts as caught."""
     end = m.ts + MOVE_WAIT_S
     row = ReportMove(ts=m.ts, start_ts=m.start_ts, side=m.side, pct=m.pct, kind=m.kind, result="MISSED")
     there = [t for t in trades if t.filled_ts is not None and t.filled_ts <= end
@@ -430,7 +428,6 @@ async def update_report(session_factory, fetch: Fetch, fetch_funding: FetchFundi
         last = {(side, kind): ts for side, kind, ts in
                 s.query(ReportMove.side, ReportMove.kind, func.max(ReportMove.ts)).group_by(ReportMove.side, ReportMove.kind)}
         reset_ts = get_state(s, _key(RESET_KEY, "AIP")) or 0
-        versions = planner_versions.starts(s)
     state["run"], off = now, state["off"]
     starts = [by_id[x.trade_id].filled_ts if x.trade_id in by_id else x.ended_ts for x in open_rows]
     lo = min([state["baseline"], state["moves"], now, *(t for t in starts if t)]) // CANDLE_S * CANDLE_S - CANDLE_S
@@ -464,11 +461,13 @@ async def update_report(session_factory, fetch: Fetch, fetch_funding: FetchFundi
     with session_factory() as s:
         for m in moves:
             around = (m.start_ts, m.ts + MOVE_WAIT_S)
-            trades = s.query(Trade).filter(Trade.account == "AIP", Trade.filled_ts <= around[1]).order_by(Trade.filled_ts.desc()).all()
+            trades = (s.query(Trade).filter(Trade.account.in_(("AIP", SPIKE_ACCOUNT)), Trade.filled_ts <= around[1])
+                      .order_by(Trade.filled_ts.desc()).all())
+            own = [t for t in trades if t.account == "AIP"]
             scenarios = s.query(PlanScenario).filter(PlanScenario.ts <= around[1]).order_by(PlanScenario.id).all()
             decisions = (s.query(AIDecision).filter(AIDecision.account == "AIP", AIDecision.role == "PLAN",
                                                     AIDecision.ts.between(*around)).all())
-            rows.append(judge_move(m, trades, scenarios, decisions, brake_at(m.ts, trades, rules.settings, reset_ts, versions)))
+            rows.append(judge_move(m, trades, scenarios, decisions, brake_at(m.ts, own, rules.settings, reset_ts)))
         s.add_all(rows)
         state |= {"baseline": cursor, "moves": max(state["moves"], until)}
         oldest = min(state["baseline"], state["moves"]) - 2 * DAY

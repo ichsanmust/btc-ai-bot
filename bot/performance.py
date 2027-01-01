@@ -11,12 +11,14 @@ from bot.broker import FeeConfig
 from bot.exits import CLOSE_KINDS
 from bot.market.types import Candle
 from bot.ai.agents import NOT_LLM
-from bot.engine.planner import REVIEW_TRADES, SPIKE_CATEGORY, STOP_TOTAL_R, VOLUME_CATEGORY
+from bot.engine.follow import SPIKE_CATEGORY, VOLUME_CATEGORY
+from bot.engine.planner import REVIEW_TRADES
 from bot.models import FOLLOW_CATEGORIES, Account, AIDecision, Counterfactual, PaperPeriod, Trade, TradeEvent
 
 T1_EXPECTED = {"pf": 1.24, "win_rate": 32.2, "trades_per_month": 4.6, "avg_r": 0.165}
 # T1-LONG: backtest resmi 2020-01..2025-11, 174 trade (docs/superpowers/specs/2026-12-21-backtest-t1-long-design.md)
 T1L_EXPECTED = {"pf": 1.49, "win_rate": 35.1, "trades_per_month": 2.45, "avg_r": 0.335}
+FOLLOW_TARGET = 20  # trade per jenis di akun Lonjakan sebelum hasilnya dilihat
 TARGET_TRADES = 50  # trade akun AI sebelum rapornya dinilai; AI Perencana memakai REVIEW_TRADES
 TP_SL_FIX_TS = 1_798_535_100  # 29 Des 2026 16:05 WIB: sejak ini setiap transaksi MEXC diperiksa untuk SL dan TP
 ACTIONS = ("CLOSE_NOW", "PARTIAL_CLOSE", "TIGHTEN_SL", "RELEASE_TP")
@@ -256,39 +258,52 @@ def _report(session: Session, trades: list[Trade], target: int) -> dict:
             "before_fix": sum(t.closed_ts < TP_SL_FIX_TS for t in trades)}
 
 
-def _planner_report(session: Session) -> dict:
-    """The running version, like the limits it is judged by. It must also beat the AI account over the same dates: the
-    AI trades opened since the first one of this version. `versions`: every version, newest first."""
-    trades, starts = _closed(session, None), planner_versions.starts(session)
-    by_version = {x: [] for x in starts}
+def _by_version(session: Session, trades: list[Trade], account: str) -> dict[int, list[Trade]]:
+    """The account's closed trades by the start of the version they were opened in, oldest version first."""
+    starts = planner_versions.starts(session, account)
+    out = {x: [] for x in starts}
     for t in trades:
-        if t.account == "AIP":
-            by_version[planner_versions.start_at(starts, t.created_ts)].append(t)
-    everything, number = by_version[starts[-1]], len(starts)
-    mine = [t for t in everything if t.category not in FOLLOW_CATEGORIES]  # skenario AI; yang dibuka kode dinilai sendiri
+        if t.account == account:
+            out[planner_versions.start_at(starts, t.created_ts)].append(t)
+    return out
+
+
+def _versions(session: Session, by_version: dict[int, list[Trade]]) -> dict:
+    """`versions`: every version, newest first, with all its trades."""
+    return {"version": len(by_version), "since": max(by_version) or None,
+            "versions": [_version(session, i, x, ts) for i, (x, ts) in enumerate(by_version.items(), 1)][::-1]}
+
+
+def _planner_report(session: Session) -> dict:
+    """The running version's scenarios. It must also beat the AI account over the same dates: the AI trades opened since
+    the first one of this version. Trades that followed a spike before Lonjakan had its own account count in
+    `versions` only."""
+    trades = _closed(session, None)
+    by_version = _by_version(session, trades, "AIP")
+    mine = [t for t in by_version[max(by_version)] if t.category not in FOLLOW_CATEGORIES]
     start = min((t.created_ts for t in mine), default=None)
     peers = [] if start is None else [t for t in trades if t.account == "AI" and t.created_ts >= start]
     peer_rs = _mexc_rs(session, peers)
     rep, peer = _report(session, mine, REVIEW_TRADES), _avg(peer_rs)
-    rep["total_r"] = compute_stats([t.r_multiple for t in everything]).total_r  # batas berhenti menghitung semuanya
-    if rep["total_r"] <= STOP_TOTAL_R:
-        rep["verdict"] = "stopped"
-    elif rep["verdict"] == "continue" and peer is None:
+    if rep["verdict"] == "continue" and peer is None:
         rep["verdict"] = "no_peer"
     elif rep["verdict"] == "continue" and rep["avg_r_mexc"] <= peer:
         rep["verdict"] = "not_yet"
-    versions = [_version(session, i, x, by_version[x]) for i, x in enumerate(starts, 1)][::-1]
-    return rep | {"new_prompt": _new_prompt(session, mine) if number == 1 else None,  # versi berikutnya sudah baru semua
-                  "peer_avg_r_mexc": peer, "peer_trades": len(peer_rs),
-                  **{name: _followed(session, everything, category) for name, category in
-                     (("spike", SPIKE_CATEGORY), ("volume", VOLUME_CATEGORY))}, "stop_r": STOP_TOTAL_R,
-                  "version": number, "since": starts[-1] or None, "versions": versions}
+    return rep | {"new_prompt": _new_prompt(session, mine) if len(by_version) == 1 else None,  # versi berikutnya sudah baru semua
+                  "peer_avg_r_mexc": peer, "peer_trades": len(peer_rs)} | _versions(session, by_version)
 
 
-def _followed(session: Session, trades: list[Trade], category: str) -> dict:
-    """Trades the code opened by itself, judged apart from the scenarios."""
-    mine = [t for t in trades if t.category == category]
-    return {"trades": len(mine), "avg_r_mexc": _avg(_mexc_rs(session, mine))}
+def _spike_report(session: Session) -> dict:
+    """The running version of Lonjakan, its two kinds of entries judged apart."""
+    by_version = _by_version(session, _closed(session, None), "SPK")
+    mine = by_version[max(by_version)]
+    st = compute_stats([t.r_multiple for t in mine])
+    kinds = {}
+    for name, category in (("spike", SPIKE_CATEGORY), ("volume", VOLUME_CATEGORY)):
+        ts = [t for t in mine if t.category == category]
+        kinds[name] = {"trades": len(ts), "avg_r_mexc": _avg(_mexc_rs(session, ts))}
+    return {"trades": st.trades, "total_r": st.total_r, "max_dd_r": st.max_dd_r, "target_trades": FOLLOW_TARGET,
+            **kinds} | _versions(session, by_version)
 
 
 def _version(session: Session, number: int, start: int, trades: list[Trade]) -> dict:
@@ -320,6 +335,7 @@ def performance_summary(session: Session, period_id: int | None) -> dict:
     trades = _closed(session, period_id)
     ai = [t for t in trades if t.account == "AI"]
     aip = [t for t in trades if t.account == "AIP"]
+    spk = [t for t in trades if t.account == "SPK"]
     t1 = [t for t in trades if t.account == "T1"]
     t1l = [t for t in trades if t.account == "T1L"]
 
@@ -328,15 +344,17 @@ def performance_summary(session: Session, period_id: int | None) -> dict:
 
     st = {"AI": stats(ai),
           **{f"AI_{c}": stats([t for t in ai if t.category == c]) for c in ("FIRST", "REENTRY")},
-          "AIP": stats(aip), "T1": stats(t1), "T1L": stats(t1l)}
+          "AIP": stats(aip), "SPK": stats(spk), "T1": stats(t1), "T1L": stats(t1l)}
     report = _report(session, ai, TARGET_TRADES)
     st["AI"]["avg_r_mexc"], st["AIP"]["avg_r_mexc"] = report["avg_r_mexc"], _avg(_mexc_rs(session, aip))
+    st["SPK"]["avg_r_mexc"] = _avg(_mexc_rs(session, spk))
     return {
         "stats": st,
-        "equity_curve": {"AI": _curve(ai), "AIP": _curve(aip), "T1": _curve(t1), "T1L": _curve(t1l)},
+        "equity_curve": {"AI": _curve(ai), "AIP": _curve(aip), "SPK": _curve(spk), "T1": _curve(t1), "T1L": _curve(t1l)},
         "manage_vs_hold": _manage_vs_hold(session, period_id),
         "llm": _llm(session, period_id, len(ai)),
         "planner": _planner(session, period_id, len(aip)),
+        "spike": {"report": _spike_report(session)},
         "report": report,
         "t1_expected": T1_EXPECTED,
         "t1l_expected": T1L_EXPECTED,

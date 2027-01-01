@@ -245,17 +245,18 @@ async def test_daily_limits(rig, n, r_mult, blocked):
     assert len(notifier.sent) == blocked and all("AI Perencana: entry ditahan" in x for x in notifier.sent)
 
 
-async def test_total_stop_announced_once_and_survives_a_new_period(rig):
+async def test_total_loss_is_announced_once_per_version_and_stops_nothing(rig):
     r, _, ag, _, notifier, *_ = rig
     with r.session_factory() as s:
         closed(s, -5.0, T0 - 5 * 86400, 2)
+    ag.answers += [plan(action="NONE"), plan(action="NONE"), plan(action="NONE")]
     await ask(rig)
     await ask(rig, now=T0 + 3608)
-    assert ag.calls == [] and len(notifier.sent) == 1 and "berhenti membuka posisi" in notifier.sent[0]
+    assert len(ag.calls) == 2 and len(notifier.sent) == 1 and "total versi 1 sudah -10.00R dari 2 trade" in notifier.sent[0]
     with r.session_factory() as s:
         start_new_period(s, T0 + 4000)
     await ask(rig, now=T0 + 7208)
-    assert ag.calls == [] and len(notifier.sent) == 1
+    assert len(ag.calls) == 3 and len(notifier.sent) == 1
 
 
 async def test_limit_reached_between_plan_and_confirmation_blocks_the_entry(rig):
@@ -263,9 +264,9 @@ async def test_limit_reached_between_plan_and_confirmation_blocks_the_entry(rig)
     await ask(rig, plan(LONG))
     await r.on_tick(99_700.0, T0 + 60)
     with r.session_factory() as s:
-        closed(s, -10.0, T0 - 5 * 86400)
+        closed(s, -1.0, T0 + 30, 3)
     await r.on_15m_close(c15(T0 + Q + 8), T0 + Q + 8, 100_050.0)
-    assert broker.active_trade() is None and rows(r)[0].end_reason == "planner_stop"
+    assert broker.active_trade() is None and rows(r)[0].end_reason == "losing_streak"
 
 
 async def test_review_reminder_once(rig):
@@ -580,7 +581,7 @@ async def test_answer_to_a_move_is_dropped_when_the_zone_was_touched_meanwhile(r
 async def test_own_limits_come_from_settings(rig, session_factory):
     r, broker, *_ = rig
     with session_factory() as s:
-        save_settings(s, {"planner_risk_pct": 2, "planner_max_entries": 1, "planner_max_losing_streak": 2,
+        save_settings(s, {"combined_risk_pct": 2, "planner_risk_pct": 2, "planner_max_entries": 1, "planner_max_losing_streak": 2,
                           "risk_per_trade_pct": 0.5, "max_entries_per_day": 9})
         st = r._settings(s)
     assert (st.risk_per_trade_pct, st.max_entries_per_day, st.max_losing_streak) == (2.0, 1, 2)

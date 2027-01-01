@@ -24,6 +24,11 @@ class BotSettings:
     planner_risk_pct: float = 1.0
     planner_max_entries: int = 4
     planner_max_losing_streak: int = 3
+    spike_enabled: bool = False  # akun Lonjakan (SPK)
+    spike_risk_pct: float = 1.0
+    spike_max_entries: int = 4
+    spike_max_losing_streak: int = 3
+    combined_risk_pct: float = 1.5  # risiko terbuka AIP dan SPK bersama
 
 
 _RANGES = {
@@ -40,8 +45,13 @@ _RANGES = {
     "planner_risk_pct": (0.1, 5),
     "planner_max_entries": (1, 20),
     "planner_max_losing_streak": (1, 10),
+    "spike_risk_pct": (0.1, 5),
+    "spike_max_entries": (1, 20),
+    "spike_max_losing_streak": (1, 10),
+    "combined_risk_pct": (0.1, 10),
 }
-_BOOL_FIELDS = {"bot_enabled", "planner_enabled"}
+_BOOL_FIELDS = {"bot_enabled", "planner_enabled", "spike_enabled"}
+_SHARED_RISK = ("planner_risk_pct", "spike_risk_pct")  # risiko per trade akun yang berbagi combined_risk_pct
 _INT_FIELDS = {f.name for f in fields(BotSettings) if f.type in (int, "int")}
 
 
@@ -68,6 +78,18 @@ def _validate(key: str, value):
     return value
 
 
+def _check_combined(now: BotSettings, clean: dict) -> None:
+    """The first position must never be made smaller by the shared limit. Checked only when one of these numbers
+    changes, so an older value never blocks the other settings."""
+    if not clean.keys() & {"combined_risk_pct", *_SHARED_RISK}:
+        return
+    value = {k: clean.get(k, getattr(now, k)) for k in ("combined_risk_pct", *_SHARED_RISK)}
+    highest = max(value[k] for k in _SHARED_RISK)
+    if value["combined_risk_pct"] < highest:
+        raise ValueError(f"combined_risk_pct: {value['combined_risk_pct']:g}% lebih kecil dari risiko per trade AI "
+                         f"Perencana atau Lonjakan ({highest:g}%)")
+
+
 def load_settings(session: Session) -> BotSettings:
     s = BotSettings()
     names = {f.name for f in fields(BotSettings)}
@@ -84,6 +106,7 @@ def save_settings(session: Session, changes: dict) -> BotSettings:
         if key not in names:
             raise ValueError(f"{key}: pengaturan tidak dikenal")
         clean[key] = _validate(key, value)
+    _check_combined(load_settings(session), clean)
     for key, value in clean.items():
         row = session.get(Setting, key)
         if row is None:

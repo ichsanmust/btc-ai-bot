@@ -11,6 +11,7 @@ from bot.broker import FeeConfig, PaperBroker
 from bot.config import Env, get_env, require_mysql
 from bot.db import make_engine, make_session_factory, run_migrations
 from bot.engine.ai_runner import AIRunner
+from bot.engine.follow import FollowRunner
 from bot.engine.planner import PlannerRunner
 from bot.engine.runner import BotRunner, LiveMarketView
 from bot.engine.t1_baseline import T1L_ACCOUNT, T1Baseline
@@ -59,10 +60,12 @@ def build_app(env: Env) -> FastAPI:
     planner_broker = PaperBroker(PlannerRunner.account, sf, fees)
     planner = PlannerRunner(sf, planner_broker, PlannerAgent(llm, sf), PlannerPositionManager(llm, sf), notifier, hub,
                             market, env, trace)
+    follow_broker = PaperBroker(FollowRunner.account, sf, fees)
+    follow = FollowRunner(sf, follow_broker, notifier, hub, market, env, trace, planner)
     t1 = T1Baseline(sf, t1_broker, notifier, hub, lambda: market.mmr, env)
     t1l = T1Baseline(sf, t1l_broker, notifier, hub, lambda: market.mmr, env, long_only=True)
     runner = BotRunner(env, sf, feed, market, ai, t1, ai_broker, t1_broker, notifier, hub, t1l, t1l_broker,
-                       trace, planner, planner_broker)
+                       trace, planner, planner_broker, follow, follow_broker)
     return create_app(sf, runner, hub, feed, env)
 
 

@@ -111,7 +111,7 @@ _CATEGORY_NOTE = {"REENTRY": " (entry ulang)", "FLIP": " (balik arah)", "SPIKE":
                   "VOLUME": " (ikut tembus volume kuat)"}
 
 
-ACCOUNT_NAME = {"AIP": "AI Perencana"}  # akun lain memakai kodenya
+ACCOUNT_NAME = {"AIP": "AI Perencana", "SPK": "Lonjakan"}  # akun lain memakai kodenya
 
 
 def _who(trade) -> str:

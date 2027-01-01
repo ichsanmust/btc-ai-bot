@@ -6,6 +6,7 @@ import pytest
 from bot.broker import PaperBroker
 from bot.config import Env
 from bot.engine import runner as runner_mod
+from bot.engine.follow import FollowRunner
 from bot.engine.planner import PlannerRunner
 from bot.market.types import Candle, Funding
 from bot.models import Account, EquitySnapshot, PlanScenario, Trade
@@ -19,7 +20,7 @@ Q = 900
 
 
 class Rig:
-    def __init__(self, sf, monkeypatch, ai=None):
+    def __init__(self, sf, monkeypatch, ai=None, spike_on=False):
         self.sf, self.t = sf, T0
         monkeypatch.setattr(runner_mod, "_now", lambda: self.t)
 
@@ -29,13 +30,17 @@ class Rig:
 
         monkeypatch.setattr(runner_mod, "_sleep", sleep)
         with sf() as s:
-            save_settings(s, {"planner_enabled": True, "llm_model": "m"})
+            save_settings(s, {"planner_enabled": True, "llm_model": "m", "spike_enabled": spike_on})
         self.broker, self.ag, self.pm = PaperBroker("AIP", sf, FEES), FakeAgent(), FakePM()
         self.notifier, self.hub = RecNotifier(), RecHub()
         self.planner = PlannerRunner(sf, self.broker, self.ag, self.pm, self.notifier, self.hub, PlanMarket(),
                                      Env(_env_file=None, liq_buffer_pct=0.2, mmr_fallback=0.004))
-        self.r, self.feed, *_ = make_runner(sf, ai=ai, planner=self.planner, planner_broker=self.broker)
-        self.planner.trace = self.r.trace
+        self.spk = PaperBroker("SPK", sf, FEES)
+        self.follow = FollowRunner(sf, self.spk, self.notifier, self.hub, self.planner.market, self.planner.env,
+                                   planner=self.planner)
+        self.r, self.feed, *_ = make_runner(sf, ai=ai, planner=self.planner, planner_broker=self.broker, follow=self.follow,
+                                            follow_broker=self.spk)
+        self.planner.trace = self.follow.trace = self.r.trace
 
     async def price(self, price, t):
         self.t = max(self.t, t)
@@ -245,7 +250,7 @@ async def test_funding_equity_and_fees_cover_the_account(rig):
     assert reload(rig.sf, t.id).funding_usdt == pytest.approx(0.001 * PRICE * t.qty)
     await rig.r._equity_step(T0 + 20)
     with rig.sf() as s:
-        assert {x.account for x in s.query(EquitySnapshot)} == {"AI", "AIP", "T1"}
+        assert {x.account for x in s.query(EquitySnapshot)} == {"AI", "AIP", "SPK", "T1"}
     rig.r.apply_env_settings({"taker_fee_pct": 0.5})
     assert rig.broker.fees.taker_pct == 0.5
 
@@ -499,32 +504,143 @@ async def test_a_stuck_spike_check_does_not_hold_the_15m_close(session_factory, 
 
 async def test_spike_entry_end_to_end_with_real_candles(session_factory, monkeypatch):
     """Candle MEXC -> lonjakan -> entry -> trailing 5 menit, lewat jadwal bot yang sebenarnya."""
-    rig = Rig(session_factory, monkeypatch)
-    rig.planner.market = rig.r.market
+    rig = Rig(session_factory, monkeypatch, spike_on=True)
+    rig.planner.market = rig.follow.market = rig.r.market
     spike_feed(rig.feed, T0, PRICE + 1500)
     await rig.price(PRICE + 1500, T0 + 1)
     await rig.step(T0 + 8)
-    t = rig.broker.active_trade()
-    assert t.category == "SPIKE" and t.side == "LONG" and rig.ag.calls == []
+    t = rig.spk.active_trade()
+    assert t.category == "SPIKE" and t.side == "LONG" and rig.broker.active_trade() is None
     assert t.sl_initial == pytest.approx(PRICE + 1500 - 2 * 400)
     for i in range(1, 7):
         await rig.price(PRICE + 1500 + 500 * i, T0 + 9 + 45 * i)
     await rig.r._five_min_step(T0 + 305)
-    assert rig.broker.active_trade().sl_current == pytest.approx(PRICE + 4500 - 2 * (t.fill_price - t.sl_initial))
+    assert rig.spk.active_trade().sl_current == pytest.approx(PRICE + 4500 - 2 * (t.fill_price - t.sl_initial))
 
 
 async def test_spike_stop_waits_while_missed_prices_are_unchecked(session_factory, monkeypatch):
     rig = Rig(session_factory, monkeypatch)
     moved = []
 
-    async def trail(now):
-        moved.append(now)
+    def trail(name, fail=False):
+        async def run(now):
+            moved.append(name)
+            if fail:
+                raise RuntimeError("db")
+        return run
 
-    monkeypatch.setattr(rig.planner, "on_5m_trail", trail)
+    monkeypatch.setattr(rig.planner, "on_5m_trail", trail("AIP", fail=True))
+    monkeypatch.setattr(rig.follow, "on_5m_trail", trail("SPK"))
     await rig.price(PRICE, T0 + 1)
     rig.r._blind_from = T0
     await rig.r._five_min_step(T0 + 5)
     assert moved == []
     rig.r._blind_from = None
     await rig.r._five_min_step(T0 + 305)
-    assert len(moved) == 1
+    assert moved == ["AIP", "SPK"]  # gagal di satu akun tidak menahan yang lain
+
+
+# ---- akun Lonjakan di samping AI Perencana ----------------------------------------------------------
+def recorded(rig, monkeypatch, spike_fails=False):
+    calls = []
+
+    async def spk(now, price):
+        calls.append("SPK")
+        if spike_fails:
+            raise RuntimeError("db")
+
+    async def aip(c15, now, price):
+        calls.append("AIP")
+    monkeypatch.setattr(rig.follow, "on_15m_close", spk)
+    monkeypatch.setattr(rig.planner, "on_15m_close", aip)
+    return calls
+
+
+@pytest.mark.parametrize("planner_on,spike_on,want", [(True, True, ["SPK", "AIP"]), (False, True, ["SPK"]),
+                                                      (True, False, ["AIP"]), (False, False, [])])
+async def test_each_switch_runs_its_own_account_and_lonjakan_goes_first(rig, monkeypatch, planner_on, spike_on, want):
+    calls = recorded(rig, monkeypatch)
+    with rig.sf() as s:
+        save_settings(s, {"planner_enabled": planner_on, "spike_enabled": spike_on})
+    await rig.price(PRICE, T0 + 1)
+    assert await rig.step(T0 + 8) is (runner_mod.PENDING if want else runner_mod.IDLE)
+    assert calls == want
+
+
+async def test_an_open_lonjakan_position_is_checked_while_both_are_off(rig, monkeypatch):
+    calls = recorded(rig, monkeypatch)
+    with rig.sf() as s:
+        save_settings(s, {"planner_enabled": False})
+    rig.spk.open(order(), "SPIKE", 72, T0, price=PRICE, trail=True)
+    await rig.price(PRICE, T0 + 1)
+    await rig.step(T0 + 8)
+    assert calls == ["SPK"]
+
+
+async def test_a_failing_lonjakan_does_not_hold_ai_perencana_and_is_reported(rig, monkeypatch):
+    calls = recorded(rig, monkeypatch, spike_fails=True)
+    with rig.sf() as s:
+        save_settings(s, {"spike_enabled": True})
+    await rig.price(PRICE, T0 + 1)
+    await rig.step(T0 + 8)
+    assert calls == ["SPK", "AIP"] and rig.r.trace.snapshot()["jobs"]["15m"]["ok"] is False
+
+
+async def test_catch_up_runs_only_who_missed_the_close(rig, monkeypatch):
+    calls = recorded(rig, monkeypatch)
+    with rig.sf() as s:
+        save_settings(s, {"spike_enabled": True})
+        set_state(s, "planner_15m_ts", T0 - Q)
+        set_state(s, "spike_15m_ts", T0)
+    await rig.price(PRICE, T0 + 20)
+    task = asyncio.create_task(rig.r._catch_up_15m(T0 + 20))
+    for i in range(21, 27):
+        await spin()
+        await rig.price(PRICE, T0 + i)
+    await asyncio.wait_for(task, 1)
+    await spin()
+    assert calls == ["AIP"]
+
+
+async def test_restart_with_two_open_positions_replays_both(rig):
+    """AI Perencana dan Lonjakan sama-sama punya posisi saat bot mati: masing-masing kena SL-nya sendiri."""
+    a = rig.broker.open(order(sl=99_000.0), "PLAN", 24, T0, price=PRICE)
+    b = rig.spk.open(order(sl=98_000.0), "SPIKE", 72, T0, price=PRICE, trail=True)
+    set_last_tick(rig.sf, T0 + 30)
+    bars = flat("Min1", T0, T0 + 600, PRICE)
+    bars[5] = Candle(T0 + 300, PRICE, PRICE, 98_900.0, PRICE, 1.0)
+    rig.feed.candles["Min1"] = bars
+    rig.t = T0 + 600
+    await rig.r.recover(T0 + 600)
+    assert reload(rig.sf, a.id).exit_reason == "SL" and reload(rig.sf, b.id).status == "OPEN"
+    bars[7] = Candle(T0 + 420, PRICE, PRICE, 97_900.0, PRICE, 1.0)
+    await rig.r.recover(T0 + 600)
+    assert reload(rig.sf, b.id).exit_reason in ("SL", "TRAIL")
+
+
+async def test_a_failed_recovery_of_one_account_names_it_and_spares_the_other(rig, monkeypatch):
+    b = rig.spk.open(order(sl=99_000.0), "SPIKE", 72, T0, price=PRICE, trail=True)
+    rig.broker.open(order(sl=99_000.0), "PLAN", 24, T0, price=PRICE)
+
+    def boom(*a):
+        raise RuntimeError("db")
+    monkeypatch.setattr(rig.broker, "replay_candle", boom)
+    set_last_tick(rig.sf, T0 + 30)
+    bars = flat("Min1", T0, T0 + 600, PRICE)
+    bars[5] = Candle(T0 + 300, PRICE, PRICE, 98_900.0, PRICE, 1.0)
+    rig.feed.candles["Min1"] = bars
+    rig.t = T0 + 600
+    await rig.r.recover(T0 + 600)
+    assert reload(rig.sf, b.id).status == "CLOSED"
+    assert any("pemulihan akun AI Perencana gagal" in x for x in rig.r.notifier.sent)
+    assert not any("akun Lonjakan gagal" in x for x in rig.r.notifier.sent)
+
+
+async def test_lonjakan_gets_ticks_and_funding(rig):
+    t = rig.spk.open(order(sl=99_000.0), "SPIKE", 72, T0, price=PRICE, trail=True)
+    rig.r._settle(Funding(0.001, T0 + 5), PRICE, T0 + 6)
+    assert reload(rig.sf, t.id).funding_usdt > 0
+    await rig.price(PRICE + 500, T0 + 10)
+    assert reload(rig.sf, t.id).trail_best == PRICE + 500
+    await rig.price(98_900.0, T0 + 20)
+    assert reload(rig.sf, t.id).status == "CLOSED"

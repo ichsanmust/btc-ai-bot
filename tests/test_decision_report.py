@@ -551,7 +551,7 @@ def test_brake_at_the_moment_of_the_move():
     assert dr.brake_at(T0 + 30 * 60, full, st)[0] == "max_entries"
     assert dr.brake_at(T0 + 30 * 60, full, st, reset_ts=T0 + 1200) is None
     assert dr.brake_at(T0 - 60, full, st) is None and dr.brake_at(T0 + 2 * 86400, full, st) is None
-    assert dr.brake_at(T0 + 9 * 86400, [aip(r_multiple=-10.5, realized_pnl_usdt=-100.0)], st)[0] == "planner_stop"
+    assert dr.brake_at(T0 + 9 * 86400, [aip(r_multiple=-10.5, realized_pnl_usdt=-100.0)], st) is None
     row = judge_move(MOVE, [], [], [], ("max_entries", {"entries": 5, "max": 5}))
     assert row.result == "REJECTED" and "5" in row.reason
 
@@ -561,3 +561,9 @@ def test_baseline_waiting_for_its_confirmation_stops_when_the_account_goes_off()
     entry = run_baseline(T0, tape, RULES)[0][0].entry_ts
     assert run_baseline(T0, tape, RULES, [[entry - 300, None]])[0] == []
     assert len(run_baseline(T0, tape, RULES, [[entry + 60, None]])[0]) == 1  # posisi yang sudah terbuka tetap selesai
+
+
+def test_a_move_lonjakan_rode_counts_as_caught():
+    t = aip(account="SPK", category="SPIKE", side=MOVE.side, created_ts=MOVE.ts, filled_ts=MOVE.ts + 8, closed_ts=None)
+    row = judge_move(MOVE, [t], [], [])
+    assert (row.result, row.trade_id) == ("CAUGHT", t.id)

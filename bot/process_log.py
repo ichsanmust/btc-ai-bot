@@ -12,7 +12,8 @@ log = logging.getLogger(__name__)
 STAGES = (("brake", "Daily Brake"), ("data", "Data pasar"), ("trend", "Filter tren"), ("entry", "Entry Agent"),
           ("plan", "AI Perencana"), ("confirm", "Konfirmasi 15 menit"), ("guard", "Risk Guard"),
           ("manage", "Position Manager"))
-NOT_MINE = {"AI": ("plan", "confirm"), "AIP": ("trend", "entry")}  # tahap yang tidak dimiliki akun itu
+NOT_MINE = {"AI": ("plan", "confirm"), "AIP": ("trend", "entry"),
+            "SPK": tuple(sid for sid, _ in STAGES)}  # tahap yang tidak dimiliki akun itu; Lonjakan tanpa AI
 # Tahap yang tidak pernah dilewati sebuah jenis pengecekan: langsung "skip", bukan "wait".
 UNUSED = {"entry": ("manage",), "manage": ("brake", "trend", "entry", "plan", "confirm"),
           "plan": ("confirm", "manage"), "confirm": ("data", "plan", "manage")}

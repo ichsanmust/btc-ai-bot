@@ -73,13 +73,13 @@ class PaperBroker:
             raise ValueError(f"trade {trade_id} tidak OPEN")
         return t
 
-    def _fill(self, s: Session, t: Trade, price: float, fee_pct: float, ts: int) -> BrokerEvent:
+    def _fill(self, s: Session, t: Trade, price: float, fee_pct: float, ts: int, **detail) -> BrokerEvent:
         t.status = "OPEN"
         t.fill_price = price
         t.filled_ts = ts
         t.deadline_ts = ts + t.max_hold_hours * 3600
         t.fees_usdt += self._fee(fee_pct, t.qty, price)
-        return self._log(s, t, "FILLED", ts, price)
+        return self._log(s, t, "FILLED", ts, price, **detail)
 
     def _reduce(self, s: Session, t: Trade, qty: float, price: float, fee_pct: float) -> None:
         """Book gross PnL (in realized_pnl_usdt until CLOSED) and fee for qty closed at price."""
@@ -118,8 +118,10 @@ class PaperBroker:
 
     # ---- public API ----------------------------------------------------
     def open(self, order: SizedOrder, category: str, max_hold_hours: int, now: int, ai_reason: str = "",
-             decision_id: int | None = None, price: float | None = None, trail: bool = False) -> Trade:
-        """`trail`: tanpa TP, SL digeser mengikuti harga sejak awal."""
+             decision_id: int | None = None, price: float | None = None, trail: bool = False,
+             note: dict | None = None) -> Trade:
+        """`trail`: tanpa TP, SL digeser mengikuti harga sejak awal. `note`: kenapa ukurannya lebih kecil, dicatat di
+        kejadian FILLED order market."""
         with self.session_factory() as s:
             if self.active(s) is not None:
                 raise RuntimeError(f"akun {self.account} sudah punya trade aktif")
@@ -137,7 +139,7 @@ class PaperBroker:
             if order.order_type == "MARKET":
                 ref = order.entry if price is None else price
                 fill = ref * (1 + _dir(t) * self.fees.slippage_pct / 100)
-                self._fill(s, t, fill, self.fees.taker_pct, now)
+                self._fill(s, t, fill, self.fees.taker_pct, now, **({} if note is None else {"reduced": note}))
                 if trail:
                     t.trail_best = ref
             else:

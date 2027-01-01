@@ -49,7 +49,7 @@ def test_state(session):
 
 
 def test_seed_accounts_and_period(session):
-    assert {a.name: a.balance for a in session.query(Account)} == {"AI": 1000.0, "T1": 1000.0, "T1L": 1000.0, "AIP": 1000.0}
+    assert {a.name: a.balance for a in session.query(Account)} == {"AI": 1000.0, "T1": 1000.0, "T1L": 1000.0, "AIP": 1000.0, "SPK": 1000.0}
     assert current_period(session).id is not None
 
 
@@ -70,7 +70,7 @@ def test_new_period_resets_balances(session):
     p = start_new_period(session, 2_000_000_000)
     assert p.id > old.id and p.started_ts == 2_000_000_000
     assert current_period(session).id == p.id
-    assert {a.name: a.balance for a in session.query(Account)} == {"AI": 500.0, "T1": 500.0, "T1L": 500.0, "AIP": 500.0}
+    assert {a.name: a.balance for a in session.query(Account)} == {"AI": 500.0, "T1": 500.0, "T1L": 500.0, "AIP": 500.0, "SPK": 500.0}
 
 
 def test_removed_cycle_setting_left_in_db_is_ignored(session):
@@ -84,3 +84,35 @@ def test_planner_is_off_by_default(session):
     assert save_settings(session, {"planner_enabled": True}).planner_enabled is True
     with pytest.raises(ValueError):
         save_settings(session, {"planner_enabled": 1})
+
+
+def test_spike_account_settings(session):
+    s = load_settings(session)
+    assert (s.spike_enabled, s.spike_risk_pct, s.spike_max_entries, s.spike_max_losing_streak, s.combined_risk_pct) \
+        == (False, 1.0, 4, 3, 1.5)
+    for bad in ({"spike_enabled": 1}, {"spike_risk_pct": 0.05}, {"spike_risk_pct": 5.1}, {"spike_max_entries": 0},
+                {"spike_max_losing_streak": 11}, {"combined_risk_pct": 0.05}, {"combined_risk_pct": 10.5}):
+        with pytest.raises(ValueError):
+            save_settings(session, bad)
+
+
+@pytest.mark.parametrize("changes", [{"combined_risk_pct": 0.9}, {"planner_risk_pct": 1.6}, {"spike_risk_pct": 1.6},
+                                     {"combined_risk_pct": 2.0, "spike_risk_pct": 2.5}])
+def test_combined_risk_may_not_be_below_one_accounts_risk(session, changes):
+    with pytest.raises(ValueError, match="combined_risk_pct"):
+        save_settings(session, changes)
+    assert load_settings(session).combined_risk_pct == 1.5
+
+
+def test_combined_risk_together_with_the_account(session):
+    s = save_settings(session, {"combined_risk_pct": 3.0, "planner_risk_pct": 3.0, "spike_risk_pct": 3})
+    assert (s.combined_risk_pct, s.planner_risk_pct, s.spike_risk_pct) == (3.0, 3.0, 3.0)
+
+
+def test_an_older_risk_above_the_new_limit_does_not_block_other_settings(session):
+    """Sebelum batas ini ada, risiko AI Perencana boleh lebih besar dari 1,5%."""
+    session.add(Setting(key="planner_risk_pct", value="3.0"))
+    session.commit()
+    assert save_settings(session, {"min_rr": 2.0}).min_rr == 2.0
+    with pytest.raises(ValueError, match="combined_risk_pct"):
+        save_settings(session, {"spike_risk_pct": 1.0})

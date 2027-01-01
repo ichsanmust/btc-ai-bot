@@ -94,7 +94,8 @@ class RecAI:
         self.calls.append(("position",))
 
 
-def make_runner(session_factory, ai=None, ai_broker=None, with_t1l=False, planner=None, planner_broker=None):
+def make_runner(session_factory, ai=None, ai_broker=None, with_t1l=False, planner=None, planner_broker=None, follow=None,
+                follow_broker=None):
     env = Env(_env_file=None, liq_buffer_pct=0.2, mmr_fallback=0.004)
     feed, notifier, hub = FakeFeed(), RecNotifier(), RecHub()
     market = LiveMarketView(feed, session_factory)
@@ -106,7 +107,7 @@ def make_runner(session_factory, ai=None, ai_broker=None, with_t1l=False, planne
         t1l_broker = PaperBroker("T1L", session_factory, FEES)
         t1l = T1Baseline(session_factory, t1l_broker, notifier, hub, lambda: market.mmr, env, long_only=True)
     r = BotRunner(env, session_factory, feed, market, ai or RecAI(), t1, ai_broker, t1_broker, notifier, hub,
-                  t1l, t1l_broker, planner=planner, planner_broker=planner_broker)
+                  t1l, t1l_broker, planner=planner, planner_broker=planner_broker, follow=follow, follow_broker=follow_broker)
     return r, feed, notifier, hub
 
 

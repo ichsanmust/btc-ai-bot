@@ -40,7 +40,7 @@ async def test_everything_starts_together(rig):
                     fees_usdt=0, funding_usdt=0, realized_pnl_usdt=-10, r_multiple=-1.0, partial_done=False, ai_reason=""))
         s.commit()
     out = rig.r.start_period(T0 + 30, PRICE + 200)
-    assert out["id"] == 2 and out["version"] == 2
+    assert out["id"] == 2 and out["versions"] == {"AIP": 2}
     assert [(x["account"], x["kind"]) for x in out["ended"]] == [("AI", "PERIOD_END"), ("T1", "CANCELLED")]
     with rig.sf() as s:
         t = s.get(Trade, ai.id)
@@ -50,7 +50,7 @@ async def test_everything_starts_together(rig):
         assert {a.balance for a in s.query(Account)} == {1000.0}
         assert [x.state for x in s.query(PlanScenario)] == ["DROPPED"]
         assert get_state(s, "pending_reentry") is None and results(s) == (0, 0.0)
-        for name in ("AI", "AIP"):  # yang ditutup tombol ini tidak ikut dihitung batas harian periode baru
+        for name in ("AI", "AIP", "SPK"):  # yang ditutup tombol ini tidak ikut dihitung batas harian periode baru
             d = load_day_state(s, name, T0 + 31)
             assert (d.entries, d.losing_streak, d.realized_pnl_usdt) == (0, 0, 0.0)
     assert rig.planner.scenarios == [] and rig.planner._fresh and rig.r.t1.armed() is not None
@@ -58,14 +58,14 @@ async def test_everything_starts_together(rig):
 
 async def test_version_stays_when_it_has_no_trade(rig):
     out = rig.r.start_period(T0 + 30, None)
-    assert out["version"] is None and out["ended"] == []
+    assert out["versions"] == {} and out["ended"] == []
     with rig.sf() as s:
         assert current(s)[0] == 1
 
 
 async def test_a_trade_ended_by_the_button_belongs_to_the_old_version(rig):
     rig.broker.open(order(), "PLAN", 24, T0 + 30, price=PRICE)
-    assert rig.r.start_period(T0 + 30, PRICE)["version"] == 2
+    assert rig.r.start_period(T0 + 30, PRICE)["versions"] == {"AIP": 2}
     with rig.sf() as s:
         assert results(s) == (0, 0.0)
 
@@ -126,3 +126,13 @@ async def test_unchecked_prices_hold_the_button(rig):
     assert rig.r.ai_broker.active_trade().id == t.id
     rig.r._blind_from = None
     assert rig.r.start_period(T0 + 30, PRICE)["id"] == 2
+
+
+async def test_lonjakan_is_part_of_the_common_start(rig):
+    rig.broker.open(order(), "PLAN", 24, T0 + 30, price=PRICE)
+    t = rig.spk.open(order(), "SPIKE", 72, T0 + 30, price=PRICE, trail=True)
+    out = rig.r.start_period(T0 + 60, PRICE + 200)
+    assert out["versions"] == {"AIP": 2, "SPK": 2} and [x["account"] for x in out["ended"]] == ["AIP", "SPK"]
+    with rig.sf() as s:
+        assert s.get(Trade, t.id).exit_reason == "PERIOD_END" and s.get(Account, "SPK").balance == 1000.0
+        assert results(s, "SPK") == (0, 0.0)
