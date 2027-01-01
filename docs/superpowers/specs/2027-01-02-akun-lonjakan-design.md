@@ -74,7 +74,7 @@ Risiko terbuka AIP dan `SPK` bersama maksimal **1,5R** (`COMBINED_RISK_R`), arah
 
 ### 4.5 Batas rugi: hanya Daily Brake (permintaan pemilik, 2 Jan 2027)
 
-- **Batas berhenti total −10R AIP dihapus**, dan `SPK` juga tidak punya batas total. Keduanya memakai cara akun AI: entry per hari, rugi berturut-turut, dan maks rugi harian (%). Angkanya dari Setting AI Perencana, dihitung sendiri per akun.
+- **Batas berhenti total −10R AIP dihapus**, dan `SPK` juga tidak punya batas total. Keduanya memakai cara akun AI: entry per hari, rugi berturut-turut, dan maks rugi harian (%). Dua angka pertama dari Setting AI Perencana; maks rugi harian (%) adalah Setting yang sama dengan akun AI. Semuanya dihitung sendiri per akun.
 - **Reset Daily Brake** di Dashboard mengulang hitungan harian kedua akun, seperti sekarang.
 - **Mulai versi baru** tidak lagi mengulang batas apa pun, hanya memisahkan hasil dan rapor. Tombol yang sama ditambahkan untuk `SPK`, dengan nomor versi sendiri. **Mulai periode baru** memulai versi baru di kedua akun yang versinya sudah punya trade.
 - **Peringatan tanpa berhenti:** Telegram mengabarkan sekali per versi saat totalnya mencapai −10R (`WARN_TOTAL_R`). Bot tetap membuka posisi. Ini usulan, supaya rugi yang menumpuk pelan-pelan tetap terlihat.
