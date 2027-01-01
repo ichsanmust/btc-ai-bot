@@ -1,6 +1,6 @@
 # AI Perencana: ikut tembus dengan volume kuat, ringkasan volume, CVD, dan DSS, serta mulai bersama
 
-Status: Sedang dikerjakan (disetujui pemilik 2027-01-01; kode dan review selesai, menunggu izin merge)
+Status: Selesai 2027-01-01 (`ec51b18`..`ae72cf3`); belum di-deploy
 
 ## 1. Kenapa
 

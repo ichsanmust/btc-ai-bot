@@ -1,6 +1,6 @@
 # Tembus volume, ringkasan flow, dan mulai bersama: rencana pengerjaan
 
-Status: Sedang dikerjakan (mulai 2027-01-01; semua task dan review selesai, menunggu izin merge)
+Status: Selesai 2027-01-01 (`ec51b18`..`ae72cf3`); belum di-deploy
 
 > **Untuk pelaksana:** dikerjakan langsung di sesi utama (superpowers:executing-plans), karena semua task sulit berlabel opus dan sesi utama memakai Opus. Review terpisah (opus) di akhir.
 
