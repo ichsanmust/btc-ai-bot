@@ -21,9 +21,12 @@ from bot.engine.trigger_watcher import HOUR_CATCH_UP_S
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub, activity
 from bot.exits import CLOSE_KINDS
-from bot.market.context import N_EMA, PLAN_15M, RANGE_15M, VOLUME_AVG_BARS, build_market_context, range_24h, with_15m
+from bot.market.context import (
+    N_EMA, PLAN_15M, RANGE_15M, VOLUME_AVG_BARS, build_market_context, flow_summary, range_24h, with_15m,
+)
 from bot.market.feed import (
     CLOCK_SLACK_S, STEP, TF, FeedStream, MarketFeed, check_fresh, closed_only, has_holes)
+from bot.market.flow import BinanceFlow
 from bot.market.indicators import atr_simple
 from bot.market.types import Candle, Funding
 from bot.models import Account, EquitySnapshot, OISnapshot, Trade
@@ -154,8 +157,9 @@ async def fetch_closed(feed: MarketFeed, interval: str, n: int, now: int, tries:
 class LiveMarketView:
     """MarketView over the live Market Feed: closed candles only; ATR14(1h) cached from the last fetch."""
 
-    def __init__(self, feed: MarketFeed, session_factory):
+    def __init__(self, feed: MarketFeed, session_factory, flow: BinanceFlow | None = None):
         self.feed = feed
+        self.flow = flow  # delta Binance untuk AI Perencana, opsional
         self.session_factory = session_factory
         self.mmr = math.nan  # set by BotRunner
         self._atr = math.nan
@@ -181,6 +185,10 @@ class LiveMarketView:
         self._cache_atr(await self._closed("Min60", N_ATR, now))
 
     async def context(self, now: int) -> dict:
+        return (await self._context(now))[0]
+
+    async def _context(self, now: int) -> tuple[dict, list[Candle], list[Candle]]:
+        """Market Context and the 1h and 4h candles behind it."""
         c1h = await fetch_closed(self.feed, "Min60", N_EMA, now, CONTEXT_TRIES)
         c4h = await fetch_closed(self.feed, "Hour4", N_EMA, now, CONTEXT_TRIES)
         c1d = await fetch_closed(self.feed, "Day1", N_1D, now, CONTEXT_TRIES)
@@ -192,12 +200,18 @@ class LiveMarketView:
                     .order_by(OISnapshot.ts).all())
             oi = [(r.ts, r.hold_vol) for r in rows]
         self._cache_atr(c1h)
-        return build_market_context(c1h, c4h, c1d, ticker.price, now, funding, oi)
+        return build_market_context(c1h, c4h, c1d, ticker.price, now, funding, oi), c1h, c4h
 
     async def plan_context(self, now: int) -> dict:
-        """The same context plus closed 15m candles, for the AI Perencana account."""
-        context = await self.context(now)
-        return with_15m(context, await fetch_closed(self.feed, "Min15", PLAN_15M + 1, now, CONTEXT_TRIES))
+        """The same context plus closed 15m candles and the flow summary, for the AI Perencana account."""
+        (context, c1h, c4h), delta = await asyncio.gather(self._context(now), self._delta(now))
+        c15 = await fetch_closed(self.feed, "Min15", VOLUME_AVG_BARS + 1, now, CONTEXT_TRIES, holes_ok=True)
+        if has_holes(c15[-PLAN_15M:], CANDLE_S):  # yang dibaca AI satu per satu ditunggu sampai lengkap
+            c15 = await fetch_closed(self.feed, "Min15", PLAN_15M + 1, now, CONTEXT_TRIES)
+        return with_15m(context, c15) | {"flow": flow_summary(c15, c1h, c4h, delta)}
+
+    async def _delta(self, now: int) -> dict | None:
+        return await self.flow.delta_pct(now) if self.flow is not None else None
 
     async def load_range(self, now: int) -> None:
         """Candles for range_24h. Asked once: a plan goes on without the range when MEXC does not have them."""
@@ -211,7 +225,8 @@ class LiveMarketView:
         return range_24h(self._c15, price, ts)
 
     async def load_spike(self, now: int) -> None:
-        """Look for a spike in the last hours and a breakout at the last close. The one already known stays when the candles are missing or incomplete.
+        """Look for a spike in the last hours and a breakout at the last close. The one already known stays when the
+        candles are missing or incomplete.
         The 1h candles are asked once, without waiting for the newest: the ATR leaves the last hour out anyway, and an
         entry may be waiting for this."""
         try:

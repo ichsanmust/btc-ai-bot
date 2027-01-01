@@ -98,3 +98,27 @@ def adx(candles: list[Candle], period: int = 14) -> list[float | None]:
             cur = (cur * (period - 1) + dx) / period
         out[i] = cur
     return out
+
+
+def _sto(closes: list[float], highs: list[float], lows: list[float], period: int) -> list[float]:
+    """Letak close di rentang `period` candle terakhir, 0-100. 50 bila rentangnya nol."""
+    out = []
+    for i, c in enumerate(closes):
+        a = max(0, i - period + 1)
+        lo, hi = min(lows[a:i + 1]), max(highs[a:i + 1])
+        out.append(50.0 if hi == lo else 100.0 * (c - lo) / (hi - lo))
+    return out
+
+
+def _ema_first(values: list[float], period: int) -> list[float]:
+    """EMA yang mulai dari nilai pertama."""
+    k, out = 2.0 / (period + 1), []
+    for v in values:
+        out.append(v if not out else out[-1] + k * (v - out[-1]))
+    return out
+
+
+def dss(candles: list[Candle], period: int, smooth: int) -> list[float]:
+    """Double Smoothed Stochastic (Bressert), 0-100. Candle awal belum stabil: pakai setelah 2 x (period + smooth)."""
+    s = _ema_first(_sto([c.close for c in candles], [c.high for c in candles], [c.low for c in candles], period), smooth)
+    return _ema_first(_sto(s, s, s, period), smooth)

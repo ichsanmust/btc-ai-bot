@@ -239,6 +239,23 @@ async def test_plan_context_fetches_closed_15m_candles(session_factory, monkeypa
         await LiveMarketView(feed, session_factory).plan_context(now)
 
 
+async def test_plan_context_adds_flow_and_the_ai_account_does_not_get_it(session_factory):
+    class Flow:
+        async def delta_pct(self, now):
+            return {"1h": 1.0, "4h": 2.0, "24h": 3.0}
+
+    now = T0 // 86400 * 86400 + 86400 + 8
+    feed = FakeFeed()
+    context_feed(feed, now)
+    feed.candles["Min15"] = flat("Min15", now - 700 * 900 - 8, now)
+    view = LiveMarketView(feed, session_factory, Flow())
+    ctx = await view.plan_context(now)
+    assert ctx["flow"]["volume_vs_7d"] == {"1h": 1.0, "4h": 1.0} and ctx["flow"]["delta_pct"]["24h"] == 3.0
+    assert set(ctx["flow"]["dss"]["1h"]) == {"value", "direction"}
+    assert "flow" not in await view.context(now)
+    assert (await LiveMarketView(feed, session_factory).plan_context(now))["flow"]["delta_pct"] is None
+
+
 async def test_range_24h_uses_the_candles_of_the_last_load(session_factory, monkeypatch):
     now = T0 // 86400 * 86400 + 86400 + 8
     feed = FakeFeed()

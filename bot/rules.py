@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from bot import broker, decision_report, risk_guard, trailing
 from bot.ai import agents, llm, prompts
 from bot.engine import breakout, planner, scenario, spike, t1_baseline, trigger_watcher
-from bot.market import context, feed
+from bot.market import context, feed, flow
 from bot.settings_store import BotSettings, get_state, load_settings, set_state
 
 SNAPSHOT_KEY = "rules_snapshot"
@@ -31,7 +31,7 @@ NOT_RULES = frozenset({
     "context.H", "context.DAY", "context.ROUND_STEP",  # satuan waktu dan level angka bulat
     "scenario.CANDLE_S",  # panjang candle 15 menit
     "spike.N_15M", "spike.STEP_15M", "spike.H",  # jumlah dan panjang candle
-    "breakout.STEP_15M", "breakout.H",
+    "breakout.STEP_15M", "breakout.H", "flow.STEP",
 })
 
 
@@ -300,7 +300,8 @@ RULES: tuple[Rule, ...] = (
           "skenario tetap boleh masuk.", reasons=("breakout_weak_volume",)),
     _code("plan_spike_limits", PLAN, "Batas ikut lonjakan",
           lambda: f"1 entry per arah tiap {_num(planner.SPIKE_EVERY_S / 3600)} jam, paling lama {planner.SPIKE_HOLD_H} jam",
-          f"Posisi yang belum kena SL ditutup di batas waktunya. Berlaku juga untuk ikut tembus volume, dan jedanya dihitung bersama. Sinyal yang baru diperiksa lebih dari "
+          "Posisi yang belum kena SL ditutup di batas waktunya. Berlaku juga untuk ikut tembus volume, dan jedanya "
+          "dihitung bersama. Sinyal yang baru diperiksa lebih dari "
           f"{_num(planner.SPIKE_LATE_S / 60)} menit setelah candle-nya tutup tidak dikejar.",
           covers=("planner.SPIKE_LATE_S", "planner.SPIKE_EVERY_S", "planner.SPIKE_HOLD_H")),
     _code("plan_slip", PLAN, "Cadangan geser harga masuk", lambda: f"{_num(planner.ENTRY_SLIP_ATR)}\u00d7 ATR 1 jam",
@@ -314,8 +315,14 @@ RULES: tuple[Rule, ...] = (
             "Instruksi yang dibaca AI tiap 15 menit saat akun ini punya posisi: tahan, tutup, tutup sebagian, "
             "perketat SL, lepas TP, atau tambah posisi."),
     _code("plan_candles", PLAN, "Candle 15 menit untuk AI", lambda: f"{context.PLAN_15M} candle",
-          "AI Perencana melihat data yang sama dengan akun AI, ditambah candle 15 menit sebanyak ini.",
+          "AI Perencana melihat data yang sama dengan akun AI, ditambah candle 15 menit sebanyak ini dan ringkasan volume.",
           covers=("context.PLAN_15M",)),
+    _code("plan_flow", PLAN, "Ringkasan volume untuk AI",
+          lambda: f"volume 1 dan 4 jam, delta 1, 4, dan 24 jam, DSS {context.DSS_PERIOD}/{context.DSS_SMOOTH}",
+          "Volume dibanding rata-rata 7 hari dan DSS Bressert dihitung dari candle MEXC. Delta (CVD) adalah selisih beli "
+          f"dan jual agresif di spot Binance, ditunggu paling lama {flow.TIMEOUT_S} detik. Semuanya hanya bahan "
+          "pertimbangan. Yang tidak tersedia dikosongkan dan tidak pernah menahan entry.",
+          covers=("context.DSS_PERIOD", "context.DSS_SMOOTH", "flow.TIMEOUT_S")),
     _code("plan_range", PLAN, "Letak harga untuk AI",
           lambda: f"rentang {_num(context.RANGE_15M / 4)} jam, ujungnya {context.RANGE_EDGE_PCT}%",
           "Saat menulis rencana, AI diberi tahu letak harga di rentang ini. Untuk SHORT di dekat dasar atau LONG di dekat "

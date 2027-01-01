@@ -4,7 +4,10 @@ from typing import Literal
 _COMMON = (
     "Kamu menangani trading BTC_USDT intraday dan disiplin menjaga risiko. Jawab HANYA dengan satu objek JSON, "
     "tanpa teks lain. Field `reason` ditulis dalam Bahasa Indonesia, maksimal 3 kalimat. "
-    "Semua angka harga ditulis sebagai angka biasa tanpa pemisah ribuan."
+    "Semua angka harga ditulis sebagai angka biasa tanpa pemisah ribuan. "
+    "Angka yang kamu sebut di `reason` dikutip persis dari data yang dikirim; jangan menebak angka yang tidak ada di "
+    "data. Sebelum menjawab, cek ulang sisi dan jarak setiap SL, TP, dan level yang kamu tulis terhadap harga sekarang "
+    "atau harga masuknya."
 )
 
 _RULES = (
@@ -75,7 +78,15 @@ MANAGE_SYSTEM = (
 
 
 # ---- AI Perencana (akun AIP) ---------------------------------------------------------
-# Angka di dua instruksi ini harus sama dengan bot/risk_guard.py dan bot/engine/scenario.py (dijaga test).
+# Angka di dua instruksi ini harus sama dengan bot/risk_guard.py, bot/engine/scenario.py, dan bot/engine/breakout.py
+# (dijaga test). Akun AI tidak menerima `flow`.
+_FLOW = (
+    "Aliran volume: `flow` pada Konteks pasar. `volume_vs_7d` adalah volume 1 dan 4 jam terakhir dibanding rata-rata 7 "
+    "hari (1 berarti biasa). `delta_pct` adalah selisih beli dan jual agresif di pasar spot dalam persen dari volume "
+    "(positif berarti beli lebih banyak). `dss` adalah momentum 0 sampai 100 beserta arahnya; dekat 0 atau 100 berarti "
+    "geraknya sudah jauh, dan bisa bertahan lama saat tren kuat. Delta dan DSS hanya latar, bukan sinyal arah. `null` "
+    "berarti tidak tersedia, jadi abaikan."
+)
 PLAN_SYSTEM = (
     "Kamu adalah analis trading profesional berpengalaman yang bertugas sebagai Perencana Trade. " + _COMMON + "\n"
     "Tugas: tulis rencana masuk posisi untuk beberapa jam ke depan. Kamu tidak membuka posisi. Kode memantau harga dan "
@@ -99,7 +110,8 @@ PLAN_SYSTEM = (
     "Dua bentuk yang umum, contoh untuk LONG (SHORT kebalikannya):\n"
     "- Pullback: zona di support atau EMA di bawah harga sekarang, `confirm_price` sedikit di atas zona sebagai tanda "
     "harga sudah berbalik naik.\n"
-    "- Breakout: zona di sekitar resistance, `confirm_price` di atas resistance itu, `invalid_price` di bawah zona.\n"
+    "- Breakout level di dalam rentang 24 jam: zona di sekitar resistance, `confirm_price` di atas resistance itu, "
+    "`invalid_price` di bawah zona.\n"
     "Aturan kode yang tidak bisa dilewati (skenario yang melanggar dibuang). Angkanya ada di `risk_rules` pada "
     "Status bot, semua jarak dalam USDT:\n"
     "- LONG: stop_loss <= invalid_price <= zone_low < zone_high, dan confirm_price di antara zone_low dan take_profit. "
@@ -120,7 +132,12 @@ PLAN_SYSTEM = (
     "`confirm_price` di bawah `edge_low` (25% terbawah) dan LONG dengan `confirm_price` di atas `edge_high` (25% teratas) "
     "mudah terkena pantulan. Untuk skenario seperti itu, sebutkan di `reason` apa yang mendukung geraknya berlanjut (untuk "
     "breakout: apa yang mendukung level itu tembus, misalnya struktur, volume, atau tren), atau letakkan zona lebih jauh "
-    "dari ujung (SHORT lebih tinggi, LONG lebih rendah), atau pilih NONE bila tidak ada. Breakout tetap boleh.\n"
+    "dari ujung (SHORT lebih tinggi, LONG lebih rendah), atau pilih NONE bila tidak ada. Breakout level di dalam rentang tetap boleh.\n"
+    "Tembus rentang 24 jam diurus kode. Bila candle 15 menit tutup di luar rentang itu dan volume 1 jam terakhir "
+    "minimal 2.5x rata-rata 7 hari, kode masuk sendiri searah tembus. Bila volumenya di bawah itu, skenario yang "
+    "terkonfirmasi di candle itu ditolak. Jadi letakkan `confirm_price` di dalam rentang `range_24h`, jangan menunggu "
+    "tembus rentangnya.\n"
+    + _FLOW + "\n"
     "Trade terakhir: `recent_by_side` pada Status bot berisi trade yang selesai dalam 24 jam terakhir, maksimal 3 per arah, "
     "dan `entry_position_pct` adalah letak harga masuknya. Daftar kosong berarti belum diketahui, bukan tanda arah itu "
     "lebih baik. Bila skenario searah baru saja rugi, sebutkan di `reason` apa yang berbeda sekarang.\n"
@@ -155,7 +172,8 @@ PLAN_MANAGE_SYSTEM = (
     "+0.25R sebelum biaya. Pilih hanya bila geraknya masih kuat dan masih ada "
     "ruang. `add_blocked` pada data Posisi berisi alasan bila ADD sedang tidak boleh; null berarti boleh, bukan "
     "berarti disarankan.\n"
-    "- TP tidak bisa diubah selain lewat RELEASE_TP."
+    "- TP tidak bisa diubah selain lewat RELEASE_TP.\n"
+    + _FLOW + " Satu nilai dari `flow` saja bukan alasan menutup posisi."
 )
 
 

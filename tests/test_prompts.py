@@ -146,9 +146,9 @@ def test_entry_prompt_daily_trend_matches_code():
 
 
 @pytest.mark.parametrize("name,sha", [
-    ("ENTRY_SYSTEM", "cb4f2fadae05430e6c628352e94bc9fd85e06a585b723cacf1707f6dcb249674"),
+    ("ENTRY_SYSTEM", "55c14acb77e3b5dedd56fa307a389bcccf367c8fc23307109f80f912dfe41132"),
     ("REENTRY_NOTE", "2c4cff1b652efddc8b290c0ee4476600b64f9e51824ec2459c2e1419d1755105"),
-    ("MANAGE_SYSTEM", "8fec86a78e109e9fe7d140cb7dc7489d91763dd05e272b08c9eddc9ed1c6c3c9"),
+    ("MANAGE_SYSTEM", "6de7c726352d1adc1f56d8b81d3a5e5b2f73be6205ddfc9fbda2245084e3a876"),
 ])
 def test_prompts_of_the_ai_account_are_unchanged(name, sha):
     # AI Perencana diperbandingkan dengan akun AI: instruksi akun AI tidak boleh ikut berubah. Bila memang
@@ -198,6 +198,26 @@ def test_plan_prompt_explains_the_spike_block_without_inviting_a_trade():
     assert f"{spike.BLOCK_S // 3600} jam" in PLAN_SYSTEM and "bukan ajakan" in PLAN_SYSTEM
 
 
+def test_every_prompt_asks_to_quote_and_recheck_numbers():
+    for text in (ENTRY_SYSTEM, MANAGE_SYSTEM, PLAN_SYSTEM, PLAN_MANAGE_SYSTEM):
+        assert "dikutip persis dari data" in text and "jangan menebak" in text and "cek ulang sisi dan jarak" in text
+
+
+def test_flow_is_explained_to_ai_perencana_only():
+    for text in (PLAN_SYSTEM, PLAN_MANAGE_SYSTEM):
+        for k in ("`flow`", "volume_vs_7d", "delta_pct", "dss", "bukan sinyal arah", "`null`"):
+            assert k in text
+    assert "bukan alasan menutup posisi" in PLAN_MANAGE_SYSTEM
+    for text in (ENTRY_SYSTEM, MANAGE_SYSTEM):
+        assert "flow" not in text and "delta" not in text and "dss" not in text.lower()
+
+
+def test_plan_prompt_leaves_the_24h_breakout_to_the_code():
+    from bot.engine import breakout
+    assert f"minimal {breakout.VOLUME_MIN:g}x rata-rata 7 hari" in PLAN_SYSTEM and "kode masuk sendiri" in PLAN_SYSTEM
+    assert "`confirm_price` di dalam rentang `range_24h`" in PLAN_SYSTEM
+
+
 def test_plan_prompt_explains_the_range_and_recent_trades():
     from bot.engine import planner
     from bot.market import context
@@ -206,4 +226,4 @@ def test_plan_prompt_explains_the_range_and_recent_trades():
     assert f"rentang {context.RANGE_15M * 900 // 3600} jam" in PLAN_SYSTEM
     assert f"{context.RANGE_EDGE_PCT}% terbawah" in PLAN_SYSTEM
     assert f"{planner.RECENT_S // 3600} jam terakhir" in PLAN_SYSTEM and f"maksimal {planner.RECENT_PER_SIDE} per arah" in PLAN_SYSTEM
-    assert "Breakout tetap boleh" in PLAN_SYSTEM and "`null`" in PLAN_SYSTEM
+    assert "Breakout level di dalam rentang tetap boleh" in PLAN_SYSTEM and "`null`" in PLAN_SYSTEM
