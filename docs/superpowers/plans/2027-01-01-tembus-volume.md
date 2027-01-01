@@ -1,6 +1,6 @@
 # Tembus volume, ringkasan flow, dan mulai bersama: rencana pengerjaan
 
-Status: Sedang dikerjakan (mulai 2027-01-01)
+Status: Sedang dikerjakan (mulai 2027-01-01; semua task dan review selesai, menunggu izin merge)
 
 > **Untuk pelaksana:** dikerjakan langsung di sesi utama (superpowers:executing-plans), karena semua task sulit berlabel opus dan sesi utama memakai Opus. Review terpisah (opus) di akhir.
 
@@ -36,10 +36,10 @@ Tingkat: sulit · Model: opus
 - `breakout.breakout(c15, c1h, now) -> Breakout | None`, `breakout.VOLUME_MIN = 2.5`
 - CLI `python -m bot.backtest volume`
 
-- [ ] Test: tutup di atas high 96 candle sebelumnya memberi LONG dengan volume yang benar; SHORT kebalikannya; di dalam rentang, berlubang, atau basi memberi `None`; ATR tidak memuat jam terakhir.
-- [ ] Test backtest: satu sinyal buatan membuka satu trade searah, dan trailing menutupnya.
-- [ ] Implementasi, jalankan uji resmi. **Berhenti bila R per trade IS atau OOS ≤ 0 dengan biaya simulasi.**
-- [ ] Commit.
+- [x] Test: tutup di atas high 96 candle sebelumnya memberi LONG dengan volume yang benar; SHORT kebalikannya; di dalam rentang, berlubang, atau basi memberi `None`; ATR tidak memuat jam terakhir.
+- [x] Test backtest: satu sinyal buatan membuka satu trade searah, dan trailing menutupnya.
+- [x] Implementasi, jalankan uji resmi. **Berhenti bila R per trade IS atau OOS ≤ 0 dengan biaya simulasi.**
+- [x] Commit.
 
 ### Task 2: Entry `VOLUME` dan penolakan skenario
 Tingkat: sulit · Model: opus
@@ -48,8 +48,8 @@ Tingkat: sulit · Model: opus
 
 **Produces:** `planner.VOLUME_CATEGORY = "VOLUME"`, `planner.FOLLOW_CATEGORIES`, kode penolakan `breakout_weak_volume` dengan detail `{"volume", "min_volume"}`.
 
-- [ ] Test: volume kuat membuka `VOLUME` tanpa AI; lonjakan di candle yang sama tercatat `SPIKE`; posisi terbuka membuat sinyal dilewati; lonjakan berikutnya tetap membalik posisi; arah yang melawan lonjakan ditolak; jeda 4 jam; skenario tembus bervolume lemah ditolak dan rencana baru diminta; pullback dan data kosong tetap masuk; AI tidak mengelola `VOLUME`.
-- [ ] Implementasi, test lolos, commit.
+- [x] Test: volume kuat membuka `VOLUME` tanpa AI; lonjakan di candle yang sama tercatat `SPIKE`; posisi terbuka membuat sinyal dilewati; lonjakan berikutnya tetap membalik posisi; arah yang melawan lonjakan ditolak; jeda 4 jam; skenario tembus bervolume lemah ditolak dan rencana baru diminta; pullback dan data kosong tetap masuk; AI tidak mengelola `VOLUME`.
+- [x] Implementasi, test lolos, commit.
 
 ### Task 3: Ringkasan `flow` dan prompt
 Tingkat: sulit · Model: opus
@@ -58,8 +58,8 @@ Tingkat: sulit · Model: opus
 
 **Produces:** `indicators.dss(candles, period=13, smooth=8) -> list[float]`, `flow.BinanceFlow(http).delta_pct(now) -> dict | None`, `context.flow_summary(c15, c1h, c4h, delta) -> dict`.
 
-- [ ] Test: nilai DSS sama dengan skrip pengukuran; delta dari candle tertutup saja, `None` saat gagal, basi, atau berlubang; `flow` hanya ada di konteks AIP; prompt akun AI tidak menyebut `flow`; aturan akurasi ada di keempat prompt.
-- [ ] Implementasi, test lolos, commit.
+- [x] Test: nilai DSS sama dengan skrip pengukuran; delta dari candle tertutup saja, `None` saat gagal, basi, atau berlubang; `flow` hanya ada di konteks AIP; prompt akun AI tidak menyebut `flow`; aturan akurasi ada di keempat prompt.
+- [x] Implementasi, test lolos, commit.
 
 ### Task 4: Mulai bersama
 Tingkat: sulit · Model: opus
@@ -68,14 +68,14 @@ Tingkat: sulit · Model: opus
 
 **Produces:** `BotRunner.start_period(now) -> dict`, `PaperBroker.finish(session, price, now) -> BrokerEvent | None`, alasan keluar `PERIOD_END`, `POST /api/periods` dengan `{"number": <periode yang tampil>}`.
 
-- [ ] Test: keempat akun tertutup di periode lama, saldo awal kembali, versi AIP baru hanya bila ada trade, order PENDING batal, skenario dan re-entry tertunda hilang, gagal di tengah tidak mengubah apa pun, jawaban AI lama dibuang, halaman lama ditolak.
-- [ ] Implementasi, test lolos, commit.
+- [x] Test: keempat akun tertutup di periode lama, saldo awal kembali, versi AIP baru hanya bila ada trade, order PENDING batal, skenario dan re-entry tertunda hilang, gagal di tengah tidak mengubah apa pun, jawaban AI lama dibuang, halaman lama ditolak.
+- [x] Implementasi, test lolos, commit.
 
 ### Task 5: Tampilan, aturan, dan dokumen
 Tingkat: sedang · Model: sonnet (dikerjakan di sesi utama karena kecil)
 
 **Files:** Modify `bot/rules.py`, `bot/performance.py`, `bot/web/status.py`, `bot/web/static/labels.js`, `performance.js`, `audit.html`, `docs/CHANGELOG.md`, `docs/ringkasan-bot.md`, `docs/superpowers/README.md`.
 
-- [ ] Baris hasil `VOLUME` terpisah di Performa, label kategori dan alasan keluar, aturan di menu Proses.
-- [ ] Tampilan Setting dan Performa dicek di 1440, 1280, 800, dan 393 px dengan data contoh.
-- [ ] Dokumen, semua test, review terpisah (opus), perbaikan, commit, push.
+- [x] Baris hasil `VOLUME` terpisah di Performa, label kategori dan alasan keluar, aturan di menu Proses.
+- [x] Tampilan Setting dan Performa dicek di 1440, 1280, 800, dan 393 px dengan data contoh.
+- [x] Dokumen, semua test, review terpisah (opus), perbaikan, commit, push.

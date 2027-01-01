@@ -1,6 +1,6 @@
 # AI Perencana: ikut tembus dengan volume kuat, ringkasan volume, CVD, dan DSS, serta mulai bersama
 
-Status: Sedang dikerjakan (disetujui pemilik 2027-01-01)
+Status: Sedang dikerjakan (disetujui pemilik 2027-01-01; kode dan review selesai, menunggu izin merge)
 
 ## 1. Kenapa
 
@@ -65,7 +65,7 @@ Blok `flow` ditambahkan ke konteks rencana dan Position Manager AIP:
 ```
 
 - **Volume:** rata-rata per jam dalam 1 dan 4 jam terakhir dibanding 7 hari, dari candle 15 menit MEXC.
-- **Delta (CVD):** (volume beli taker − volume jual taker) ÷ total volume, dari `data-api.binance.vision`, BTCUSDT spot, candle 15 menit yang sudah tutup. Satu permintaan per konteks, batas tunggu 3 detik, tanpa kunci API dan tanpa data pribadi.
+- **Delta (CVD):** (volume beli taker − volume jual taker) ÷ total volume, dari `data-api.binance.vision`, BTCUSDT spot, candle 15 menit yang sudah tutup. Satu permintaan per konteks, batas tunggu 3 detik, tanpa kunci API dan tanpa data pribadi. Alamatnya bisa diganti di Setting seperti alamat MEXC (tambahan pemilik, 1 Jan 2027), langsung berlaku tanpa restart.
 - **DSS Bressert (13, 8):** dari candle 1 dan 4 jam MEXC yang sudah tutup. `direction` membandingkan dengan candle sebelumnya.
 - Nilai yang tidak bisa dihitung, basi, atau gagal diambil diisi `null`, dan bot tetap jalan. Delta tidak pernah menahan entry.
 - Deret volume dan delta mentah tidak ditambahkan. Candle yang sudah dikirim sekarang tidak berubah.
@@ -93,7 +93,7 @@ Kewajiban menyebut level dasar SL tidak dimasukkan, karena gagal di replay 24 De
 
 Tombol **Mulai periode baru** di Setting diperluas. Konfirmasinya menampilkan semua posisi dan order yang masih ada di keempat akun beserta R berjalan. Setelah disetujui, dalam satu langkah tanpa jeda untuk harga atau entry baru:
 
-1. Tunggu harga live terbaru bila masih ada posisi atau order. Bila harganya tidak ada, ditolak dan tidak ada yang berubah.
+1. Tunggu harga live terbaru, juga bila tidak ada posisi, supaya level T1 tidak terisi oleh harga sebelum tombol ditekan (diubah setelah review). Bila harganya tidak ada, atau harga yang terlewat masih diperiksa, ditolak dan tidak ada yang berubah.
 2. Batalkan order yang belum terisi dan tutup semua posisi keempat akun di harga itu, dengan fee dan slippage seperti tutup manual. Alasan keluarnya `PERIOD_END`.
 3. Hapus skenario AIP yang menunggu dan re-entry akun AI yang tertunda.
 4. Mulai periode baru: saldo dan Daily Brake kembali ke awal seperti sekarang.
@@ -132,6 +132,7 @@ Tombol **Mulai periode baru** di Setting diperluas. Konfirmasinya menampilkan se
 
 1. **Test otomatis (TDD)** untuk setiap aturan, termasuk data kosong, candle berlubang, jeda bersama lonjakan, prompt akun AI yang tidak memuat `flow`, dan transaksi mulai bersama yang gagal di tengah.
 2. **Uji resmi `bot.backtest`** untuk aturan 4.1 di data Binance 2020–2025 dengan ambang 3x. Ditulis PF dan R per trade IS dan OOS, dengan biaya simulasi dan biaya API. Lolos bila R per trade di atas 0 di IS dan OOS dengan biaya simulasi. Datanya sudah pernah dilihat, jadi uji ini memeriksa kebenaran kode, bukan bukti baru. Bila tidak lolos, pekerjaan berhenti dan pemilik diberi tahu.
+   Hasil 2027-01-01: **lolos**. IS 384 trade, PF 1,49, +0,278R; OOS 229 trade, PF 1,36, +0,199R. Dengan fee API MEXC OOS PF 1,16, +0,097R, drawdown 17,3R.
 3. **Paper:** aturan 4.2 dan ringkasan langsung diuji di paper, tanpa replay AI.
 4. **Akses Binance dari VPS** dicek setelah pemilik memberi izin. Bila tidak bisa, delta kosong dan bagian lain tetap dipakai.
 
