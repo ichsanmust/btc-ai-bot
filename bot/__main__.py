@@ -52,7 +52,7 @@ def build_app(env: Env) -> FastAPI:
     ai_broker, t1_broker = PaperBroker("AI", sf, fees), PaperBroker("T1", sf, fees)
     t1l_broker = PaperBroker(T1L_ACCOUNT, sf, fees)
     notifier = QueuedNotifier(env.telegram_bot_token, env.telegram_chat_id)
-    market = LiveMarketView(feed, sf, BinanceFlow())
+    market = LiveMarketView(feed, sf, BinanceFlow(base=lambda: env.binance_base_url))
     llm = llm_connections.ActiveLLM(sf)
     ai = AIRunner(sf, ai_broker, EntryAgent(llm, sf), PositionManager(llm, sf), notifier, hub, market, env,
                   trace)

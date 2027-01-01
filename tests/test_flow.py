@@ -60,6 +60,19 @@ async def test_unusable_answer_is_none(body):
     assert await f.delta_pct(END + 8) is None
 
 
+async def test_the_address_is_read_at_every_request():
+    seen, at = [], ["https://a.test"]
+
+    def handler(req):
+        seen.append(str(req.url).split("?")[0])
+        return httpx.Response(200, json=rows())
+    f = BinanceFlow(httpx.AsyncClient(transport=httpx.MockTransport(handler)), lambda: at[0])
+    await f.delta_pct(END)
+    at[0] = "https://b.test/x"
+    assert await f.delta_pct(END) is not None
+    assert seen == ["https://a.test/api/v3/klines", "https://b.test/x/api/v3/klines"]
+
+
 async def test_failure_and_slow_answer_are_none(monkeypatch):
     assert await client({}, status=451).delta_pct(END + 8) is None
 

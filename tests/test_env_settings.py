@@ -45,7 +45,7 @@ def test_invalid_env_value_kept_but_not_stored_and_not_logged(session, caplog):
 @pytest.mark.parametrize("key,bad", [
     ("taker_fee_pct", -0.1), ("taker_fee_pct", True), ("slippage_pct", "0.02"), ("maker_fee_pct", float("nan")),
     ("mmr_fallback", 0), ("liq_buffer_pct", 6), ("mexc_base_url", "http://contract.mexc.fm"),
-    ("mexc_base_url", "https://"), ("mexc_base_url", "https://user:pw@contract.mexc.fm"),
+    ("binance_base_url", "http://api.binance.com"), ("binance_base_url", None), ("mexc_base_url", "https://"), ("mexc_base_url", "https://user:pw@contract.mexc.fm"),
     ("mexc_ws_url", "https://contract.mexc.fm/edge"), ("mexc_ws_url", "wss://contract.mexc.fm:abc/edge"),
     ("telegram_bot_token", "SALAH-RAHASIA"), ("telegram_bot_token", ""), ("telegram_chat_id", "a b"),
     ("telegram_chat_id", 5)])

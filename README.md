@@ -29,9 +29,10 @@ cp .env.example .env     # lalu isi
    CREATE USER 'btc_user'@'127.0.0.1' IDENTIFIED BY 'password_anda';
    GRANT ALL PRIVILEGES ON btc_ai_bot.* TO 'btc_user'@'127.0.0.1';
    ```
-2. **`.env`:** hanya database dan alamat aplikasi; jangan di-commit. Koneksi AI (URL, model, API key; tanpa itu feed, chart, dan T1 Baseline tetap jalan, AI tidak), Telegram, alamat MEXC, biaya simulasi, buffer likuidasi, dan MMR cadangan diisi di halaman **Setting**.
-3. **Jika `contract.mexc.com` diblokir ISP** (TLS handshake gagal, umum di Indonesia), isi mirror di Setting → Telegram & MEXC, lalu restart bot: REST `https://contract.mexc.fm`, WebSocket `wss://contract.mexc.fm/edge`.
+2. **`.env`:** hanya database dan alamat aplikasi; jangan di-commit. Koneksi AI (URL, model, API key; tanpa itu feed, chart, dan T1 Baseline tetap jalan, AI tidak), Telegram, alamat MEXC dan Binance, biaya simulasi, buffer likuidasi, dan MMR cadangan diisi di halaman **Setting**.
+3. **Jika `contract.mexc.com` diblokir ISP** (TLS handshake gagal, umum di Indonesia), isi mirror di Setting → Telegram, MEXC & Binance, lalu restart bot: REST `https://contract.mexc.fm`, WebSocket `wss://contract.mexc.fm/edge`.
    Di VPS Singapura/Tokyo/HK, default `.com` seharusnya bekerja. Sertifikat TLS WebSocket memakai `certifi`, jadi macOS tidak butuh langkah tambahan.
+   **Binance:** delta (CVD) untuk AI Perencana diambil dari `https://data-api.binance.vision`. Bila alamat itu diblokir, ganti di Setting → Telegram, MEXC & Binance → Alamat Binance (langsung berlaku). Dari internet rumah di Indonesia, `api.binance.com` juga diblokir (dicek 1 Jan 2027). Selama tidak tersambung, delta kosong dan bot tetap jalan.
 4. **Akun login:**
    ```bash
    .venv/bin/python -m bot.cli set-password --username admin

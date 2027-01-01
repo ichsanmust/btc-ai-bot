@@ -191,9 +191,9 @@ sudo grep -oE '^[A-Z_]+=' /opt/btc-ai-bot/.env | tr '\n' ' '; echo
 cd /opt/btc-ai-bot && sudo -u btcbot .venv/bin/python -c "from sqlalchemy import create_engine, inspect; from bot.config import get_env; print(sorted(inspect(create_engine(get_env().database_url)).get_table_names()))"
 ```
 
-Bila mulai kosong: setelah bot jalan, **pemilik** mengisi sendiri di halaman Setting: **Kelola koneksi AI** (tipe API, URL, model, API key; klik **Tes** lalu **Pakai**) dan **Telegram & MEXC** (opsional). API key disimpan terenkripsi; kuncinya di `data/llm.key`, yang tidak ikut backup database. Kalau file itu hilang, API key diisi ulang di Setting.
+Bila mulai kosong: setelah bot jalan, **pemilik** mengisi sendiri di halaman Setting: **Kelola koneksi AI** (tipe API, URL, model, API key; klik **Tes** lalu **Pakai**) dan **Telegram, MEXC & Binance** (opsional). API key disimpan terenkripsi; kuncinya di `data/llm.key`, yang tidak ikut backup database. Kalau file itu hilang, API key diisi ulang di Setting.
 
-Bila `contract.mexc.com` ternyata diblokir dari VPS ini (Tahap 6), isi mirror `https://contract.mexc.fm` dan `wss://contract.mexc.fm/edge` di Setting → Telegram & MEXC, lalu restart.
+Bila `contract.mexc.com` ternyata diblokir dari VPS ini (Tahap 6), isi mirror `https://contract.mexc.fm` dan `wss://contract.mexc.fm/edge` di Setting → Telegram, MEXC & Binance, lalu restart.
 
 ---
 
@@ -283,9 +283,12 @@ curl -s http://127.0.0.1:8001/api/health; echo
 curl -s -o /dev/null -w "bot publik: %{http_code}\n" https://btc-ai-bot.<IP_VPS>.sslip.io/login
 systemctl is-active btc-trade-investment && curl -s -o /dev/null -w "BTC Trade and Investment: %{http_code}\n" http://127.0.0.1:8002/api/health
 curl -sI https://contract.mexc.com/api/v1/contract/ping | head -n 1
+curl -s -o /dev/null -w "binance: %{http_code}\n" --max-time 8 https://data-api.binance.vision/api/v3/ping
 sudo journalctl -u btc-ai-bot -n 50 --no-pager
 free -h
 ```
+
+Bila `binance` bukan 200: bot tetap jalan, hanya delta AI Perencana yang kosong. Laporkan ke pemilik; gantinya di Setting → Telegram, MEXC & Binance → Alamat Binance.
 
 Harus: health bot `"status":"ok"` dengan `db`, `feed_connected`, `loops_ok` = true; bot publik `200`; BTC Trade and Investment (bila ada) sama seperti di Tahap 0. Ulangi juga **cek kesehatan semua app** dari [Peta aplikasi di VPS](#peta-aplikasi-di-vps-saling-melindungi); hasil app lain harus sama seperti di Tahap 0. Pemilik lalu membuka `https://btc-ai-bot.<IP_VPS>.sslip.io`, login, dan memastikan header menunjukkan **Feed live** serta tombol **Setting → Tes koneksi** (Telegram dan model AI) berhasil.
 
@@ -383,5 +386,5 @@ Lewati bila `swapon --show` sudah menampilkan swap.
 | Login / Setting dibalas 403 | dashboard dibuka lewat alamat lain (IP langsung) | selalu buka lewat `https://btc-ai-bot.<IP_VPS>.sslip.io` |
 | Login berhasil lalu keluar lagi | akses lewat HTTP dengan `COOKIE_SECURE=true` | akses lewat HTTPS |
 | `Access denied for user 'btc_user'` | password `.env` tidak sama dengan MySQL | ulangi blok database Tahap 2 (password baru, `.env` ditulis ulang), restart bot |
-| Feed putus / TLS handshake gagal | `contract.mexc.com` diblokir dari VPS | pakai mirror `.fm` di Setting → Telegram & MEXC, restart bot |
+| Feed putus / TLS handshake gagal | `contract.mexc.com` diblokir dari VPS | pakai mirror `.fm` di Setting → Telegram, MEXC & Binance, restart bot |
 | Server melambat / OOM | RAM habis untuk dua app + MySQL | `free -h`; tambah swap (Lampiran A) atau naikkan RAM VPS |

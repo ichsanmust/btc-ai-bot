@@ -78,6 +78,8 @@ Pakai setiap kali ada perubahan yang sudah di-merge ke `main`.
 Update BTC AI Bot di /opt/btc-ai-bot ke versi terbaru branch main.
 
 1. PERIKSA DULU, jangan mengubah apa pun:
+   - tes Binance: curl -s -o /dev/null -w "%{http_code}" https://data-api.binance.vision/api/v3/ping (harus 200;
+     bila tidak, laporkan, lalu lanjut: hanya delta AI Perencana yang kosong, alamatnya bisa diganti di Setting).
    - cek kesehatan semua app (blok di bagian "Peta aplikasi di VPS", docs/deploy-vps-existing.md; bila belum ada
      di versi terpasang, baca dengan git show origin/main:docs/deploy-vps-existing.md setelah git fetch).
      Bila app lain terpasang tetapi tidak sehat, berhenti dan laporkan.

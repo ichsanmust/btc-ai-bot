@@ -51,7 +51,7 @@ export const GROUPS = [
       hint: "dipakai saat periode paper baru dimulai",
       info: "Saldo awal akun AI, AI Perencana, T1, dan T1-LONG setiap kali periode paper baru dimulai. Mengubahnya tidak mengubah saldo periode yang sedang berjalan." },
   ] },
-  { title: "Telegram & MEXC", summary: (s) => `Telegram ${s.telegram_bot_token_set && s.telegram_chat_id_set ? "terisi" : "belum diisi"}, ${hostOf(s.mexc_base_url)}`, fields: [
+  { title: "Telegram, MEXC & Binance", summary: (s) => `Telegram ${s.telegram_bot_token_set && s.telegram_chat_id_set ? "terisi" : "belum diisi"}, ${hostOf(s.mexc_base_url)}`, fields: [
     { key: "telegram_bot_token", label: "Token bot Telegram", secret: true, clear: "Hapus token tersimpan",
       info: "Kunci bot Telegram yang mengirim notifikasi. Didapat dari @BotFather di Telegram, bentuknya angka:huruf. Tanpa token, notifikasi tidak dikirim. Setelah disimpan, nilainya tidak ditampilkan lagi." },
     { key: "telegram_chat_id", label: "Chat ID Telegram", secret: true, clear: "Hapus chat ID tersimpan",
@@ -60,6 +60,8 @@ export const GROUPS = [
       info: "Alamat untuk mengambil data dari MEXC, misalnya candle. Ganti hanya kalau alamat biasa tidak bisa dibuka dan Anda memakai alamat pengganti (mirror)." },
     { key: "mexc_ws_url", label: "Alamat WebSocket MEXC", scheme: "wss://", restart: true,
       info: "Alamat untuk menerima harga live dari MEXC. Kalau salah, bot tidak menerima harga langsung. Ganti hanya kalau memakai alamat pengganti (mirror)." },
+    { key: "binance_base_url", label: "Alamat Binance", scheme: "https://",
+      info: "Alamat data spot Binance untuk delta (CVD) di AI Perencana. Kalau tidak bisa dibuka, delta dikosongkan dan bot tetap jalan. Bila diblokir, isi alamat resmi lain yang bisa dibuka dari tempat bot berjalan, misalnya https://api.binance.com (sering ikut diblokir di Indonesia). Langsung dipakai tanpa restart." },
   ] },
 ];
 export const FIELDS = GROUPS.flatMap((g) => g.fields);

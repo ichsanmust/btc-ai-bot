@@ -173,7 +173,7 @@ cd /opt/btc-ai-bot && sudo -u btcbot .venv/bin/python -c "from sqlalchemy import
 
 Biaya simulasi memakai default dan bisa diubah di halaman Setting.
 
-Bila mulai kosong: setelah bot jalan, **pemilik** mengisi sendiri di halaman Setting: **Kelola koneksi AI** (tipe API, URL, model, API key; klik **Tes** lalu **Pakai**) dan **Telegram & MEXC** (opsional). API key disimpan terenkripsi; kuncinya di `data/llm.key`, yang tidak ikut backup database. Kalau file itu hilang, API key diisi ulang di Setting.
+Bila mulai kosong: setelah bot jalan, **pemilik** mengisi sendiri di halaman Setting: **Kelola koneksi AI** (tipe API, URL, model, API key; klik **Tes** lalu **Pakai**) dan **Telegram, MEXC & Binance** (opsional). API key disimpan terenkripsi; kuncinya di `data/llm.key`, yang tidak ikut backup database. Kalau file itu hilang, API key diisi ulang di Setting.
 
 Tanpa koneksi AI aktif, bot tetap menjalankan feed, chart, dan T1 Baseline; AI tidak.
 
@@ -273,9 +273,12 @@ IP_VPS=203.0.113.10   # IP yang sama dengan Tahap 5
 curl -s http://127.0.0.1:8001/api/health; echo
 curl -s -o /dev/null -w "publik /login: %{http_code}\n" "https://btc-ai-bot.${IP_VPS}.sslip.io/login"
 curl -sI https://contract.mexc.com/api/v1/contract/ping | head -n 1
+curl -s -o /dev/null -w "binance: %{http_code}\n" --max-time 8 https://data-api.binance.vision/api/v3/ping
 sudo journalctl -u btc-ai-bot -n 50 --no-pager
 sudo ufw status
 ```
+
+Bila `binance` bukan 200: bot tetap jalan, hanya delta AI Perencana yang kosong. Laporkan ke pemilik; gantinya di Setting → Telegram, MEXC & Binance → Alamat Binance.
 
 Harus: health `"status":"ok"` dengan `db`, `feed_connected`, `loops_ok` = true; `/login` publik `200`. Pemilik lalu membuka `https://btc-ai-bot.<IP_VPS>.sslip.io`, login, memastikan header **Feed live**, kartu **Status sistem** terisi, dan **Setting → Tes koneksi** (Telegram dan model AI) berhasil.
 
@@ -349,7 +352,7 @@ Lewati bila `swapon --show` sudah menampilkan swap.
 | `502 Bad Gateway` | Bot tidak jalan di `127.0.0.1:8001` | `sudo systemctl status btc-ai-bot --no-pager`; `curl -s http://127.0.0.1:8001/api/health`. |
 | Login / simpan Setting dibalas 403 | Membuka lewat alamat lain (mis. IP langsung) sehingga `Origin` tidak cocok | Selalu buka lewat `https://btc-ai-bot.<IP_VPS>.sslip.io`. |
 | Login berhasil tapi langsung keluar lagi | `COOKIE_SECURE=true` tetapi akses lewat HTTP | Akses lewat HTTPS. |
-| Feed tidak tersambung / TLS handshake gagal | Region memblokir `contract.mexc.com` | Isi mirror `https://contract.mexc.fm` dan `wss://contract.mexc.fm/edge` di Setting → Telegram & MEXC, lalu restart. |
+| Feed tidak tersambung / TLS handshake gagal | Region memblokir `contract.mexc.com` | Isi mirror `https://contract.mexc.fm` dan `wss://contract.mexc.fm/edge` di Setting → Telegram, MEXC & Binance, lalu restart. |
 | `status: degraded` terus | Feed putus atau loop mati | `sudo journalctl -u btc-ai-bot -n 100 --no-pager`; cek koneksi keluar ke MEXC. |
 | `Can't connect to MySQL server` | MySQL mati atau host user salah | `sudo systemctl status mysql --no-pager`; `DATABASE_URL` pakai `127.0.0.1`, cocok dengan `'btc_user'@'127.0.0.1'`. |
 | `Access denied for user 'btc_user'` | Password `.env` tidak sama dengan MySQL | Ulangi blok database Tahap 2 (password baru, `.env` ditulis ulang), lalu restart. |

@@ -326,10 +326,12 @@ def test_env_settings_apply_without_restart(rig, sf):
     login(rig.client)
     rig.client.post("/api/settings", json={"taker_fee_pct": 0.08, "liq_buffer_pct": 0.5, "min_rr": 2,
                                            "mexc_base_url": "https://contract.mexc.fm", "mmr_fallback": 0.01,
+                                           "binance_base_url": "https://api.binance.com/",
                                            "telegram_bot_token": "777:TOKEN-BARU-RAHASIA"}, headers=ORIGIN)
     assert rig.ai_broker.fees.taker_pct == rig.t1_broker.fees.taker_pct == 0.08
     assert FEES.taker_pct == 0.02 and rig.env.liq_buffer_pct == 0.5
     assert rig.runner.notifier.configured == ("777:TOKEN-BARU-RAHASIA", SECRETS["telegram_chat_id"])
+    assert rig.env.binance_base_url == "https://api.binance.com"  # dibaca setiap kali meminta data
     assert rig.env.mexc_base_url == "https://contract.mexc.com" and rig.env.mmr_fallback == 0.004  # menunggu restart
     r = rig.client.get("/api/settings")
     s = r.json()

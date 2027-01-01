@@ -3,12 +3,13 @@ untuk AI Perencana. Tanpa kunci API dan tanpa data pribadi. Gagal atau lambat be
 import asyncio
 import logging
 import math
+from collections.abc import Callable
 
 import httpx
 
 log = logging.getLogger(__name__)
 
-URL = "https://data-api.binance.vision/api/v3/klines"
+BASE = "https://data-api.binance.vision"  # bisa diganti di Setting bila diblokir
 TIMEOUT_S = 3  # untuk seluruh permintaan
 STEP = 900
 WINDOWS = {"1h": 4, "4h": 16, "24h": 96}  # jumlah candle 15 menit
@@ -26,7 +27,8 @@ def _delta(rows: list, start: int) -> dict[str, float]:
 
 
 class BinanceFlow:
-    def __init__(self, http: httpx.AsyncClient | None = None):
+    def __init__(self, http: httpx.AsyncClient | None = None, base: Callable[[], str] = lambda: BASE):
+        self._base = base
         self._http = http or httpx.AsyncClient(timeout=TIMEOUT_S)
 
     async def delta_pct(self, now: int) -> dict[str, float] | None:
@@ -36,7 +38,7 @@ class BinanceFlow:
         params = {"symbol": "BTCUSDT", "interval": "15m", "startTime": start * 1000, "endTime": end * 1000 - 1, "limit": n}
         try:
             async with asyncio.timeout(TIMEOUT_S):
-                r = await self._http.get(URL, params=params)
+                r = await self._http.get(self._base() + "/api/v3/klines", params=params)
             r.raise_for_status()
             return _delta(r.json(), start)
         except (TimeoutError, httpx.HTTPError, ValueError, TypeError, LookupError, ArithmeticError) as e:
