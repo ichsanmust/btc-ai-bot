@@ -13,6 +13,7 @@ from bot.broker import FeeConfig, PaperBroker
 from bot.config import Env
 from bot.db import init_db, make_engine, make_session_factory
 from bot.engine.ai_runner import AIRunner
+from bot.engine.follow import FollowRunner
 from bot.engine.planner import PlannerRunner
 from bot.engine.runner import BotRunner, LiveMarketView
 from bot.engine.scenario import Scenario
@@ -105,11 +106,11 @@ def test_state_shape(rig, sf):
     rig.runner.price = 100_500.0
     st = rig.client.get("/api/state").json()
     assert set(st) == {"bot_enabled", "price", "feed_connected", "accounts", "period", "positions", "t1_arm",
-                       "t1l_arm", "brakes", "planner"}
+                       "t1l_arm", "brakes", "planner", "spike"}
     assert st["bot_enabled"] is True and st["price"] == 100_500.0 and st["feed_connected"] is False
     zero = {"balance": 1000.0, "start": 1000.0, "inflow": 0.0, "outflow": 0.0, "fees": 0.0, "funding": 0.0,
             "closed": 0}
-    assert st["accounts"] == {"AI": zero, "AIP": zero, "T1": zero, "T1L": zero}
+    assert st["accounts"] == {"AI": zero, "AIP": zero, "SPK": zero, "T1": zero, "T1L": zero}
     assert st["period"]["id"] == 1 and st["period"]["started_ts"] == NOW
     ai = st["positions"]["AI"]
     assert ai["status"] == "OPEN" and ai["side"] == "LONG" and ai["unrealized_r"] > 0
@@ -118,10 +119,10 @@ def test_state_shape(rig, sf):
     assert st["planner"] == {"enabled": False, "switched_on": False, "scenarios": [],
                              "version": {"number": 1, "started_ts": None, "trades": 0}}
     assert st["t1_arm"] == {"hi": 101_000.0, "lo": 99_000.0, "risk": 800.0, "sig_ts": NOW}
-    assert set(st["brakes"]) == {"AI", "AIP"}
+    assert st["spike"] == {"enabled": False, "switched_on": False, "version": {"number": 1, "started_ts": None, "trades": 0}}
+    assert st["positions"]["SPK"] is None and set(st["brakes"]) == {"AI", "AIP", "SPK"}
     p = st["brakes"]["AIP"]
-    assert (p["max_entries"], p["max_losing_streak"], p["stopped"], p["total_r"], p["stop_total_r"]) == (
-        4, 3, False, 0.0, -10.0)
+    assert (p["max_entries"], p["max_losing_streak"]) == (4, 3) and "stopped" not in p
     b = st["brakes"]["AI"]
     assert (b["max_entries"], b["max_losing_streak"], b["max_daily_loss_pct"]) == (5, 3, 5.0)
     assert b["losing_streak"] == 0 and b["realized_today_pct"] == 0.0
@@ -274,7 +275,7 @@ def test_equity_per_account(rig, sf):
         s.add(EquitySnapshot(ts=start - 10, account="T1", balance=1.0))
         s.commit()
     eq = rig.client.get("/api/equity").json()
-    assert set(eq) == {"AI", "AIP", "T1", "T1L"} and eq["T1"] == []
+    assert set(eq) == {"AI", "AIP", "SPK", "T1", "T1L"} and eq["T1"] == []
     assert len(eq["AI"]) <= 1000 and eq["AI"][-1] == [start + 3600 * 2499, 3504.0]
     assert rig.client.get("/api/equity", params={"period": "all"}).json()["T1"] == [[start - 10, 1.0]]
 
@@ -369,7 +370,7 @@ def test_new_period_ends_what_is_open(rig, sf):
     assert r.status_code == 409 and "harga live" in r.json()["detail"] and rig.t1_broker.active_trade().id == t.id
     rig.runner.price = 100_500.0
     r = rig.client.post("/api/periods", json={"number": 1}, headers=ORIGIN)
-    assert r.status_code == 201 and r.json()["id"] == 2 and r.json()["version"] is None
+    assert r.status_code == 201 and r.json()["id"] == 2 and r.json()["versions"] == {}
     assert [(x["account"], x["kind"]) for x in r.json()["ended"]] == [("T1", "PERIOD_END")]
     [text] = rig.runner.notifier.sent
     assert text.startswith("Periode paper #2 dimulai") and f"T1 LONG #{t.id}: ditutup, +" in text
@@ -710,7 +711,7 @@ def test_brake_reset_clears_counters_and_announces(rig, monkeypatch):
     r = rig.client.post("/api/brakes/reset?account=AI", headers=ORIGIN)
     assert r.status_code == 200
     ai = r.json()["AI"]
-    assert set(r.json()) == {"AI", "AIP"}
+    assert set(r.json()) == {"AI", "AIP", "SPK"}
     assert ai["entries"] == 0 and ai["losing_streak"] == 0 and ai["realized_today_pct"] == 0
     after = rig.client.get("/api/state").json()["brakes"]
     assert after == r.json()
@@ -821,6 +822,15 @@ def add_planner(rig, sf, on=True):
     return planner, broker
 
 
+def add_follow(rig, sf, on=True):
+    with sf() as s:
+        save_settings(s, {"spike_enabled": on})
+    broker = PaperBroker("SPK", sf, FEES)
+    rig.runner.follow = FollowRunner(sf, broker, rig.runner.notifier, rig.hub, PlanMarket(), rig.env)
+    rig.runner.follow_broker = broker
+    return broker
+
+
 def scenario(**kw):
     return Scenario(**(LONG | {"ts": NOW, "renewed_ts": NOW} | kw))
 
@@ -848,17 +858,42 @@ def test_planner_state_positions_brakes_and_scenarios(rig, sf):
     assert set(status["planner"]) == {"enabled", "switched_on", "next_ts", "note", "ai_busy"}
 
 
-def test_planner_total_stop_in_brakes(rig, sf):
-    add_planner(rig, sf)
+def test_lonjakan_state_close_and_own_brake_reset(rig, sf, monkeypatch):
+    broker = add_follow(rig, sf)
     login(rig.client)
-    broker = rig.runner.planner_broker
-    t = broker.open(order(), "PLAN", 24, NOW, price=100_000.0)
-    broker.close(t.id, 100_000.0, NOW + 10)
+    monkeypatch.setattr(api, "_now", lambda: NOW + 1000)
+    lost = broker.open(order(), "SPIKE", 72, NOW + 10, price=100_000.0, trail=True)
+    broker.close(lost.id, 99_000.0, NOW + 20)
+    t = broker.open(order(), "VOLUME", 72, NOW + 30, price=100_000.0, trail=True)
+    rig.runner.price = 100_500.0
+    st = rig.client.get("/api/state").json()
+    assert st["spike"]["enabled"] is True and st["spike"]["version"]["trades"] == 2
+    assert st["positions"]["SPK"]["id"] == t.id and st["positions"]["SPK"]["tp"] is None
+    assert st["brakes"]["SPK"]["entries"] == 2 and st["brakes"]["AIP"]["entries"] == 0
+    r = rig.client.post("/api/brakes/reset?account=SPK", headers=ORIGIN)
+    assert r.status_code == 200 and r.json()["SPK"]["losing_streak"] == 0
+    assert rig.runner.notifier.sent[-1].startswith("Daily Brake Lonjakan di-reset dari web\n")
+    assert rig.client.post(f"/api/trades/{t.id}/close", headers=ORIGIN).status_code == 200
     with sf() as s:
-        s.get(Trade, t.id).r_multiple = -10.5
-        s.commit()
-    p = rig.client.get("/api/state").json()["brakes"]["AIP"]
-    assert p["stopped"] is True and p["total_r"] == -10.5
+        assert s.get(Trade, t.id).exit_reason == "MANUAL"
+    trades = rig.client.get("/api/trades", params={"account": "SPK"}).json()
+    assert {x["id"] for x in trades} == {lost.id, t.id}
+
+
+def test_lonjakan_has_its_own_version_button(rig, sf, monkeypatch):
+    add_planner(rig, sf)
+    broker = add_follow(rig, sf)
+    login(rig.client)
+    monkeypatch.setattr(api, "_now", lambda: NOW + 1000)
+    t = broker.open(order(), "SPIKE", 72, NOW, price=100_000.0, trail=True)
+    broker.close(t.id, 99_000.0, NOW + 10)
+    r = rig.client.post("/api/versions?account=SPK", headers=ORIGIN, json={"number": 1})
+    assert r.status_code == 201 and r.json()["number"] == 2
+    st = rig.client.get("/api/state").json()
+    assert (st["spike"]["version"]["number"], st["planner"]["version"]["number"]) == (2, 1)
+    assert rig.runner.notifier.sent[-1].startswith("Lonjakan versi 2 dimulai dari web\n")
+    for bad in ("AI", "T1"):
+        assert rig.client.post(f"/api/versions?account={bad}", headers=ORIGIN, json={"number": 1}).status_code == 422
 
 
 def test_close_planner_position_by_hand(rig, sf):
@@ -974,7 +1009,11 @@ def test_pages_offer_the_planner_account(rig):
     audit = rig.client.get("/audit").text
     assert '<option value="AIP">AI Perencana</option>' in audit and '<option value="PLAN">Skenario</option>' in audit
     assert "AI Perencana" in rig.client.get("/performance").text
-    assert "keempat akun" in rig.client.get("/settings").text
+    for page in ("/", "/process", "/performance"):
+        assert 'data-account="SPK"' in rig.client.get(page).text, page
+    assert '<option value="SPK">Lonjakan</option>' in audit
+    settings = rig.client.get("/settings").text
+    assert "semua akun" in settings and 'id="version-new-AIP"' in settings and 'id="version-new-SPK"' in settings
 
 
 def test_activity_shows_scenario_events_but_not_kept_plans(rig, sf):
@@ -1025,7 +1064,7 @@ def test_trades_by_page(rig):
 
 def test_new_planner_version(rig, sf, monkeypatch):
     _, broker = add_planner(rig, sf)
-    url = "/api/planner/version"
+    url = "/api/versions?account=AIP"
     assert rig.client.post(url, headers=ORIGIN, json={"number": 1}).status_code == 401
     login(rig.client)
     assert rig.client.post(url, headers={"Origin": "http://evil.example"}).status_code == 403
@@ -1042,7 +1081,7 @@ def test_new_planner_version(rig, sf, monkeypatch):
     assert r.status_code == 201 and r.json() == {"number": 2, "started_ts": NOW + 1000, "trades": 0}
     state = rig.client.get("/api/state").json()
     assert state["planner"]["version"] == r.json()
-    assert (state["brakes"]["AIP"]["stopped"], state["brakes"]["AIP"]["total_r"]) == (False, 0.0)
+    assert state["spike"]["version"]["number"] == 1
     assert state["positions"]["AIP"]["id"] == held.id  # posisi terbuka tidak disentuh
     sent = rig.runner.notifier.sent
     assert len(sent) == 1 and sent[0].startswith("AI Perencana versi 2 dimulai dari web\n")

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from bot import rules
+from bot.broker import FeeConfig, PaperBroker
 from bot.config import Env
 from bot.engine.runner import JOBS
 from bot.engine.scenario import Scenario
@@ -431,8 +432,13 @@ def test_planner_headline_position_blocked_and_busy(session_factory):
     assert h["state"] == "ai" and "cek tiap 15 menit" in h["detail"]
 
 
-def test_planner_headline_blocked_by_day_limit_and_total_stop(session_factory):
+def test_planner_headline_blocked_by_the_day_limit_only(session_factory):
     r, *_ = make_aip(session_factory)
+    with session_factory() as s:
+        add_trade(s, account="AIP", category="PLAN", created_ts=T0 - 9 * 86400, closed_ts=T0 - 9 * 86400,
+                  r_multiple=-15.0)
+        s.commit()
+    assert aip(session_factory, r)["headline"]["state"] == "wait"  # total rugi tidak lagi menahan entry
     with session_factory() as s:
         for _ in range(4):
             add_trade(s, account="AIP", category="PLAN", exit_reason="TP", r_multiple=1.0, realized_pnl_usdt=10.0)
@@ -440,12 +446,6 @@ def test_planner_headline_blocked_by_day_limit_and_total_stop(session_factory):
     h = aip(session_factory, r)["headline"]
     assert h["state"] == "blocked" and "entry harian" in h["detail"]
     assert build(session_factory, r)["headline"]["state"] == "wait"  # akun AI tidak ikut tertahan
-    with session_factory() as s:
-        add_trade(s, account="AIP", category="PLAN", created_ts=T0 - 9 * 86400, closed_ts=T0 - 9 * 86400,
-                  r_multiple=-15.0)
-        s.commit()
-    h = aip(session_factory, r)["headline"]
-    assert h["state"] == "blocked" and "-10R" in h["detail"]
 
 
 def test_trouble_is_per_account(session_factory):
@@ -454,9 +454,9 @@ def test_trouble_is_per_account(session_factory):
         plan_row(s, action="FAILED", status="FAILED")
         s.commit()
     data = aip(session_factory, r)
-    assert data["trouble"] == {"AI": False, "AIP": True} and "AI Perencana" in data["headline"]["detail"]
+    assert data["trouble"] == {"AI": False, "AIP": True, "SPK": False} and "AI Perencana" in data["headline"]["detail"]
     data = build(session_factory, r)
-    assert data["account"] == "AI" and data["trouble"] == {"AI": False, "AIP": True}
+    assert data["account"] == "AI" and data["trouble"] == {"AI": False, "AIP": True, "SPK": False}
     assert data["headline"]["state"] == "wait"
 
 
@@ -466,7 +466,7 @@ def test_failed_job_belongs_to_its_account(session_factory, job, want):
     trace = ProcessLog()
     trace.job(job, T0 - 30, False)
     r, *_ = make_aip(session_factory, trace=trace)
-    assert aip(session_factory, r)["trouble"] == {"AI": want[0], "AIP": want[1]}
+    assert aip(session_factory, r)["trouble"] == {"AI": want[0], "AIP": want[1], "SPK": False}
 
 
 def test_switched_off_planner_has_no_trouble_of_its_own(session_factory):
@@ -478,7 +478,7 @@ def test_switched_off_planner_has_no_trouble_of_its_own(session_factory):
         s.commit()
     assert aip(session_factory, r)["trouble"]["AIP"] is False
     r.health = lambda: {"loops_ok": False, "last_tick_age_s": 1}
-    assert aip(session_factory, r)["trouble"] == {"AI": True, "AIP": True}
+    assert aip(session_factory, r)["trouble"] == {"AI": True, "AIP": True, "SPK": True}
 
 
 def test_planner_position_triggers_use_the_first_entry(session_factory):
@@ -539,15 +539,77 @@ def test_planner_live_rule_values(session_factory):
         got = by_id(data)
         assert got["planner_max_entries"]["live"] == "1 dari 4"
         assert got["planner_max_losing_streak"]["live"] == "0 dari 3"
-        assert got["plan_stop"]["live"] == "total +1,2R"
+        assert got["spike_max_entries"]["live"] is None  # Lonjakan tidak ada di runner ini
     assert by_id(build(session_factory, r))["max_entries_per_day"]["live"] == "0 dari 5"
     own = {i for i, rule in by_id(aip(session_factory, r)).items() if rule["live"] is not None}
-    assert own == {"max_daily_loss_pct", "planner_max_entries", "planner_max_losing_streak", "plan_stop"}
+    assert own == {"max_daily_loss_pct", "planner_max_entries", "planner_max_losing_streak"}
 
 
 def test_api_process_account(rig, sf):  # noqa: F811
     login(rig.client)
     body = rig.client.get("/api/process", params={"account": "AIP"}).json()
-    assert body["account"] == "AIP" and set(body["trouble"]) == {"AI", "AIP"} and "scenarios" in body["planner"]
+    assert body["account"] == "AIP" and set(body["trouble"]) == {"AI", "AIP", "SPK"} and "scenarios" in body["planner"]
     assert rig.client.get("/api/process").json()["account"] == "AI"
     assert rig.client.get("/api/process", params={"account": "T1"}).status_code == 422
+
+
+# ---- akun Lonjakan -----------------------------------------------------------------------------
+def make_spk(sf, on=True, **kw):
+    r = make(**kw)
+    with_planner(sf, r, on=True)
+    r.follow_broker = PaperBroker("SPK", sf, FeeConfig(0.02, 0.0, 0.02))
+    r.follow = SimpleNamespace(account="SPK")
+    with sf() as s:
+        save_settings(s, {"spike_enabled": on})
+    return r, r.follow_broker
+
+
+def spk(sf, runner, now=T0):
+    with sf() as s:
+        data = build_process(s, runner, now, "SPK")
+    json.dumps(data, allow_nan=False)
+    return data
+
+
+def test_lonjakan_headline_off_waiting_blocked_and_position(session_factory):
+    r, broker = make_spk(session_factory, on=False)
+    h = spk(session_factory, r)["headline"]
+    assert (h["state"], h["title"], h["next_ts"]) == ("off", "Akun Lonjakan belum dinyalakan", None)
+    with session_factory() as s:
+        save_settings(s, {"spike_enabled": True, "bot_enabled": False})
+    assert spk(session_factory, r)["headline"]["title"] == "Bot nonaktif"
+    with session_factory() as s:
+        save_settings(s, {"bot_enabled": True})
+    data = spk(session_factory, r)
+    assert data["headline"]["state"] == "wait" and data["headline"]["next_ts"] == next_boundary(T0, 900, 8)
+    assert data["run"] is None and data["position"] is None
+    t = broker.open(order(), "SPIKE", 72, T0 - 600, price=PRICE, trail=True)
+    data = spk(session_factory, r)
+    assert data["headline"]["state"] == "position" and f"#{t.id}" in data["headline"]["title"]
+    p = data["position"]
+    assert p["follows"] is True and p["triggers"] == [] and p["tp"] is None and p["id"] == t.id
+    with session_factory() as s:
+        save_settings(s, {"spike_enabled": False})
+    h = spk(session_factory, r)["headline"]
+    assert h["state"] == "off" and "tetap dijaga" in h["detail"] and h["next_ts"] is not None
+
+
+def test_lonjakan_day_limit_and_live_values_are_its_own(session_factory):
+    r, _ = make_spk(session_factory)
+    with session_factory() as s:
+        for _ in range(3):
+            add_trade(s, account="SPK", category="SPIKE", r_multiple=-1.0, realized_pnl_usdt=-10.0)
+        s.commit()
+    data = spk(session_factory, r)
+    assert data["headline"]["state"] == "blocked" and aip(session_factory, r)["headline"]["state"] == "wait"
+    got = by_id(data)
+    assert got["spike_max_losing_streak"]["live"] == "3 dari 3" and got["planner_max_losing_streak"]["live"] == "0 dari 3"
+    assert got["max_daily_loss_pct"]["live"] == "rugi 2,9% dari 5%"
+
+
+@pytest.mark.parametrize("job, want", [("15m", True), ("5m", True), ("1h", False)])
+def test_a_failed_job_of_lonjakan(session_factory, job, want):
+    trace = ProcessLog()
+    trace.job(job, T0 - 30, False)
+    r, _ = make_spk(session_factory, trace=trace)
+    assert spk(session_factory, r)["trouble"]["SPK"] is want

@@ -601,6 +601,7 @@ tr.sel td.muted, tr.sel td .muted, tr.pick:hover td.muted, tr.pick:hover td .mut
 .dash .empty { padding: 4px 18px 16px; }
 .dash .sec-body { padding: 0 18px 16px; }
 .dash > .headline, .dash > .status { grid-column: 1 / -1; }
+.area-brakes { display: grid; gap: 14px; }
 
 @media (min-width: 1200px) {
   .dash .col-main, .dash .col-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
@@ -762,8 +763,8 @@ body:has(.price-chg.down) .nav-pricewrap::before {
   .dash > .col-main > *, .dash > .col-side > * { grid-column: 1 / -1; }
   .dash .chart-sec { order: 1; }
   .dash > .col-side > .area-ai { order: 2; }
-  .dash > .col-side > .area-brake { order: 3; grid-column: 1; }
-  .dash > .col-side > .brake-plan { grid-column: 2; }
+  .dash > .col-side > .area-brakes { order: 3; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .area-brakes .section-head { flex-direction: column; align-items: flex-start; gap: 2px; }
   .dash .area-accounts { order: 4; }
   .dash .area-activity { order: 5; }
   .headline { grid-template-columns: 1fr 1fr; }
@@ -774,7 +775,9 @@ body:has(.price-chg.down) .nav-pricewrap::before {
 }
 @media (max-width: 767px) {
   .dash { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .dash > .col-side > .area-ai, .dash > .col-side > .area-brake { grid-column: 1; }
+  .dash > .col-side > .area-ai, .dash > .col-side > .area-brakes { grid-column: 1; }
+  .dash > .col-side > .area-brakes { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .area-brakes .section-head { flex-direction: row; align-items: center; }
   .headline { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px; }
   .hl-pos { padding-top: 14px; border-top: 1px solid var(--line); }
   .track-end { flex-direction: column; }
@@ -991,6 +994,7 @@ body:has(.price-chg.down) .nav-pricewrap::before {
 .perf .grid-two > .section { display: flex; flex-direction: column; }
 .perf .grid-two > .stack > .section { flex: 1 1 auto; }
 .perf .stack { gap: 16px; }
+.perf .grid-two.only-report, .perf .only-report .stack { display: block; }
 .perf .sec-body { padding: 0 18px 16px; }
 .perf .sec-body.flush { padding: 0; }
 .perf .sec-body.flush > .empty { padding: 4px 18px 16px; }
@@ -1409,7 +1413,7 @@ td.sub { padding-left: 28px; }
 .pager .pg-nav { gap: 8px; }
 .pager .btn { padding: 0 12px; }
 @media (min-width: 1200px) {
-  .audit .table-trades th, .audit .table-trades td { padding-left: 8px; padding-right: 8px; }  /* kolom Hasil tidak terpotong */
+  .audit .table-trades th, .audit .table-trades td { padding-left: 6px; padding-right: 6px; }  /* kolom Hasil tidak terpotong */
   .audit .grid-audit .scroll { max-height: max(320px, calc(100dvh - 310px)); }  /* tombol halaman tetap terlihat */
 }
 .pager .pg { position: relative; min-width: 32px; height: 32px; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: var(--text-soft); font: inherit; cursor: pointer; }
@@ -1440,3 +1444,9 @@ td.sub { padding-left: 28px; }
 @media (pointer: coarse) { .full-answer summary, .check { min-height: 44px; } }
 .perf #curve-mode { display: flex; gap: 6px; padding: 0 18px 10px; }
 .ai-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 14px; }
+
+/* ---- versi AI Perencana dan Lonjakan di Setting ---- */
+.ver-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.ver-row b { display: block; font-weight: 600; }
+.ver-row .btn { flex: none; }
+.ver-row + .note:empty { display: none; }

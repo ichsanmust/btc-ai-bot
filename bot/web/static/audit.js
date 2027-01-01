@@ -1,7 +1,7 @@
 // Audit (spec 6.10): trade list + filters, trade chart with decision markers and stepped SL, decision trail,
 // actual vs held, and the separate "Keputusan tanpa trade" list.
 import { bindDotsToggle, createCandleChart } from "/static/chart.js";
-import { CLOSE_KINDS, accountLabel, actionLabel, categoryLabel, exitLabel, foldTrail, isSpikeTrail, pageNumbers, planStatus, roleLabel, scenarioLabel, tradeStatusLabel, triggerLabel } from "/static/labels.js";
+import { CLOSE_KINDS, accountLabel, actionLabel, categoryLabel, exitLabel, foldTrail, isSpikeTrail, pageNumbers, planStatus, reducedText, roleLabel, scenarioLabel, tradeStatusLabel, triggerLabel } from "/static/labels.js";
 import { api, connectWs, el, fmtDuration, fmtGuardReason, fmtNum, fmtPrice, fmtR, fmtWib, initShell, marginUsdt, PALETTE } from "/static/shell.js";
 
 const WIB_OFFSET = 7 * 3600;
@@ -203,7 +203,7 @@ function eventDot(e, t) {
       who: e.actor, timeText: `${fmtWib(e.ts, true, true)} WIB`,
       title: `Entry ${t.side} @ ${fmtPrice(e.price ?? firstEntry(t))}`,
       tone: t.side === "LONG" ? "up" : "down",
-      body: t.ai_reason || `SL ${fmtPrice(t.sl_initial)} dan TP ${fmtPrice(t.tp_initial)}`,
+      body: [t.ai_reason || `SL ${fmtPrice(t.sl_initial)} dan TP ${fmtPrice(t.tp_initial)}`, reducedText(e.detail?.reduced)].filter(Boolean).join(" "),
     };
   }
   if (CLOSE_KINDS.includes(e.kind)) {
@@ -351,7 +351,7 @@ function decisionText(d) {
 function eventText(e) {
   const d = e.detail;
   switch (e.kind) {
-    case "FILLED": return `Terisi di ${fmtPrice(e.price)}`;
+    case "FILLED": return `Terisi di ${fmtPrice(e.price)}${d?.reduced ? `. ${reducedText(d.reduced)}` : ""}`;
     case "SL_MOVED": return `SL ${fmtPrice(d.old)} → ${fmtPrice(d.new)}${d.asked == null ? "" : ` (AI meminta ${fmtPrice(d.asked)}, terlalu dekat dengan harga)`}${e.moves ? `, digeser ${e.moves} kali` : ""}`;
     case "TP_RELEASED": return `lepas TP ${fmtPrice(d.old_tp)}, lalu SL ${fmtPrice(d.old_sl)} → ${fmtPrice(d.new_sl)}, trailing aktif`;
     case "ADDED": return `${actionLabel(e.kind)} ${fmtNum(d.qty, 4)} BTC di ${fmtPrice(e.price)}, SL dari ${fmtPrice(d.old_sl)} ke ${fmtPrice(d.new_sl)}`;
@@ -463,7 +463,7 @@ function renderTrace(detail) {
 function renderHead(t) {
   const { start, end } = span(t);
   const closed = t.status === "CLOSED";
-  $("leg-entry").textContent = t.account === "AIP" ? accountLabel(t.account) : "Entry Agent";
+  $("leg-entry").textContent = ["AIP", "SPK"].includes(t.account) ? accountLabel(t.account) : "Entry Agent";
   $("detail-title").replaceChildren(
     el("span", { class: "pos-badge num", text: `#${t.id}` }), " ",
     sideSpan(t.side), ` ${accountLabel(t.account)} `, closed ? fmtR(t.r_multiple) : "",

@@ -47,7 +47,7 @@
       <section class="section">
         <div class="section-head"><h3>Periode paper</h3><span class="aside" id="period-head"></span></div>
         <div class="sec-body">
-          <p class="note">Memulai akun AI, AI Perencana, T1, dan T1-LONG bersama-sama. Posisi yang masih terbuka ditutup, saldo keempat akun kembali ke equity awal paper, dan versi baru AI Perencana ikut dimulai bila perlu. Histori tetap tersimpan.</p>
+          <p class="note">Memulai semua akun bersama-sama. Posisi yang masih terbuka ditutup, saldo kembali ke equity awal paper, dan versi baru AI Perencana dan Lonjakan ikut dimulai bila perlu. Histori tetap tersimpan.</p>
           <div class="actions">
             <button class="btn" type="button" id="period-new" disabled>Mulai periode baru</button>
           </div>
@@ -55,13 +55,19 @@
         </div>
       </section>
       <section class="section">
-        <div class="section-head"><h3>Versi AI Perencana</h3><span class="aside" id="version-head"></span></div>
+        <div class="section-head"><h3>Versi strategi</h3></div>
         <div class="sec-body">
-          <p class="note">Mulai versi baru setelah cara kerja AI Perencana diubah. Berhenti total dan rapornya dihitung lagi dari nol, dan hasil versi lama tetap tersimpan di Performa.</p>
-          <div class="actions">
-            <button class="btn" type="button" id="version-new" disabled>Mulai versi baru</button>
+          <p class="note">Mulai versi baru setelah cara kerjanya diubah. Rapor dihitung lagi dari nol, dan hasil versi lama tetap tersimpan di Performa.</p>
+          <div class="ver-row">
+            <div><b>AI Perencana</b><span class="note" id="version-head-AIP"></span></div>
+            <button class="btn" type="button" id="version-new-AIP" aria-label="Mulai versi baru AI Perencana" disabled>Mulai versi baru</button>
           </div>
-          <p class="note" id="version-msg" role="alert"></p>
+          <p class="note" id="version-msg-AIP" role="alert"></p>
+          <div class="ver-row">
+            <div><b>Lonjakan</b><span class="note" id="version-head-SPK"></span></div>
+            <button class="btn" type="button" id="version-new-SPK" aria-label="Mulai versi baru Lonjakan" disabled>Mulai versi baru</button>
+          </div>
+          <p class="note" id="version-msg-SPK" role="alert"></p>
         </div>
       </section>
       <section class="section">

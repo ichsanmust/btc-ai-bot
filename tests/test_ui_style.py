@@ -177,11 +177,11 @@ def test_exit_labels_match_the_bot():
             assert "const CLOSE_KINDS" not in path.read_text(), path.name
 
 
-def test_dashboard_has_planner_account_picker():
-    """Dashboard: pilihan akun AI / AI Perencana di atas chart, zona skenario lewat chart.setZones."""
+def test_dashboard_has_the_account_picker():
+    """Dashboard: pilihan akun AI, AI Perencana, dan Lonjakan di atas chart, zona skenario lewat chart.setZones."""
     html = (STATIC / "index.html").read_text()
     picker = html[html.index('id="acct"'):html.index('id="tf"')]
-    assert re.findall(r'data-account="(\w+)" aria-pressed=', picker) == ["AI", "AIP"]
+    assert re.findall(r'data-account="(\w+)" aria-pressed=', picker) == ["AI", "AIP", "SPK"]
     js = (STATIC / "dashboard.js").read_text()
     assert '"btcbot.account"' in js and "chart.setZones(" in js
     assert "setZones(zones)" in (STATIC / "chart.js").read_text()
@@ -191,7 +191,7 @@ def test_process_page_has_the_same_account_picker():
     """Proses: pilihan akun memakai kunci yang sama dengan Dashboard, dan mengambil data per akun."""
     html = (STATIC / "process.html").read_text()
     picker = html[html.index('id="acct"'):html.index('class="pr-top"')]
-    assert re.findall(r'data-account="(\w+)" aria-pressed=', picker) == ["AI", "AIP"]
+    assert re.findall(r'data-account="(\w+)" aria-pressed=', picker) == ["AI", "AIP", "SPK"]
     js = (STATIC / "process.js").read_text()
     assert '"btcbot.account"' in js and "/api/process?account=" in js
 

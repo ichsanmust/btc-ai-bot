@@ -86,6 +86,7 @@ function render() {
       ...row("Entry Agent terakhir", lastText(d.last["Entry Agent"])),
       ...row("Position Manager terakhir", lastText(d.last["Position Manager"])),
       ...(d.planner ? row("AI Perencana", "", "st-plan") : []),
+      ...(d.spike ? row("Lonjakan", `${d.spike.note}${d.spike.next_ts != null ? `, cek ${fmtWib(d.spike.next_ts)} WIB` : ""}`) : []),
       ...row("T1 Baseline", `${d.t1.note}, cek 4h ${fmtWib(d.t1.next_ts)} WIB`),
       ...(d.t1l ? row("T1-LONG", `${d.t1l.note}, cek 4h ${fmtWib(d.t1l.next_ts)} WIB`) : []),
       ...row("LLM hari ini", `${llm.calls} panggilan, ${llm.failed} gagal, rata-rata ${secs(llm.avg_latency_ms)}`),
@@ -143,10 +144,11 @@ function tickClock() {
 
   const { bad, warn } = problems(d, age);
   $("status").className = `status ${bad.length ? "bad" : warn.length ? "warn" : "ok"}`;
-  // Posisi AI Perencana ikut disebut di baris yang selalu terlihat.
+  // Posisi AI Perencana dan Lonjakan ikut disebut di baris yang selalu terlihat.
   const held = plan?.note.startsWith("menjaga posisi ") ? `AI Perencana ${plan.note.replace("posisi ", "")}` : "";
+  const follows = d.spike?.note.startsWith("mengikuti ") ? `Lonjakan ${d.spike.note}` : "";
   const main = [...bad, ...warn].join(". ") || (busyText ? `Semua normal. ${busyText}` : line);
-  setText($("st-line"), [main, held].filter(Boolean).join(". "));
+  setText($("st-line"), [main, held, follows].filter(Boolean).join(". "));
 }
 
 async function load() {

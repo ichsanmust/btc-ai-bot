@@ -11,8 +11,8 @@ import { api, connectWs, el, fmtPrice, fmtR, fmtWib, initShell } from "/static/s
 const ACCOUNT_KEY = "btcbot.account";  // sama dengan Dashboard
 const SCENE_KEY = "btcbot.scenePaused";
 const NAMES_KEY = "btcbot.sceneNames";
-const ACCOUNTS = ["AI", "AIP"];
-const MAX_RUNS = 20;  // dua akun
+const ACCOUNTS = ["AI", "AIP", "SPK"];
+const MAX_RUNS = 20;  // dua akun AI
 const REFETCH_MS = 500;
 const POLL_MS = 60000;
 const POSITION_MS = 10000;  // R dan jarak pemicu disegarkan paling cepat tiap sekian selama ada posisi
@@ -41,10 +41,10 @@ const view = {
   // null sampai pemilik pernah memilih atau data pertama datang
   account: ACCOUNTS.includes(localStorage.getItem(ACCOUNT_KEY)) ? localStorage.getItem(ACCOUNT_KEY) : null,
   both: true,       // pengambilan berikutnya memuat kedua akun
-  live: { AI: null, AIP: null },   // {account, kind, trigger, started_ts, ended_ts, stages: [{id, name, state, text, ts}]}
-  names: { AI: null, AIP: null },  // urutan dan nama tahap tiap akun, dari API
-  busyMsgs: { AI: 0, AIP: 0 },     // jumlah pesan `process`: jawaban API yang tersusul tidak mengubah busy
-  busy: { AI: null, AIP: null },   // pemanggilan AI yang sedang berjalan
+  live: { AI: null, AIP: null, SPK: null },   // {account, kind, trigger, started_ts, ended_ts, stages: [{id, name, state, text, ts}]}
+  names: { AI: null, AIP: null, SPK: null },  // urutan dan nama tahap tiap akun, dari API
+  busyMsgs: { AI: 0, AIP: 0, SPK: 0 },     // jumlah pesan `process`: jawaban API yang tersusul tidak mengubah busy
+  busy: { AI: null, AIP: null, SPK: null },   // pemanggilan AI yang sedang berjalan
   runs: new Map(),  // run yang sudah selesai, untuk linimasa
   events: [],       // dari server, terbaru dulu
   prices: new Map(),  // menit -> {ts, count}: harga diringkas di browser
@@ -198,7 +198,8 @@ function renderStages() {
   const run = shownRun();
   if (!run) {
     setText($("run-note"), "");
-    $("stages").replaceChildren(el("li", { class: "empty", text: "Belum ada pengecekan yang tercatat." }));
+    $("stages").replaceChildren(el("li", { class: "empty", text: picked() === "SPK" ? "Lonjakan tidak memakai tahap AI. Lonjakan dan tembus volume kuat di candle 15 menit yang baru tutup langsung diikuti."
+      : "Belum ada pengecekan yang tercatat." }));
     view.drawn.stages = null;
     return;
   }
@@ -226,16 +227,16 @@ function renderPosition() {
     el("span", { class: "pr-trig-text", text: t.price == null || price == null ? t.text
       : `${fmtPrice(Math.abs(price - t.price))} dari harga sekarang. ${t.text}` }));
   box.replaceChildren(
-    el("h4", { text: `Position Manager menjaga ${p.side} #${p.id}` }),
+    el("h4", { text: `${p.follows ? "Trailing stop" : "Position Manager"} menjaga ${p.side} #${p.id}` }),
     el("div", { class: "pr-kv" },
       kv("Hasil berjalan", fmtR(p.r)),
       kv("Harga", priceSpan(price)),
       p.added_ts == null ? kv("Harga masuk", priceSpan(p.entry))
         : [...kv("Entry rata-rata", priceSpan(p.entry)), ...kv("Entry pertama", priceSpan(p.base_price))],
       kv("Stop loss", priceSpan(p.sl)),
-      kv("Take profit", p.tp == null ? "Dilepas, Trailing Stop" : priceSpan(p.tp))),
-    el("p", { class: "label", text: "Panggilan darurat bila" }),
-    el("ul", { class: "pr-triggers" }, p.triggers.map(trigger)));
+      kv("Take profit", p.tp == null ? `${p.follows ? "Tanpa TP" : "Dilepas"}, Trailing Stop` : priceSpan(p.tp))),
+    ...(p.triggers.length ? [el("p", { class: "label", text: "Panggilan darurat bila" }),
+      el("ul", { class: "pr-triggers" }, p.triggers.map(trigger))] : []));
 }
 
 // ---- aktivitas live (linimasa) --------------------------------------------------------
@@ -588,18 +589,19 @@ async function refetch() {
   fetchedAt = Date.now();
   const overtaken = traced.since();
   const msgs = { ...view.busyMsgs };
-  const both = view.both || !view.account;
+  const all = view.both || !view.account;
   let data;
-  let other = null;
+  let others = [];
   inFlight += 1;
   try {
-    if (!both) data = await fetchAccount(view.account);
+    if (!all) data = await fetchAccount(view.account);
     else {
-      const [ai, aip] = await Promise.all(ACCOUNTS.map(fetchAccount));
+      const got = await Promise.all(ACCOUNTS.map(fetchAccount));
       if (mine !== seq) return;
-      // Sama dengan Dashboard: tanpa pilihan tersimpan, akun yang berposisi (AI Perencana didahulukan), selain itu AI.
-      view.account ??= aip.position ? "AIP" : "AI";
-      [data, other] = view.account === "AI" ? [ai, aip] : [aip, ai];
+      // Sama dengan Dashboard: tanpa pilihan tersimpan, akun yang berposisi (AI Perencana, lalu Lonjakan), selain itu AI.
+      view.account ??= ["AIP", "SPK"].find((a) => got[ACCOUNTS.indexOf(a)].position) ?? "AI";
+      data = got[ACCOUNTS.indexOf(view.account)];
+      others = got.filter((x) => x !== data);
     }
   } catch (e) {
     console.warn("process:", e.message);
@@ -615,7 +617,7 @@ async function refetch() {
   view.offset = data.now - Date.now() / 1000;
   view.lastData = data.now;
   const stale = overtaken();
-  if (other) absorb(other, stale, msgs);
+  for (const other of others) absorb(other, stale, msgs);
   absorb(data, stale, msgs);
   if (stale) refetchSoon();
   view.events = data.events;
@@ -696,9 +698,9 @@ function onMessage({ type, data }) {
   if (type === "open") {
     view.connected = true;
     view.both = true;
-    view.busy = { AI: null, AIP: null };  // pesan "selesai" bisa terlewat selagi terputus
+    view.busy = { AI: null, AIP: null, SPK: null };  // pesan "selesai" bisa terlewat selagi terputus
     renderConnection();
-    const loading = !view.opened && inFlight;  // sambungan pertama: data awal kedua akun sedang diambil
+    const loading = !view.opened && inFlight;  // sambungan pertama: data awal semua akun sedang diambil
     view.opened = true;
     if (!loading) refetch();
     return;

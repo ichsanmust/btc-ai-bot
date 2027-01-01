@@ -1,7 +1,7 @@
 // Performa (spec 6.10): period picker, cumulative R curve AI vs T1, stats table, managed vs held,
 // report of each AI account, LLM cost.
 import { createLineChart } from "/static/chart.js";
-import { accountLabel, decisionVerdict, moveResult, newPromptNote, reportVerdict, spikeNote } from "/static/labels.js";
+import { accountLabel, decisionVerdict, moveResult, newPromptNote, reportVerdict } from "/static/labels.js";
 import { api, connectWs, el, fmtNum, fmtR, fmtWib, initShell, PALETTE } from "/static/shell.js";
 
 const ACTION_LABEL = { CLOSE_NOW: "Tutup sekarang", PARTIAL_CLOSE: "Tutup 50%", TIGHTEN_SL: "Perketat SL", RELEASE_TP: "Lepas TP", ADD: "Tambah posisi" };
@@ -10,7 +10,7 @@ const ACCOUNT_KEY = "btcbot.account";  // sama dengan Dashboard dan Proses
 const $ = (id) => document.getElementById(id);
 const curve = createLineChart($("curve"));
 const view = { periods: [], token: 0, mode: "r", perf: null, equity: null, key: "current", version: null,
-  account: localStorage.getItem(ACCOUNT_KEY) === "AIP" ? "AIP" : "AI" };
+  account: ["AIP", "SPK"].find((a) => a === localStorage.getItem(ACCOUNT_KEY)) ?? "AI" };
 
 function kv(rows) {
   return el("div", { class: "kv" }, rows.flatMap(([k, v]) => [
@@ -47,7 +47,7 @@ function renderCurve() {
   const failed = balance && view.equity === false;
   const start = periodStart(view.key);
   const line = (points) => (balance ? points || [] : withOrigin(points || [], start));
-  const empty = !data || ["AI", "AIP", "T1", "T1L"].every((k) => !(data[k] || []).length);
+  const empty = !data || ["AI", "AIP", "SPK", "T1", "T1L"].every((k) => !(data[k] || []).length);
   $("curve-wrap").hidden = empty;
   $("curve-legend").hidden = empty;
   $("curve-empty").hidden = !empty;
@@ -60,6 +60,7 @@ function renderCurve() {
   curve.setSeries([
     { points: line(data.T1), color: PALETTE.muted, dashed: true },
     { points: line(data.T1L), color: PALETTE.manage, dashed: true },
+    { points: line(data.SPK), color: PALETTE.orbitPlan },
     { points: line(data.AIP), color: PALETTE.orbitVolume },
     { points: line(data.AI), color: PALETTE.text },
   ], balance ? " USDT" : "R");
@@ -118,6 +119,8 @@ function renderStats(perf) {
       statRow("Entry ulang, setelah kena SL lalu harga pulih", st.AI_REENTRY, true),
       st.AIP ? groupRow("Akun AI Perencana (skenario, lalu konfirmasi 15 menit)", 7) : null,
       st.AIP ? statRow("AI Perencana", st.AIP) : null,
+      st.SPK ? groupRow("Akun Lonjakan (tanpa AI, keluar lewat trailing stop)", 7) : null,
+      st.SPK ? statRow("Lonjakan", st.SPK) : null,
       groupRow("Tanpa AI, aturan tetap (pembanding)", 7),
       statRow("T1 Baseline", st.T1),
       expectedRow(perf.t1_expected, "T1 ekspektasi backtest"),
@@ -125,7 +128,8 @@ function renderStats(perf) {
       perf.t1l_expected ? expectedRow(perf.t1l_expected, "T1-LONG ekspektasi backtest") : null)),
     el("div", { class: "cmp" },
       mexc("R per trade AI, fee API MEXC", st.AI),
-      mexc("R per trade AI Perencana, fee API MEXC", st.AIP)),
+      mexc("R per trade AI Perencana, fee API MEXC", st.AIP),
+      mexc("R per trade Lonjakan, fee API MEXC", st.SPK)),
     el("p", { class: "note sec-body", text: "Rata-rata R bila trade yang sama kena fee order lewat API MEXC (maker 0,06%, taker 0,08%). Angka lain di halaman ini memakai fee simulasi dari Setting." }));
 }
 
@@ -163,8 +167,6 @@ function renderReport(r, planner) {
     notes.push("Layak dilanjutkan bila rata-rata R dengan fee MEXC di atas 0.");
   }
   if (r.new_prompt && r.trades) notes.push(newPromptNote(r.new_prompt, r.trades));
-  if (r.spike?.trades) notes.push(spikeNote(r.spike));
-  if (r.volume?.trades) notes.push(spikeNote(r.volume, "tembus volume kuat"));
   if (r.before_fix) notes.push(`${r.before_fix} trade selesai sebelum perbaikan TP/SL 29 Des 2026, hasilnya bisa sedikit meleset.`);
   if (r.mexc_trades < r.trades) notes.push(`Rata-rata R dihitung dari ${r.mexc_trades} trade yang catatannya lengkap.`);
   const box = $("report");
@@ -176,13 +178,32 @@ function renderReport(r, planner) {
       [planner ? "Trade skenario selesai" : "Trade selesai", `${r.trades} / ${r.target_trades}`],
       ["Rata-rata R, fee MEXC", fmtR(r.avg_r_mexc)],
       planner ? ["Akun AI di tanggal yang sama", r.peer_trades ? fmtR(r.peer_avg_r_mexc) : "belum ada trade"] : null,
-      [planner ? `Total R versi ini (berhenti di ${fmtNum(r.stop_r, 0)}R)` : "Total R", r.trades || r.spike?.trades || r.volume?.trades ? fmtR(r.total_r) : "—"],
+      ["Total R", r.trades ? fmtR(r.total_r) : "—"],
       ["Turun terbesar", r.trades ? fmtR(r.max_dd_r) : "—"],
     ].filter(Boolean)),
     ...notes.map((text) => el("p", { class: "note", text })));
 }
 
-/** Satu baris per versi AI Perencana, terbaru di atas. Trade ikut versi yang berjalan saat trade itu dibuka. */
+/** Rapor Lonjakan: ikut lonjakan dan ikut tembus volume dinilai terpisah. Tanpa AI, jadi tanpa kesimpulan layak. */
+function renderSpikeReport(r) {
+  const avg = (k) => (k.trades ? el("span", {}, `${k.trades} trade, `, k.avg_r_mexc == null ? "\u2014" : fmtR(k.avg_r_mexc)) : "belum ada trade");
+  const enough = r.trades >= r.target_trades;
+  const box = $("report");
+  box.className = "sec-body report";
+  box.replaceChildren(
+    el("p", { class: "report-verdict", text: enough ? `${r.trades} trade selesai, sudah cukup untuk dievaluasi`
+      : `Belum bisa dinilai, baru ${r.trades} dari ${r.target_trades} trade` }),
+    ...(enough ? [] : [progressBar(r.trades, r.target_trades)]),
+    kv([
+      ["Ikut lonjakan, rata-rata R fee MEXC", avg(r.spike)],
+      ["Ikut tembus volume, rata-rata R fee MEXC", avg(r.volume)],
+      ["Total R", r.trades ? fmtR(r.total_r) : "\u2014"],
+      ["Turun terbesar", r.trades ? fmtR(r.max_dd_r) : "\u2014"],
+    ]),
+    el("p", { class: "note", text: "Akun ini tidak memakai AI, jadi tidak ada biaya LLM dan Position Manager." }));
+}
+
+/** Satu baris per versi akun yang dipilih, terbaru di atas. Trade ikut versi yang berjalan saat trade itu dibuka. */
 function renderVersions(versions) {
   $("versions").replaceChildren(el("table", { class: "table-cols cols-4" },
     el("thead", {}, el("tr", {}, ["Versi", "Trade", "Menang", "Total R", "Rata-rata R"].map((h, i) =>
@@ -253,14 +274,17 @@ function renderAccount() {
     b.setAttribute("aria-pressed", String(b.dataset.account === view.account));
   }
   $("report-title").textContent = `Rapor ${accountLabel(view.account)}`;
-  $("report-note").textContent = planner ? versionNote(view.perf?.planner.report) : "periode yang dipilih";
+  const spike = view.account === "SPK";
+  const own = planner ? view.perf?.planner.report : spike ? view.perf?.spike.report : null;
+  $("report-note").textContent = planner || spike ? versionNote(own) : "periode yang dipilih";
+  $("account-cards").classList.toggle("only-report", spike);
+  $("llm-card").hidden = $("mvh-card").hidden = spike;
   $("decisions-card").hidden = !planner || !view.perf;
-  $("versions-card").hidden = !planner || !(view.perf?.planner.report.versions.length > 1);
+  $("versions-card").hidden = !(own?.versions.length > 1);
   if (!view.perf) return;
-  if (planner) {
-    renderDecisionVersions(view.perf.planner.decisions);
-    renderVersions(view.perf.planner.report.versions);
-  }
+  if (own) renderVersions(own.versions);
+  if (spike) return renderSpikeReport(own);
+  if (planner) renderDecisionVersions(view.perf.planner.decisions);
   const d = planner ? view.perf.planner : view.perf;
   renderMvh(d.manage_vs_hold);
   renderReport(d.report, planner);

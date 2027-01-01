@@ -19,7 +19,7 @@ def js(tmp_path):
 
     def run(body: str):
         (tmp_path / "t.js").write_text(
-            'import * as L from "./process-logic.js";\nimport * as S from "./scene-common.js";\nimport { decisionVerdict, moveResult, newPromptNote, pageNumbers, planStatus, foldTrail, reportVerdict, spikeNote, FOLLOW, periodSummary } from "./labels.js";\n'
+            'import * as L from "./process-logic.js";\nimport * as S from "./scene-common.js";\nimport { decisionVerdict, moveResult, newPromptNote, pageNumbers, planStatus, foldTrail, reducedText, reportVerdict, FOLLOW, periodSummary } from "./labels.js";\n'
             f"const out = (() => {{ {body} }})();\nconsole.log(JSON.stringify(out));\n")
         done = subprocess.run([NODE, str(tmp_path / "t.js")], capture_output=True, text=True, timeout=30)
         assert done.returncode == 0, done.stderr
@@ -255,14 +255,13 @@ def test_plan_status_says_what_became_of_the_scenario(js):
 
 
 def test_report_verdict_sentences(js):
-    base = '{trades: 5, target_trades: 30, stop_r: -10, verdict: "%s"}'
+    base = '{trades: 5, target_trades: 30, verdict: "%s"}'
     text = {v: js(f"return reportVerdict({base % v});") for v in
-            ("few", "no_fee", "no_peer", "continue", "not_yet", "stopped")}
+            ("few", "no_fee", "no_peer", "continue", "not_yet")}
     assert text["few"] == "Belum bisa dinilai, baru 5 dari 30 trade"
     assert text["no_peer"] == "Belum bisa dinilai, akun AI belum punya trade di tanggal yang sama"
     assert text["continue"].startswith("Layak dilanjutkan") and "paper" in text["continue"]
     assert text["not_yet"].startswith("Belum layak")
-    assert text["stopped"] == "Berhenti, total hasil sudah mencapai \u221210R"
     assert text["no_fee"].startswith("Belum bisa dinilai")
 
 
@@ -293,22 +292,24 @@ def test_page_numbers_stay_short(js):
         [1, None, 16, 17, 18, 19, 20], [1, None, 16, 17, 18, 19, 20]]
 
 
-def test_spike_note(js):
-    assert js("return spikeNote({trades: 4, avg_r_mexc: 0.5});") == "4 trade ikut lonjakan tanpa AI, rata-rata +0.50R dengan fee MEXC."
+def test_reduced_size_is_said_in_plain_words(js):
+    d = '{risk_pct: 0.5, own_pct: 1, other: "SPK", other_pct: 1.0021, limit_pct: 1.5}'
+    assert js(f"return [reducedText({d}), reducedText(undefined)];") == [
+        "Ukuran dikurangi, risiko 0.50% dari 1%. Batas gabungan 1.5%, Lonjakan sedang berisiko 1.00%.", ""]
 
 
-def test_volume_note_and_the_same_category_list_as_the_server(js):
+def test_the_same_category_list_as_the_server(js):
     from bot.models import FOLLOW_CATEGORIES
-    assert js('return spikeNote({trades: 2, avg_r_mexc: null}, "tembus volume kuat");') == "2 trade ikut tembus volume kuat tanpa AI."
     assert js("return FOLLOW;") == list(FOLLOW_CATEGORIES)
 
 
 def test_period_summary_lists_what_will_end(js):
-    out = js("""const planner = {version: {number: 2, trades: 3}};
+    out = js("""const planner = {version: {number: 2, trades: 3}}, spike = {version: {number: 1, trades: 1}};
+      const fresh = {version: {number: 1, trades: 0}};
       const positions = {AI: {id: 5, side: "LONG", status: "OPEN", unrealized_r: -0.314}, AIP: null,
                          T1: {id: 6, side: "SHORT", status: "PENDING", unrealized_r: 0}};
-      return [periodSummary({positions, planner}), periodSummary({positions: {AI: null}, planner: {version: {number: 1, trades: 0}}})];""")
-    assert out[0][1:3] == ["AI LONG #5, sekarang \u22120.31R", "T1 SHORT #6, order menunggu"] and "versi 3" in out[0][3]
+      return [periodSummary({positions, planner, spike}), periodSummary({positions: {AI: null}, planner: fresh, spike: fresh})];""")
+    assert out[0][1:3] == ["AI LONG #5, sekarang \u22120.31R", "T1 SHORT #6, order menunggu"] and "AI Perencana masuk versi 3, Lonjakan masuk versi 2." in out[0][3]
     assert len(out[1]) == 2 and out[1][0].startswith("Tidak ada posisi") and "versi" not in out[1][1]
 
 

@@ -39,6 +39,7 @@
         <div class="pills" id="acct" role="group" aria-label="Akun yang ditampilkan">
           <button type="button" class="pill" data-account="AI" aria-pressed="false">AI</button>
           <button type="button" class="pill" data-account="AIP" aria-pressed="false">AI Perencana</button>
+          <button type="button" class="pill" data-account="SPK" aria-pressed="false">Lonjakan</button>
         </div>
         <div class="pills" id="tf">
           <button type="button" class="pill" data-tf="1m">1m</button>
@@ -77,14 +78,20 @@
         <div class="section-head"><h3 id="ai-title">Rincian posisi AI</h3><span id="ai-head" class="aside"></span></div>
         <div id="ai-body" class="sec-body"></div>
       </section>
-      <section class="section area-brake">
-        <div class="section-head"><h3>Daily Brake AI</h3><span id="brake-head-AI" class="aside"></span></div>
-        <div id="brake-body-AI" class="empty">Memuat&hellip;</div>
-      </section>
-      <section class="section area-brake brake-plan">
-        <div class="section-head"><h3>Daily Brake AI Perencana</h3><span id="brake-head-AIP" class="aside"></span></div>
-        <div id="brake-body-AIP" class="empty">Memuat&hellip;</div>
-      </section>
+      <div class="area-brakes">
+        <section class="section">
+          <div class="section-head"><h3>Daily Brake AI</h3><span id="brake-head-AI" class="aside"></span></div>
+          <div id="brake-body-AI" class="empty">Memuat&hellip;</div>
+        </section>
+        <section class="section">
+          <div class="section-head"><h3>Daily Brake AI Perencana</h3><span id="brake-head-AIP" class="aside"></span></div>
+          <div id="brake-body-AIP" class="empty">Memuat&hellip;</div>
+        </section>
+        <section class="section">
+          <div class="section-head"><h3>Daily Brake Lonjakan</h3><span id="brake-head-SPK" class="aside"></span></div>
+          <div id="brake-body-SPK" class="empty">Memuat&hellip;</div>
+        </section>
+      </div>
       <section class="section area-activity">
         <div class="section-head"><h3>Aktivitas terbaru</h3><span class="aside">waktu WIB</span></div>
         <div class="feed" id="activity"><div class="empty">Memuat&hellip;</div></div>

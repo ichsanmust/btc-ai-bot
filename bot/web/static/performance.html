@@ -33,6 +33,7 @@
     <div class="legend" id="curve-legend">
       <span><span>&#9473;</span> AI</span>
       <span style="color:var(--orbit-volume)"><span>&#9473;</span> AI Perencana</span>
+      <span style="color:var(--orbit-plan)"><span>&#9473;</span> Lonjakan</span>
       <span class="muted"><span>&#9476;</span> T1 Baseline</span>
       <span style="color:var(--manage)"><span>&#9476;</span> T1-LONG</span>
       <span class="muted legend-wib" id="curve-unit">R bersih (fee + funding), waktu WIB</span>
@@ -47,20 +48,21 @@
     <div class="acct-pick" id="acct" role="group" aria-label="Akun yang dirinci">
       <button type="button" class="pill on" data-account="AI" aria-pressed="true">AI</button>
       <button type="button" class="pill" data-account="AIP" aria-pressed="false">AI Perencana</button>
+      <button type="button" class="pill" data-account="SPK" aria-pressed="false">Lonjakan</button>
     </div>
   </div>
-  <div class="grid-two">
+  <div class="grid-two" id="account-cards">
     <div class="stack">
       <section class="section">
         <div class="section-head"><h3 id="report-title">Rapor AI</h3><span class="aside" id="report-note">periode yang dipilih</span></div>
         <div id="report" class="empty">Memuat&hellip;</div>
       </section>
-      <section class="section">
+      <section class="section" id="llm-card">
         <div class="section-head"><h3>Biaya LLM</h3><span class="aside">token</span></div>
         <div id="llm" class="empty">Memuat&hellip;</div>
       </section>
     </div>
-    <section class="section">
+    <section class="section" id="mvh-card">
       <div class="section-head"><h3>Position Manager vs tahan</h3><span class="aside">per tindakan pertama</span></div>
       <div id="mvh" class="sec-body flush"><div class="empty">Memuat&hellip;</div></div>
     </section>

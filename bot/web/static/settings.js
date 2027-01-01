@@ -1,7 +1,7 @@
 // Setting (spec 6.10): BotSettings form with ranges, new paper period, password change.
 import { api, confirmDialog, connectWs, el, fmtWib, initShell, setBotEnabled } from "/static/shell.js";
 import { infoIcon } from "/static/info.js";
-import { periodSummary } from "/static/labels.js";
+import { accountLabel, periodSummary } from "/static/labels.js";
 import { FIELDS, GROUPS, hostOf } from "/static/setting-fields.js";
 
 const $ = (id) => document.getElementById(id);
@@ -76,16 +76,22 @@ function renderSettings(s) {
   const shown = new Map([...document.querySelectorAll("#settings-fields details")].map((d) => [d.dataset.group, d.open]));
   const enabled = el("input", { id: "s-bot_enabled", name: "bot_enabled", type: "checkbox", checked: s.bot_enabled });
   const planner = el("input", { id: "s-planner_enabled", name: "planner_enabled", type: "checkbox", checked: s.planner_enabled });
+  const spike = el("input", { id: "s-spike_enabled", name: "spike_enabled", type: "checkbox", checked: s.spike_enabled });
   $("settings-fields").replaceChildren(
     el("label", { class: "check", for: enabled.id }, enabled,
       el("span", {}, "Bot aktif", el("span", { class: "check-note", text: "Kalau nonaktif: tanpa entry baru, posisi terbuka tetap dikelola" })),
-      infoIcon("Bot aktif", "Saklar untuk entry AI. Kalau dimatikan, AI tidak membuat order baru, tetapi order limit yang sudah menunggu masih bisa terisi dan posisi yang terbuka tetap dijaga sampai ditutup. AI Perencana juga berhenti membuka posisi baru. Akun pembanding T1 dan T1-LONG tetap berjalan.")),
+      infoIcon("Bot aktif", "Saklar untuk entry AI. Kalau dimatikan, AI tidak membuat order baru, tetapi order limit yang sudah menunggu masih bisa terisi dan posisi yang terbuka tetap dijaga sampai ditutup. AI Perencana dan Lonjakan juga berhenti membuka posisi baru. Akun pembanding T1 dan T1-LONG tetap berjalan.")),
     el("p", { class: "error", "data-error": "bot_enabled" }),
     el("label", { class: "check", for: planner.id }, planner,
       el("span", {}, "AI Perencana", el("span", { class: "check-note",
         text: "Akun paper terpisah, menambah biaya AI. Kalau nonaktif: tanpa entry baru, posisi terbuka tetap dijaga" })),
       infoIcon("AI Perencana", "Akun paper terpisah dari akun AI. AI menulis skenario tiap jam, lalu kode masuk saat candle 15 menit mengonfirmasi. Posisi diperiksa tiap 15 menit dan bisa ditambah sekali. Pemakaian kuota atau biaya AI bertambah, sampai 96 panggilan per hari bila posisi terus terbuka. Kalau dimatikan, skenario dihapus dan tidak ada entry baru atau tambahan posisi, tetapi posisi yang terbuka tetap dijaga. Akun ini juga berhenti bila Bot aktif dimatikan.")),
     el("p", { class: "error", "data-error": "planner_enabled" }),
+    el("label", { class: "check", for: spike.id }, spike,
+      el("span", {}, "Lonjakan", el("span", { class: "check-note",
+        text: "Akun paper terpisah, tanpa biaya AI. Kalau nonaktif: tanpa entry baru, posisi terbuka tetap dijaga" })),
+      infoIcon("Lonjakan", "Akun paper yang langsung mengikuti lonjakan harga dan tembus rentang 24 jam dengan volume kuat, tanpa AI, lalu keluar lewat trailing stop. Saat masuk searah lonjakan, posisi AI Perencana yang berlawanan ditutup; posisi akun AI tidak disentuh. Kalau dimatikan, tidak ada entry baru dan posisi AI Perencana tidak ditutup, tetapi posisi Lonjakan yang terbuka tetap dijaga. Akun ini juga berhenti bila Bot aktif dimatikan.")),
+    el("p", { class: "error", "data-error": "spike_enabled" }),
     ...GROUPS.map((g) => groupBox(g, s, shown.get(g.title) ?? false)));
   $("settings-save").disabled = false;
 }
@@ -93,7 +99,7 @@ function renderSettings(s) {
 /** Reads the form; returns {values} or {errors: {key: message}}. Rahasia yang kosong = tidak diubah. */
 function readSettings(form) {
   const values = { bot_enabled: form.elements.bot_enabled.checked,
-    planner_enabled: form.elements.planner_enabled.checked };
+    planner_enabled: form.elements.planner_enabled.checked, spike_enabled: form.elements.spike_enabled.checked };
   const errors = {};
   for (const f of FIELDS) {
     const raw = form.elements[f.key].value.trim();
@@ -204,7 +210,8 @@ async function newPeriod() {
     if (!ok) return;
     msg.textContent = "Menunggu harga live\u2026";
     const p = await api("/api/periods", { body: { number: id } });
-    msg.textContent = `Periode #${p.id} dimulai${p.version ? `, AI Perencana versi ${p.version}` : ""}.`;
+    const versions = Object.entries(p.versions).map(([account, n]) => `${accountLabel(account)} versi ${n}`);
+    msg.textContent = `${[`Periode #${p.id} dimulai`, ...versions].join(", ")}.`;
   } catch (e) {
     periodError(`Gagal: ${e.message}`);
   } finally {
@@ -213,38 +220,42 @@ async function newPeriod() {
   }
 }
 
-// ---- AI Perencana version ------------------------------------------------------------------
-let version = null;  // versi yang sedang tampil
+// ---- versions of AI Perencana and Lonjakan -----------------------------------------------------
+const versions = { AIP: null, SPK: null };  // versi yang sedang tampil
 
-function renderVersion(v) {
-  version = v;
-  $("version-head").textContent = `Versi ${v.number}${v.started_ts ? `, sejak ${fmtWib(v.started_ts, true)} WIB` : ""}`;
-  $("version-new").disabled = !v.trades;
-  $("version-msg").className = "note";
-  $("version-msg").textContent = v.trades ? "" : `Versi ${v.number} belum punya trade, jadi belum perlu versi baru.`;
+function renderVersion(account, v) {
+  versions[account] = v;
+  $(`version-head-${account}`).textContent = `Versi ${v.number}${v.started_ts ? `, sejak ${fmtWib(v.started_ts, true)}` : ""}${v.trades ? "" : ", belum ada trade"}`;
+  $(`version-new-${account}`).disabled = !v.trades;
+  versionMsg(account, "");
 }
 
-function versionError(text) {
-  $("version-msg").className = "error";
-  $("version-msg").textContent = text;
+const renderVersions = (state) => {
+  renderVersion("AIP", state.planner.version);
+  renderVersion("SPK", state.spike.version);
+};
+
+function versionMsg(account, text) {
+  $(`version-msg-${account}`).className = "note error";
+  $(`version-msg-${account}`).textContent = text;
 }
 
-async function newVersion() {
-  const { number } = version;
+async function newVersion(account) {
+  const { number } = versions[account];
   const ok = await confirmDialog(
-    `Tutup versi ${number} dan mulai versi ${number + 1}?`,
-    "Berhenti total \u221210R AI Perencana dihitung lagi dari 0. Saldo, Daily Brake, Setting, dan akun lain tidak berubah. "
+    `Tutup ${accountLabel(account)} versi ${number} dan mulai versi ${number + 1}?`,
+    `Hasil dan rapor ${accountLabel(account)} dihitung lagi dari 0. Saldo, Daily Brake, Setting, dan akun lain tidak berubah. `
       + "Posisi yang masih terbuka tetap dijaga dan hasilnya masuk versi lama. Tidak bisa dibatalkan.",
     "Mulai versi baru",
   );
   if (!ok) return;
-  $("version-new").disabled = true;
+  $(`version-new-${account}`).disabled = true;
   try {
-    renderVersion(await api("/api/planner/version", { body: { number } }));
+    renderVersion(account, await api(`/api/versions?account=${account}`, { body: { number } }));
   } catch (e) {
-    $("version-new").disabled = false;
+    $(`version-new-${account}`).disabled = false;
     if (e.status === 409) await refreshState();  // versinya sudah diganti dari perangkat lain
-    versionError(`Gagal: ${e.message}`);
+    versionMsg(account, `Gagal: ${e.message}`);
   }
 }
 
@@ -473,7 +484,7 @@ addPasswordInfo();
 $("settings-form").addEventListener("submit", saveSettings);
 $("password-form").addEventListener("submit", changePassword);
 $("period-new").addEventListener("click", newPeriod);
-$("version-new").addEventListener("click", newVersion);
+for (const account of Object.keys(versions)) $(`version-new-${account}`).addEventListener("click", () => newVersion(account));
 $("test-telegram").addEventListener("click", testTelegram);
 $("llm-add").addEventListener("click", () => editLlm(null));
 
@@ -481,7 +492,7 @@ async function refreshState() {
   try {
     const state = await api("/api/state");
     renderPeriod(state);
-    renderVersion(state.planner.version);
+    renderVersions(state);
   } catch (e) {
     console.warn("state:", e.message);
   }
@@ -493,10 +504,10 @@ async function main() {
   const state = await shell;
   if (state) {
     renderPeriod(state);
-    renderVersion(state.planner.version);
+    renderVersions(state);
   } else {
     periodError("Periode gagal dimuat, muat ulang halaman.");
-    versionError("Versi gagal dimuat, muat ulang halaman.");
+    for (const account of Object.keys(versions)) versionMsg(account, "Versi gagal dimuat, muat ulang halaman.");
   }
   connectWs(({ type }) => {
     if (type === "position") refreshState();

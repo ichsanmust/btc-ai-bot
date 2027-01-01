@@ -237,7 +237,8 @@ def _position(runner, trade, now: int, account: str = "AI") -> dict | None:
     price = _finite(runner.price)
     r = None if price is None else _finite(broker.unrealized_r(trade, price))
     r = None if r is None else round(r, 2)
-    out = {"side": trade.side, "id": trade.id, "r": r, "entry": trade.fill_price, "sl": trade.sl_current,
+    follows = getattr(trade, "category", None) in FOLLOW_CATEGORIES  # keluar hanya lewat trailing stop, tanpa panggilan darurat
+    out = {"side": trade.side, "follows": follows, "id": trade.id, "r": r, "entry": trade.fill_price, "sl": trade.sl_current,
            "tp": None if trade.trail_active else trade.tp, "price": price,
            "triggers": _triggers(engine, getattr(runner, "market", None), trade, price, now, volume=account == "AI")}
     if planned:  # entry = harga rata-rata, base_price = harga masuk pertama
@@ -317,9 +318,11 @@ def _live_values(s: Session, runner, settings: BotSettings, now: int) -> dict[st
     }
 
 
-def _own_values(s: Session, planner, now: int) -> dict[str, str]:
+def _own_values(s: Session, runner, now: int) -> dict[str, str]:
     """Hitungan berjalan akun AIP dan SPK, ditampilkan di semua akun."""
-    days = ([("planner", planner_day(s, planner, now))] if planner is not None else []) + [("spike", spike_day(s, now))]
+    planner = getattr(runner, "planner", None)
+    days = ([("planner", planner_day(s, planner, now))] if planner is not None else []) + (
+        [("spike", spike_day(s, now))] if getattr(runner, "follow", None) is not None else [])
     return {k: v for name, (settings, day) in days for k, v in (
         (f"{name}_max_entries", f"{day.entries} dari {settings.max_entries_per_day}"),
         (f"{name}_max_losing_streak", f"{day.losing_streak} dari {settings.max_losing_streak}"))}
@@ -387,7 +390,7 @@ def build_process(s: Session, runner, now: int, account: str = "AI") -> dict:
     elif account == "SPK":
         live = {"max_daily_loss_pct": _daily_loss(spike_day(s, now)[1], settings)}
         trade = spk_trade
-    live |= _own_values(s, planner, now)
+    live |= _own_values(s, runner, now)
     return {
         "now": now,
         "server_started_ts": runner.started_at,

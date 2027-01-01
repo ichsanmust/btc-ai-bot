@@ -17,7 +17,7 @@ const TRIGGER = {
 const ROLE = { ENTRY: "Entry", REENTRY: "Entry ulang", MANAGE: "Jaga posisi", PLAN: "Rencana" };
 const CATEGORY = { FIRST: "Entry pertama", REENTRY: "Entry ulang", FLIP: "Balik arah", PLAN: "Skenario", SPIKE: "Ikut lonjakan", VOLUME: "Ikut tembus volume", T1: "T1", T1L: "T1-LONG" };
 const TRADE_STATUS = { PENDING: "Menunggu terisi", OPEN: "Terbuka", CLOSED: "Selesai", EXPIRED: "Kedaluwarsa", CANCELLED: "Dibatalkan" };
-const ACCOUNT = { AI: "AI", AIP: "AI Perencana", T1: "T1", T1L: "T1-LONG" };
+const ACCOUNT = { AI: "AI", AIP: "AI Perencana", SPK: "Lonjakan", T1: "T1", T1L: "T1-LONG" };
 
 export const triggerLabel = (code) => TRIGGER[code] || code;
 export const roleLabel = (code) => ROLE[code] || code;
@@ -71,7 +71,6 @@ export function reportVerdict(r) {
     no_peer: "Belum bisa dinilai, akun AI belum punya trade di tanggal yang sama",
     continue: "Layak dilanjutkan di paper",
     not_yet: "Belum layak dilanjutkan",
-    stopped: `Berhenti, total hasil sudah mencapai \u2212${Math.abs(r.stop_r)}R`,
   };
   return text[r.verdict] || r.verdict;
 }
@@ -103,15 +102,15 @@ export function newPromptNote(p, total) {
   return `${p.trades} trade memakai ${name}${avg}.${old}`;
 }
 
+/** Ukuran yang dikecilkan karena batas risiko gabungan (`reduced` di kejadian FILLED), atau kosong. */
+export function reducedText(d) {
+  if (!d) return "";
+  return `Ukuran dikurangi, risiko ${d.risk_pct.toFixed(2)}% dari ${d.own_pct}%. Batas gabungan ${d.limit_pct}%, `
+    + `${accountLabel(d.other)} sedang berisiko ${d.other_pct.toFixed(2)}%.`;
+}
+
 /** Trade yang dibuka kode tanpa AI, keluar hanya lewat trailing stop. Sama dengan FOLLOW_CATEGORIES di bot/models.py. */
 export const FOLLOW = ["SPIKE", "VOLUME"];
-
-/** Trade itu dinilai terpisah dari skenario AI. */
-export function spikeNote(p, what = "lonjakan") {
-  const r = p.avg_r_mexc;
-  const avg = r == null ? "" : `, rata-rata ${r < 0 ? "−" : "+"}${Math.abs(r).toFixed(2)}R dengan fee MEXC`;
-  return `${p.trades} trade ikut ${what} tanpa AI${avg}.`;
-}
 
 /** Pergeseran SL trade itu (tiap 5 menit): cukup terlihat sebagai garis SL, bukan titik dan baris satu-satu. */
 export const isSpikeTrail = (e, t) => FOLLOW.includes(t.category) && e.kind === "SL_MOVED" && e.actor === "Trailing Stop";
@@ -141,9 +140,11 @@ export function pageNumbers(page, pages) {
 export function periodSummary(state) {
   const open = Object.entries(state.positions).filter(([, t]) => t);
   const r = (v) => (v == null ? "" : `, sekarang ${v < 0 ? "\u2212" : "+"}${Math.abs(v).toFixed(2)}R`);
+  const versions = [["AIP", state.planner], ["SPK", state.spike]].filter(([, x]) => x.version.trades)
+    .map(([account, x]) => `${accountLabel(account)} masuk versi ${x.version.number + 1}`).join(", ");
   return [
     open.length ? "Posisi ditutup di harga live dan order yang menunggu dibatalkan:" : "Tidak ada posisi atau order yang terbuka.",
     ...open.map(([account, t]) => `${accountLabel(account)} ${t.side} #${t.id}${t.status === "PENDING" ? ", order menunggu" : r(t.unrealized_r)}`),
-    `Saldo keempat akun, Daily Brake, dan rencana AI mulai dari awal.${state.planner.version.trades ? ` AI Perencana masuk versi ${state.planner.version.number + 1}.` : ""} Histori tetap tersimpan. Tidak bisa dibatalkan.`,
+    `Saldo semua akun, Daily Brake, dan rencana AI mulai dari awal.${versions ? ` ${versions}.` : ""} Histori tetap tersimpan. Tidak bisa dibatalkan.`,
   ];
 }
