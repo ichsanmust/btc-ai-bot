@@ -80,6 +80,12 @@ def _trouble(s: Session, trade, settings: BotSettings, blocked: bool, done: dict
     return _failed_jobs(done, skip)
 
 
+def _own_jobs(runner, done: dict, account: str) -> dict:
+    """Cek 15 menit memuat dua akun: kegagalan akun satunya bukan masalah akun ini."""
+    failed = getattr(runner, "failed_15m", None)
+    return {k: v for k, v in done.items() if k != "15m"} if failed and account not in failed else done
+
+
 def _failed_jobs(done: dict, skip: set[str]) -> tuple[str, str] | None:
     failed = [j.label for j in JOBS if j.name not in skip and done.get(j.name, {}).get("ok") is False]
     return ("Pekerjaan gagal", f"{', '.join(failed)}. Dicoba lagi pada jadwal berikutnya.") if failed else None
@@ -377,10 +383,10 @@ def build_process(s: Session, runner, now: int, account: str = "AI") -> dict:
     plan_blocked = plan_trade is None and planner_blocked(s, planner, now) is not None
     if planner is None:  # tanpa mesinnya tidak ada tugas yang bisa gagal
         plan_settings = replace(plan_settings, bot_enabled=False)
-    plan_trouble = _trouble(s, plan_trade, plan_settings, plan_blocked, snap["jobs"], "AIP")
+    plan_trouble = _trouble(s, plan_trade, plan_settings, plan_blocked, _own_jobs(runner, snap["jobs"], "AIP"), "AIP")
     plan_head = _planner_headline(s, planner, info, health, plan_trade, plan_trouble, now)
     spk_trade = spike_trade(runner)
-    spk_head = _spike_headline(s, runner, spike_info(s, runner), health, spk_trade, snap["jobs"], now)
+    spk_head = _spike_headline(s, runner, spike_info(s, runner), health, spk_trade, _own_jobs(runner, snap["jobs"], "SPK"), now)
     heads = {"AI": ai_head, "AIP": plan_head, "SPK": spk_head}
 
     live = _live_values(s, runner, settings, now)

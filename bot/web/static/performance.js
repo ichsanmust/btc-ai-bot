@@ -216,6 +216,23 @@ function renderVersions(versions) {
       el("td", { class: "r", "data-label": "Rata-rata R" }, v.avg_r_mexc == null ? "\u2014" : fmtR(v.avg_r_mexc, "")))))));
 }
 
+/** Daftar rally dan crash, terbaru di atas. */
+function movesList(d) {
+  return d.moves.length ? el("ul", { class: "moves" }, d.moves.map((m) => el("li", {},
+    el("span", { class: "muted num mv-ts", text: fmtWib(m.ts, true) }),
+    el("span", { class: "mv-move" }, m.side === "LONG" ? "Rally " : "Crash ", el("span", { class: "num", text: `${m.pct > 0 ? "+" : ""}${pct(m.pct)}` })),
+    el("span", { class: "mv-result" }, moveResult(m), m.r == null ? null : [" ", fmtR(m.r)]))))
+    : el("p", { class: "note", text: "Belum ada gerak besar di versi ini. Gerak baru muncul 4 jam setelah terdeteksi." });
+}
+
+/** Rally dan crash dari sisi akun Lonjakan: hanya posisi dan sinyal akun itu sendiri. */
+function renderFollowedMoves(d) {
+  $("decisions").replaceChildren(
+    el("p", { class: "report-verdict", text: d.moves_total ? `Tertangkap ${d.moves_caught} dari ${d.moves_total}` : "Belum ada yang dinilai" }),
+    movesList(d),
+    el("p", { class: "note", text: "Gerak minimal 4% dalam 24 jam, atau lonjakan 1 jam. Dihitung sejak akun ini dinyalakan." }));
+}
+
 /** Rapor keputusan AI Perencana: skenario yang masuk, yang dibuang, dan pembanding tanpa AI, lalu rally dan crash. */
 function renderDecisions(d) {
   const row = (label, g) => el("tr", {},
@@ -226,10 +243,6 @@ function renderDecisions(d) {
   const notes = ["Semua diukur dengan SL dan TP awal, tanpa Position Manager, dengan fee API MEXC."];
   if (d.no_entry) notes.push(`${d.no_entry} skenario tidak jadi masuk, jadi tidak dihitung.`);
   if (d.waiting) notes.push(`${d.waiting} skenario masih menunggu hasil.`);
-  const moves = d.moves.map((m) => el("li", {},
-    el("span", { class: "muted num mv-ts", text: fmtWib(m.ts, true) }),
-    el("span", { class: "mv-move" }, m.side === "LONG" ? "Rally " : "Crash ", el("span", { class: "num", text: `${m.pct > 0 ? "+" : ""}${pct(m.pct)}` })),
-    el("span", { class: "mv-result" }, moveResult(m), m.r == null ? null : [" ", fmtR(m.r)])));
   $("decisions").replaceChildren(
     el("p", { class: "report-verdict", text: decisionVerdict(d) }),
     el("table", { class: "table-cols cols-3" },
@@ -237,20 +250,21 @@ function renderDecisions(d) {
       el("tbody", {}, row("Yang masuk", d.groups.ENTERED), row("Ditolak atau batal", d.groups.SKIPPED), row("Pembanding tanpa AI", d.groups.BASELINE))),
     ...notes.map((text) => el("p", { class: "note", text })),
     el("h4", { text: d.moves_total ? `Rally dan crash, tertangkap ${d.moves_caught} dari ${d.moves_total}` : "Rally dan crash" }),
-    moves.length ? el("ul", { class: "moves" }, moves)
-      : el("p", { class: "note", text: "Belum ada gerak besar di versi ini. Gerak baru muncul 4 jam setelah terdeteksi." }));
+    movesList(d));
 }
 
 /** Pilihan versi, terbaru di atas dan terpilih sejak awal. Tersembunyi selama baru ada satu versi. */
-function renderDecisionVersions(reports) {
+function renderDecisionVersions(reports, spike) {
   const shown = reports.find((d) => d.version === view.version) ?? reports[0];
   const pick = $("decisions-version");
   pick.replaceChildren(...reports.map((d) => el("option", { value: String(d.version),
     text: `Versi ${d.version}, sejak ${d.since ? fmtWib(d.since, true) : "awal"}` })));
   pick.value = String(shown.version);
   pick.hidden = reports.length < 2;
-  $("decisions-note").textContent = reports.length < 2 ? "simulasi, sejak akun dibuat" : "simulasi";
-  renderDecisions(shown);
+  $("decisions-title").textContent = spike ? "Rally dan crash" : "Rapor keputusan";
+  $("decisions-note").textContent = [spike ? "" : "simulasi", reports.length < 2 ? "sejak akun dibuat" : ""].filter(Boolean).join(", ");
+  pick.setAttribute("aria-label", `Versi ${accountLabel(view.account)}`);
+  (spike ? renderFollowedMoves : renderDecisions)(shown);
 }
 
 function renderLlm(l) {
@@ -279,11 +293,14 @@ function renderAccount() {
   $("report-note").textContent = planner || spike ? versionNote(own) : "periode yang dipilih";
   $("account-cards").classList.toggle("only-report", spike);
   $("llm-card").hidden = $("mvh-card").hidden = spike;
-  $("decisions-card").hidden = !planner || !view.perf;
+  $("decisions-card").hidden = !(planner || spike) || !view.perf;
   $("versions-card").hidden = !(own?.versions.length > 1);
   if (!view.perf) return;
   if (own) renderVersions(own.versions);
-  if (spike) return renderSpikeReport(own);
+  if (spike) {
+    renderDecisionVersions(view.perf.spike.moves, true);
+    return renderSpikeReport(own);
+  }
   if (planner) renderDecisionVersions(view.perf.planner.decisions);
   const d = planner ? view.perf.planner : view.perf;
   renderMvh(d.manage_vs_hold);
@@ -295,6 +312,7 @@ $("acct").addEventListener("click", (ev) => {
   const btn = ev.target.closest("button[data-account]");
   if (!btn || btn.dataset.account === view.account) return;
   view.account = btn.dataset.account;
+  view.version = null;  // nomor versi tiap akun berbeda
   localStorage.setItem(ACCOUNT_KEY, view.account);
   renderAccount();
 });

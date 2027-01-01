@@ -19,7 +19,7 @@ from bot.engine.runner import BotRunner, LiveMarketView
 from bot.engine.scenario import Scenario
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub
-from bot.models import Trade, TradeEvent, Account, AIDecision, Counterfactual, EquitySnapshot, PaperPeriod, PlanScenario, UserSession
+from bot.models import Trade, TradeEvent, Account, AIDecision, Counterfactual, EquitySnapshot, PaperPeriod, PlanScenario, ReportMove, UserSession
 from bot.settings_store import save_settings, set_state
 from bot.timeutil import fmt_wib
 from bot.web import api
@@ -1093,3 +1093,14 @@ def test_new_planner_version(rig, sf, monkeypatch):
     assert stale.status_code == 409 and "versi 2" in stale.json()["detail"]
     assert rig.client.post(url, headers=ORIGIN).status_code == 422 and len(sent) == 1
     assert rig.client.get("/api/state").json()["planner"]["version"]["number"] == 2
+
+
+def test_performance_has_the_moves_of_lonjakan(rig, sf):  # noqa: F811
+    login(rig.client)
+    with sf() as s:
+        s.add(ReportMove(account="SPK", ts=NOW, start_ts=NOW - 3600, side="SHORT", pct=-4.4, kind="SLOW", result="MISSED", reason="x"))
+        s.commit()
+    body = rig.client.get("/api/performance").json()
+    assert body["planner"]["decisions"][0]["moves_total"] == 0
+    got = body["spike"]["moves"][0]
+    assert (got["version"], got["moves_total"], got["moves_caught"], got["moves"][0]["side"]) == (1, 1, 0, "SHORT")

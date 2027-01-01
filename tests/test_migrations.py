@@ -106,3 +106,22 @@ def test_0007_adds_only_the_report_tables(tmp_path):
     assert set(inspect(engine).get_table_names()) - before == {"report_trades", "report_moves"}
     command.downgrade(cfg, "0006")
     assert set(inspect(engine).get_table_names()) == before
+
+
+def test_0008_marks_old_moves_as_ai_perencana(tmp_path):
+    from alembic import command
+    from alembic.config import Config
+
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("script_location", "migrations")
+    cfg.set_main_option("sqlalchemy.url", url)
+    command.upgrade(cfg, "0007")
+    engine = create_engine(url)
+    with engine.begin() as c:
+        c.exec_driver_sql("INSERT INTO report_moves (ts, start_ts, side, pct, kind, result) VALUES (2, 1, 'LONG', 4.5, 'SLOW', 'MISSED')")
+    command.upgrade(cfg, "0008")
+    with engine.connect() as c:
+        assert c.exec_driver_sql("SELECT account, pct FROM report_moves").all() == [("AIP", 4.5)]
+    command.downgrade(cfg, "0007")
+    assert "account" not in {c["name"] for c in inspect(engine).get_columns("report_moves")}

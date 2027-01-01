@@ -567,3 +567,57 @@ def test_a_move_lonjakan_rode_counts_as_caught():
     t = aip(account="SPK", category="SPIKE", side=MOVE.side, created_ts=MOVE.ts, filled_ts=MOVE.ts + 8, closed_ts=None)
     row = judge_move(MOVE, [t], [], [])
     assert (row.result, row.trade_id) == ("CAUGHT", t.id)
+
+
+# ---- rally dan crash dari sisi akun Lonjakan ----------------------------------------------------------
+SKIP = [MOVE.ts - Q, "SHORT", "combined_risk", "risiko gabungan penuh"]
+GAP = [MOVE.start_ts, "SHORT", "gap", "jeda 4 jam"]
+
+
+@pytest.mark.parametrize("trades, skipped, want", [
+    ([dict(side="SHORT", filled_ts=MOVE.ts, closed_ts=None)], [SKIP], ("CAUGHT", None, 7)),
+    ([dict(side="LONG", filled_ts=T0, closed_ts=None)], [SKIP], ("WRONG_SIDE", None, 7)),
+    ([], [GAP, SKIP], ("REJECTED", "risiko gabungan penuh", None)),
+    ([], [GAP], ("REJECTED", "jeda 4 jam", None)),
+    ([], [[MOVE.ts, "LONG", "late", "terlambat"]], ("MISSED", "tidak ada sinyal lonjakan atau tembus volume kuat", None)),
+    ([], [[MOVE.start_ts - Q, *SKIP[1:]]], ("MISSED", "tidak ada sinyal lonjakan atau tembus volume kuat", None)),
+])
+def test_a_move_judged_for_lonjakan(trades, skipped, want):
+    row = dr.judge_followed(MOVE, [aip(account="SPK", category="SPIKE", **t) for t in trades], skipped)
+    assert (row.account, row.result, row.reason, row.trade_id) == ("SPK", *want)
+
+
+def rows_of(sf, account):
+    with sf() as s:
+        return [(m.ts, m.side) for m in s.query(ReportMove).filter(ReportMove.account == account).order_by(ReportMove.ts)]
+
+
+async def test_lonjakan_gets_its_own_moves_from_the_moment_it_is_switched_on(waves, sf2, session_factory):
+    await waves(session_factory, range(0, 73))
+    with sf2() as s:
+        save_settings(s, {"spike_enabled": True})
+    await waves(sf2, range(0, 73))
+    assert rows_of(session_factory, "SPK") == [] and rows_of(session_factory, "AIP")
+    assert rows_of(sf2, "AIP") == rows_of(session_factory, "AIP")
+    assert rows_of(sf2, "SPK") and set(rows_of(sf2, "SPK")) <= set(rows_of(sf2, "AIP"))
+    with sf2() as s:
+        assert all(m["reason"] == "tidak ada sinyal lonjakan atau tembus volume kuat" for m in dr.followed_moves(s)[0]["moves"])
+        assert dr.followed_moves(s)[0]["version"] == 1 and dr.followed_moves(s)[0]["moves_caught"] == 0
+        assert by_version(s)[0]["moves_total"] == len(rows_of(sf2, "AIP"))  # tidak tercampur
+
+
+async def test_lonjakan_moves_are_kept_while_ai_perencana_is_off(waves, sf2):
+    with sf2() as s:
+        save_settings(s, {"spike_enabled": True})
+    await waves(sf2, range(0, 73), off=range(1, 73))
+    assert rows_of(sf2, "AIP") == [] and rows_of(sf2, "SPK")
+
+
+async def test_moves_of_lonjakan_follow_its_own_versions(session_factory):
+    with session_factory() as s:
+        for account, ts in (("AIP", T0), ("SPK", T0), ("SPK", T0 + 9 * H)):
+            s.add(ReportMove(account=account, ts=ts, start_ts=ts - H, side="LONG", pct=4.2, kind="FAST", result="MISSED"))
+        put_state(s, "spike_versions", [T0 + 5 * H])
+        s.commit()
+        assert [(d["version"], d["moves_total"], d["moves"][0]["ts"]) for d in dr.followed_moves(s)] == [
+            (2, 1, T0 + 9 * H), (1, 1, T0)]

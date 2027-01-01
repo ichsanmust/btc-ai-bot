@@ -30,7 +30,7 @@ const view = {
   // Akun yang ditampilkan. null sampai pemilik pernah memilih atau posisi pertama kali dimuat.
   account: PICKABLE.includes(localStorage.getItem(ACCOUNT_KEY)) ? localStorage.getItem(ACCOUNT_KEY) : null,
   rBase: { AI: null, AIP: null, SPK: null, T1: null, T1L: null },  // {r0, p0, dir, qty, risk}: R is linear in price
-  posId: { AI: null, AIP: null, T1: null, T1L: null },  // last seen active trade id per account
+  posId: { AI: null, AIP: null, SPK: null, T1: null, T1L: null },  // last seen active trade id per account
   perf: null,          // /api/performance of the current period (comparison table)
   openAccounts: new Set(),  // account rows whose details are open
   base24: null,        // close of the 1h candle 24 candles back (for the 24h change)

@@ -1,4 +1,4 @@
-"""Tembus rentang 24 jam di candle 15 menit dan volumenya (spec 2027-01-01). Volume kuat: AI Perencana langsung ikut
+"""Tembus rentang 24 jam di candle 15 menit dan volumenya (spec 2027-01-01). Volume kuat: Lonjakan langsung ikut
 searah. Volume lemah: skenario AI yang terkonfirmasi di tembus itu ditolak. Tidak memanggil AI."""
 from __future__ import annotations
 

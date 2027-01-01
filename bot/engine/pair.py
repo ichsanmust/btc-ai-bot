@@ -22,8 +22,9 @@ SPIKE_TRAIL_R = 2.0    # jarak trailing ikut lonjakan, kali risiko awal (SL awal
 
 def reduced_text(note: dict) -> str:
     """`note`: from PairRunner._limited, for a position made smaller by the shared limit."""
+    other = f", {ACCOUNT_NAME[note['other']]} sedang berisiko {note['other_pct']:.2f}%" if note["other_pct"] else ""
     return (f"Ukuran dikurangi: risiko {note['risk_pct']:.2f}% dari {note['own_pct']:g}%. Batas gabungan "
-            f"{note['limit_pct']:g}%, {ACCOUNT_NAME[note['other']]} sedang berisiko {note['other_pct']:.2f}%.")
+            f"{note['limit_pct']:g}%{other}.")
 
 
 class PairRunner(AIRunner):

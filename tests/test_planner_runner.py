@@ -644,3 +644,16 @@ async def test_lonjakan_gets_ticks_and_funding(rig):
     assert reload(rig.sf, t.id).trail_best == PRICE + 500
     await rig.price(98_900.0, T0 + 20)
     assert reload(rig.sf, t.id).status == "CLOSED"
+
+
+async def test_the_account_that_failed_its_15m_check_is_remembered_until_the_next_one(rig, monkeypatch):
+    recorded(rig, monkeypatch, spike_fails=True)
+    with rig.sf() as s:
+        save_settings(s, {"planner_enabled": True, "spike_enabled": True})
+    await rig.price(PRICE, T0 + 1)
+    await rig.step(T0 + 8)
+    assert rig.r.failed_15m == {"SPK"}
+    recorded(rig, monkeypatch)
+    await rig.price(PRICE, T0 + Q + 1)
+    await rig.step(T0 + Q + 8)
+    assert rig.r.failed_15m == set()

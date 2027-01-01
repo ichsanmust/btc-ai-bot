@@ -279,6 +279,7 @@ class BotRunner:
         self.planner = planner  # AI Perencana (akun AIP), opsional
         self.planner_broker = planner_broker
         self.follow = follow  # Lonjakan (akun SPK), opsional
+        self.failed_15m: set[str] = set()  # akun yang gagal di cek 15 menit terakhir; kosong: gagal sebelum sampai ke akun
         self.follow_broker = follow_broker
         self.notifier = notifier
         self.hub = hub
@@ -897,6 +898,7 @@ class BotRunner:
         """The 15m candle that just closed, in the background: first Lonjakan, then AI Perencana with its scenarios, its
         position, or a new plan. `only`: a catch-up for who missed that 15m close; given up when waiting took it past
         that candle, the next one has its own run."""
+        self.failed_15m = set()
         if not self._pair():
             return IDLE
         if self.price is None and await self.wait_price():  # harga pertama setelah start
@@ -944,10 +946,12 @@ class BotRunner:
                 await self.follow.on_15m_close(now, self.price)
             except Exception as e:
                 failed = e
+                self.failed_15m.add(self.follow.account)
         if self.planner in due:
             try:
                 await self.planner.on_15m_close(c15, now, self.price)
             except Exception:
+                self.failed_15m.add(self.planner.account)
                 if failed is not None:
                     log.error("SPK 15m close failed", exc_info=failed)
                 raise

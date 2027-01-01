@@ -1,5 +1,5 @@
 """Pendeteksi lonjakan harga: notifikasi Telegram, larangan AI Perencana melawan arahnya, dan sinyal entry ikut
-lonjakan (PlannerRunner). Tidak memanggil AI. Pemicunya sama dengan spec 2026-12-23 §4 (jalur breakout AI, tidak lolos replay)."""
+lonjakan (FollowRunner). Tidak memanggil AI. Pemicunya sama dengan spec 2026-12-23 §4 (jalur breakout AI, tidak lolos replay)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field

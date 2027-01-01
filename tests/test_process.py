@@ -613,3 +613,16 @@ def test_a_failed_job_of_lonjakan(session_factory, job, want):
     trace.job(job, T0 - 30, False)
     r, _ = make_spk(session_factory, trace=trace)
     assert spk(session_factory, r)["trouble"]["SPK"] is want
+
+
+@pytest.mark.parametrize("failed, want", [({"SPK"}, (False, True)), ({"AIP"}, (True, False)),
+                                          ({"AIP", "SPK"}, (True, True)), (set(), (True, True))])
+def test_a_failed_15m_check_is_shown_on_the_account_that_failed(session_factory, failed, want):
+    trace = ProcessLog()
+    trace.job("15m", T0 - 30, False)
+    r, _ = make_spk(session_factory, trace=trace)
+    with session_factory() as s:
+        save_settings(s, {"planner_enabled": True})
+    r.failed_15m = failed
+    got = spk(session_factory, r)["trouble"]
+    assert (got["AIP"], got["SPK"]) == want

@@ -6,6 +6,7 @@ import logging
 from dataclasses import replace
 
 from bot.engine import scenario
+from bot.engine.ai_runner import _guard_text
 from bot.engine.breakout import Breakout
 from bot.engine.pair import PairRunner
 from bot.engine.spike import RecentSpike, against_spike
@@ -28,6 +29,9 @@ FOLLOW_TEXT = {SPIKE_CATEGORY: "lonjakan", VOLUME_CATEGORY: "tembus volume kuat"
 # bot_state; nama lama dipertahankan supaya jeda yang sudah berjalan tetap berlaku
 SPIKES_SEEN = "planner_spikes"      # {arah: waktu} lonjakan terakhir yang dianggap sinyal, atau entry VOLUME
 VOLUMES_SEEN = "planner_volumes"    # {arah: waktu} tembus volume kuat terakhir, juga yang dilewati
+SKIPPED = "spike_skipped"           # [waktu sinyal, arah, kode, kalimat] sinyal yang tidak diikuti, untuk rapor
+SKIPS_KEPT = 50
+GAP = "gap"  # kode sinyal yang jatuh di dalam jeda per arah
 CHECKED_15M = "spike_15m_ts"        # candle 15 menit terakhir yang sudah diperiksa
 SPIKE_SIDE = {"LONG": "UP", "SHORT": "DOWN"}
 
@@ -80,6 +84,21 @@ class FollowRunner(PairRunner):
         return done is not None and done < now // scenario.CANDLE_S * scenario.CANDLE_S
 
     # ---- signals ---------------------------------------------------------
+    def _skip(self, ts: int, side: str, code: str, text: str) -> None:
+        """Remember a signal that was not followed, for the report of rallies and crashes. Only for reading: a failed
+        write stops nothing."""
+        try:
+            with self.session_factory() as s:
+                rows = get_state(s, SKIPPED) or []
+                if code == GAP and any(x[1] == side and ts - x[0] < SPIKE_EVERY_S for x in rows):
+                    return  # sebab pertamanya sudah tercatat
+                set_state(s, SKIPPED, [*rows, [ts, side, code, text[:255]]][-SKIPS_KEPT:])
+        except Exception:
+            log.exception("%s write failed", SKIPPED)
+
+    def _gap(self, ts: int, side: str) -> None:
+        self._skip(ts, side, GAP, f"sinyal {side} masih dalam jeda {SPIKE_EVERY_S // 3600} jam dari sinyal sebelumnya")
+
     def _new_breakout(self, boundary: int) -> Breakout | None:
         """The strong breakout of the candle that closed at `boundary`, once per side in SPIKE_EVERY_S. One that is
         skipped holds back later breakouts only, so a spike after it may still reverse a position."""
@@ -89,9 +108,12 @@ class FollowRunner(PairRunner):
         side = broke.followed_side
         with self.session_factory() as s:
             seen, spikes = get_state(s, VOLUMES_SEEN) or {}, get_state(s, SPIKES_SEEN) or {}
-            if boundary - max(seen.get(side, 0), spikes.get(SPIKE_SIDE[side], 0)) < SPIKE_EVERY_S:
-                return None
-            set_state(s, VOLUMES_SEEN, seen | {side: boundary})
+            held = boundary - max(seen.get(side, 0), spikes.get(SPIKE_SIDE[side], 0)) < SPIKE_EVERY_S
+            if not held:
+                set_state(s, VOLUMES_SEEN, seen | {side: boundary})
+        if held:
+            self._gap(boundary, side)
+            return None
         return broke
 
     def _new_spike(self, boundary: int) -> RecentSpike | None:
@@ -102,9 +124,12 @@ class FollowRunner(PairRunner):
             return None
         with self.session_factory() as s:
             seen = get_state(s, SPIKES_SEEN) or {}
-            if boundary - seen.get(spike.side, 0) < SPIKE_EVERY_S:
-                return None
-            set_state(s, SPIKES_SEEN, seen | {spike.side: boundary})
+            held = boundary - seen.get(spike.side, 0) < SPIKE_EVERY_S
+            if not held:
+                set_state(s, SPIKES_SEEN, seen | {spike.side: boundary})
+        if held:
+            self._gap(boundary, spike.followed_side)
+            return None
         return spike
 
     # ---- entry -----------------------------------------------------------
@@ -130,28 +155,36 @@ class FollowRunner(PairRunner):
         return g.reason, g.detail, False, g.order, note
 
     async def _follow(self, signal: RecentSpike | Breakout, category: str, price: float, now: int) -> None:
-        """Follow at market. Positions against a spike, here and in AI Perencana, are closed first, but only when the
-        new entry is allowed. No await between the checks, the closes, and the open."""
+        """Follow at market. Positions against a spike are closed first, but only when the new entry is allowed: the own
+        one before that of AI Perencana, because its loss may be what reaches a limit. No await between the checks, the
+        closes, and the open."""
         now, price = self._latest(now, price)
         side, what, spike = signal.followed_side, FOLLOW_TEXT[category], category == SPIKE_CATEGORY
         own = self.broker.active_trade()
         planned = None if self.planner is None else self.planner.broker.active_trade()
         for t in (own, planned if planned is not None and planned.category in FOLLOW_CATEGORIES else None):
             if t is not None and (not spike or t.status != "OPEN" or t.side == side):
+                if t is planned and t.side == side:
+                    self._skip(signal.ts, side, "old_trade", f"gerak ini sudah diikuti posisi lama AI Perencana #{t.id}")
                 return  # sudah ikut geraknya; yang di AI Perencana berasal dari sebelum akun ini ada
         if now - signal.ts > SPIKE_LATE_S:  # misalnya bot baru dimulai ulang: geraknya bisa sudah selesai
             self._activity(NAME, f"{what.capitalize()} {side} tidak diikuti, pemeriksaannya terlambat", now)
+            self._skip(signal.ts, side, "late", "sinyalnya terlambat diperiksa")
             return
         flip_planned = spike and planned is not None and planned.status == "OPEN" and planned.side != side
-        closing = [(eng, t) for eng, t, go in ((self, own, own is not None), (self.planner, planned, flip_planned)) if go]
-        msgs, trade = [], None
+        msgs, trade, failed = [], None, True
+
+        def flip(eng: PairRunner, t) -> None:
+            ev = eng.broker.close(t.id, price, now, reason="SPIKE_FLIP", actor=NAME)
+            msgs.append((eng, eng._event_msgs([ev])))
+
         try:
             reason, detail, new_brake, order, note = self._order(signal, price, now, flip_planned)
-            if reason is None and closing:
-                for eng, t in closing:
-                    ev = eng.broker.close(t.id, price, now, reason="SPIKE_FLIP", actor=NAME)
-                    msgs.append((eng, eng._event_msgs([ev])))
-                reason, detail, new_brake, order, note = self._order(signal, price, now, flip_planned)  # sesudah ditutup
+            if reason is None and own is not None:
+                flip(self, own)
+                reason, detail, new_brake, order, note = self._order(signal, price, now, flip_planned)  # saldonya berubah
+            if reason is None and flip_planned:
+                flip(self.planner, planned)
             if reason is None:
                 try:
                     trade = self.broker.open(order, category, SPIKE_HOLD_H, now, price=price, trail=True, note=note,
@@ -165,11 +198,16 @@ class FollowRunner(PairRunner):
                         set_state(s, SPIKES_SEEN, (get_state(s, SPIKES_SEEN) or {}) | {SPIKE_SIDE[side]: signal.ts})
                 except Exception:
                     log.exception("%s write failed", SPIKES_SEEN)
+            failed = False
         finally:  # posisi yang sudah ditutup selalu dikabarkan, juga bila langkah sesudahnya gagal
             for eng, closed in msgs:
                 eng.publish_position()
                 await eng._emit(closed)
+            if failed and msgs:
+                await self._say(NAME, f"{NAME} {side}: entry gagal setelah posisi lawan ditutup\nTidak ada posisi baru. "
+                                "Cek log server.", now, "warn")
         if trade is None:
+            self._skip(signal.ts, side, reason, _guard_text(reason, detail))
             self._activity("Risk Guard", "\n".join([f"{NAME} {side}: entry ikut {what} ditolak",
                                                    *guard_lines(reason, detail)]), now, "warn",
                            guard_reason=reason, guard_detail=detail)

@@ -1,5 +1,5 @@
 """Rapor keputusan AI Perencana: what its discarded scenarios would have done, a baseline without AI, and which rallies
-and crashes it caught. Only reads trades and scenarios; writes report_trades and report_moves.
+and crashes it caught; the last also for Lonjakan. Only reads trades and scenarios; writes report_trades and report_moves.
 Desain: docs/superpowers/specs/2026-12-29-rapor-keputusan-design.md"""
 from __future__ import annotations
 
@@ -16,6 +16,8 @@ from bot.broker import FeeConfig
 from bot.daily_brake import RESET_KEY, DayState, _key, brakes_block
 from bot.engine.ai_runner import _guard_text
 from bot.engine.follow import ACCOUNT as SPIKE_ACCOUNT
+from bot.engine.follow import GAP, SKIPPED as SKIPPED_SIGNALS
+from bot.engine.follow import account_settings as spike_settings
 from bot.engine.planner import CATEGORY, ENTRY_SLIP_ATR, TARGET_RR_MARGIN, account_settings
 from bot.engine.scenario import (
     ARMED, CANDLE_S, ENTERED, EXPIRED, INVALID, LIVE, REJECTED, SCENARIO_TTL_S, WAITING, Scenario, beyond, on_missed_minute,
@@ -46,6 +48,7 @@ GAP_WAIT_S = 6 * H      # candle yang bolong ditunggu selama ini, sesudahnya dia
 DEAD_S = 3 * H          # tidak ada hitungan selama ini: bot dianggap mati
 # bot_state: "baseline" dan "moves" sudah dihitung sampai sini, "since" skenario pertama, "run" hitungan terakhir,
 # "off" rentang akun atau bot mati, "gaps" candle bolong dan kapan pertama terlihat
+# "spike": "since", "moves", dan "off" milik Lonjakan, ada sejak akunnya pertama kali terlihat menyala
 STATE = "decision_report"
 FAST, SLOW = "FAST", "SLOW"
 
@@ -353,11 +356,10 @@ def brake_at(ts: int, trades: list[Trade], st: BotSettings, reset_ts: int = 0) -
     return brakes_block(day, st, ts, CATEGORY)
 
 
-def judge_move(m: Move, trades: list[Trade], scenarios: list[PlanScenario], decisions: list[AIDecision],
-               brake: tuple[str, dict] | None = None) -> ReportMove:
-    """`trades`: of AI Perencana and Lonjakan, so a move either of them rode counts as caught."""
+def _rode(m: Move, trades: list[Trade], account: str) -> ReportMove:
+    """CAUGHT or WRONG_SIDE when one of the trades was open during the move, else MISSED without a reason yet."""
     end = m.ts + MOVE_WAIT_S
-    row = ReportMove(ts=m.ts, start_ts=m.start_ts, side=m.side, pct=m.pct, kind=m.kind, result="MISSED")
+    row = ReportMove(account=account, ts=m.ts, start_ts=m.start_ts, side=m.side, pct=m.pct, kind=m.kind, result="MISSED")
     there = [t for t in trades if t.filled_ts is not None and t.filled_ts <= end
              and (t.filled_ts >= m.start_ts or t.closed_ts is None or t.closed_ts > m.ts)]
     for side, result in ((m.side, "CAUGHT"), (None, "WRONG_SIDE")):
@@ -365,6 +367,31 @@ def judge_move(m: Move, trades: list[Trade], scenarios: list[PlanScenario], deci
         if hit is not None:
             row.result, row.trade_id = result, hit.id
             return row
+    return row
+
+
+def judge_followed(m: Move, trades: list[Trade], skipped: list[list]) -> ReportMove:
+    """For Lonjakan. `trades`: its own; `skipped`: the signals it did not follow (follow.SKIPPED). The first real refusal
+    explains more than the gap after it."""
+    row = _rode(m, trades, SPIKE_ACCOUNT)
+    if row.trade_id is not None:
+        return row
+    mine = [x for x in skipped if x[1] == m.side and m.start_ts <= x[0] <= m.ts + MOVE_WAIT_S]
+    why = next((x for x in mine if x[2] != GAP), mine[0] if mine else None)
+    if why is not None:
+        row.result, row.reason = "REJECTED", why[3]
+    else:
+        row.reason = "tidak ada sinyal lonjakan atau tembus volume kuat"
+    return row
+
+
+def judge_move(m: Move, trades: list[Trade], scenarios: list[PlanScenario], decisions: list[AIDecision],
+               brake: tuple[str, dict] | None = None) -> ReportMove:
+    """`trades`: of AI Perencana and Lonjakan, so a move either of them rode counts as caught."""
+    end = m.ts + MOVE_WAIT_S
+    row = _rode(m, trades, "AIP")
+    if row.trade_id is not None:
+        return row
     seen = [x for x in scenarios if x.ts <= end and (x.ended_ts is None or x.ended_ts >= m.start_ts)]
     same = [x for x in seen if x.side == m.side]
     refused = [x for x in same if x.state == REJECTED]
@@ -396,12 +423,12 @@ def missing(candles: list[Candle], step: int, start: int) -> list[int]:
 
 
 # ---- hourly job ----------------------------------------------------------------------------
-def _mark_off(state: dict, enabled: bool, now: int) -> None:
-    """Remember when the account was switched off or the bot was not running, so nothing before it is lost."""
-    off = state["off"]
+def _mark_off(off: list, run: int | None, enabled: bool, now: int) -> None:
+    """Remember when the account was switched off or the bot was not running, so nothing before it is lost. `run`: the
+    previous count."""
     is_open = bool(off) and off[-1][1] is None
-    if state["run"] and now - state["run"] >= DEAD_S and not is_open:
-        off.append([state["run"], now])
+    if run and now - run >= DEAD_S and not is_open:
+        off.append([run, now])
     if not enabled and not is_open:
         off.append([now, None])
     elif enabled and is_open:
@@ -413,24 +440,32 @@ async def update_report(session_factory, fetch: Fetch, fetch_funding: FetchFundi
     """Judge everything that has become knowable. Returns the number of new rows."""
     with session_factory() as s:
         live = load_settings(s)
+        known, follows = get_state(s, STATE) or {}, spike_settings(live).bot_enabled
+        spike = known.get("spike") or ({"since": now, "moves": now, "off": []} if follows else None)
         first = s.query(PlanScenario.ts).order_by(PlanScenario.ts).limit(1).scalar()
         if first is None:
-            return 0
+            if spike is None:
+                return 0
+            first = spike["since"]
         rules = Rules(account_settings(live), fees, mmr, liq_buffer_pct)
         state = {"baseline": -(-first // H) * H, "moves": first, "since": first, "off": [], "gaps": {}, "run": None}
-        state |= get_state(s, STATE) or {}
-        _mark_off(state, rules.settings.bot_enabled, now)
+        state |= known | {"spike": spike}
+        _mark_off(state["off"], state["run"], rules.settings.bot_enabled, now)
+        if spike is not None:
+            _mark_off(spike["off"], state["run"], follows, now)
         set_state(s, STATE, state | {"run": now})  # langsung disimpan: juga saat candle-nya gagal diambil
         judged = s.query(ReportTrade.scenario_id).filter(ReportTrade.scenario_id.isnot(None))
         open_rows = (s.query(PlanScenario).filter(PlanScenario.state.notin_(LIVE), PlanScenario.id.notin_(judged))
                      .order_by(PlanScenario.id).all())
         by_id = {t.id: t for t in s.query(Trade).filter(Trade.id.in_([x.trade_id for x in open_rows if x.trade_id]))}
-        last = {(side, kind): ts for side, kind, ts in
-                s.query(ReportMove.side, ReportMove.kind, func.max(ReportMove.ts)).group_by(ReportMove.side, ReportMove.kind)}
+        last: dict[str, dict] = {"AIP": {}, SPIKE_ACCOUNT: {}}
+        for account, side, kind, ts in (s.query(ReportMove.account, ReportMove.side, ReportMove.kind, func.max(ReportMove.ts))
+                                        .group_by(ReportMove.account, ReportMove.side, ReportMove.kind)):
+            last[account][side, kind] = ts
         reset_ts = get_state(s, _key(RESET_KEY, "AIP")) or 0
     state["run"], off = now, state["off"]
     starts = [by_id[x.trade_id].filled_ts if x.trade_id in by_id else x.ended_ts for x in open_rows]
-    lo = min([state["baseline"], state["moves"], now, *(t for t in starts if t)]) // CANDLE_S * CANDLE_S - CANDLE_S
+    lo = min([state["baseline"], state["moves"], spike["moves"] if spike else now, now, *(t for t in starts if t)]) // CANDLE_S * CANDLE_S - CANDLE_S
     lo = max(lo, now - HISTORY_S)
     hi = min(now, lo + SPAN_S)
     wanted = (("Min1", 60, lo), ("Min15", CANDLE_S, lo - 2 * DAY), ("Min60", H, lo - 5 * DAY))
@@ -455,9 +490,12 @@ async def update_report(session_factory, fetch: Fetch, fetch_funding: FetchFundi
     def compute():
         rows = [judge_scenario(x, by_id.get(x.trade_id), tape, rules, hi) for x in open_rows]
         trades, cursor = run_baseline(state["baseline"], tape, rules, off) if state["baseline"] < tape.end else ([], state["baseline"])
-        return [r for r in rows if r is not None] + trades, cursor, find_moves(state["moves"], until, tape, last, state["since"], off)
+        moves = find_moves(state["moves"], until, tape, last["AIP"], state["since"], off)
+        followed = [] if spike is None else find_moves(spike["moves"], until, tape, last[SPIKE_ACCOUNT], spike["since"],
+                                                       spike["off"])
+        return [r for r in rows if r is not None] + trades, cursor, moves, followed
 
-    rows, cursor, moves = await asyncio.to_thread(compute)  # tidak menahan harga live
+    rows, cursor, moves, followed = await asyncio.to_thread(compute)  # tidak menahan harga live
     with session_factory() as s:
         for m in moves:
             around = (m.start_ts, m.ts + MOVE_WAIT_S)
@@ -468,7 +506,14 @@ async def update_report(session_factory, fetch: Fetch, fetch_funding: FetchFundi
             decisions = (s.query(AIDecision).filter(AIDecision.account == "AIP", AIDecision.role == "PLAN",
                                                     AIDecision.ts.between(*around)).all())
             rows.append(judge_move(m, trades, scenarios, decisions, brake_at(m.ts, own, rules.settings, reset_ts)))
+        if followed:
+            skipped = get_state(s, SKIPPED_SIGNALS) or []
+            own = s.query(Trade).filter(Trade.account == SPIKE_ACCOUNT).order_by(Trade.filled_ts.desc()).all()
+            rows += [judge_followed(m, own, skipped) for m in followed]
         s.add_all(rows)
+        if spike is not None:
+            spike["moves"] = max(spike["moves"], until)
+            spike["off"] = [x for x in spike["off"] if x[1] is None or x[1] > spike["moves"] - 2 * DAY]
         state |= {"baseline": cursor, "moves": max(state["moves"], until)}
         oldest = min(state["baseline"], state["moves"]) - 2 * DAY
         state["off"] = [x for x in off if x[1] is None or x[1] > oldest]
@@ -486,14 +531,29 @@ def _one_at_a_time(rows: list[ReportTrade]) -> list[ReportTrade]:
     return out
 
 
+def _moves_of(session, account: str) -> tuple[list[ReportMove], dict]:
+    """(moves of the account, newest first, R per trade id)."""
+    moves = (session.query(ReportMove).filter(ReportMove.account == account)
+             .order_by(ReportMove.ts.desc(), ReportMove.id.desc()).all())
+    return moves, dict(session.query(Trade.id, Trade.r_multiple).filter(Trade.id.in_([m.trade_id for m in moves if m.trade_id])))
+
+
+def followed_moves(session) -> list[dict]:
+    """Rallies and crashes per Lonjakan version, newest first."""
+    starts = planner_versions.starts(session, SPIKE_ACCOUNT)
+    moves, r_of = _moves_of(session, SPIKE_ACCOUNT)
+    return [{"version": n, "since": start or None}
+            | _moves([m for m in moves if planner_versions.start_at(starts, m.ts) == start], r_of)
+            for n, start in reversed(list(enumerate(starts, 1)))]
+
+
 def by_version(session) -> list[dict]:
     """One report per AI Perencana version, newest first. A scenario belongs to the version that wrote it."""
     starts = planner_versions.starts(session)
     scenarios = session.query(PlanScenario.id, PlanScenario.ts, PlanScenario.state).all()
     written = {i: ts for i, ts, _ in scenarios}
     rows = session.query(ReportTrade).all()
-    moves = session.query(ReportMove).order_by(ReportMove.ts.desc(), ReportMove.id.desc()).all()
-    r_of = dict(session.query(Trade.id, Trade.r_multiple).filter(Trade.id.in_([m.trade_id for m in moves if m.trade_id])))
+    moves, r_of = _moves_of(session, "AIP")
 
     def of(ts: int) -> int:
         return planner_versions.start_at(starts, ts)
@@ -502,6 +562,15 @@ def by_version(session) -> list[dict]:
                        sum(state not in LIVE and of(ts) == start for _, ts, state in scenarios),
                        [m for m in moves if of(m.ts) == start], r_of)
             for n, start in reversed(list(enumerate(starts, 1)))]
+
+
+def _moves(moves: list[ReportMove], r_of: dict) -> dict:
+    slow = [m for m in moves if m.kind == SLOW]
+    moves = [m for m in moves if m.kind == SLOW or not any(  # awal dari gerak panjang yang sama
+        x.side == m.side and x.start_ts <= m.ts <= x.ts for x in slow)]
+    return {"moves_total": len(moves), "moves_caught": sum(m.result == "CAUGHT" for m in moves),
+            "moves": [{"ts": m.ts, "side": m.side, "pct": m.pct, "result": m.result, "reason": m.reason,
+                       "trade_id": m.trade_id, "r": r_of.get(m.trade_id)} for m in moves[:MOVES_SHOWN]]}
 
 
 def _summary(rows: list[ReportTrade], ended: int, moves: list[ReportMove], r_of: dict) -> dict:
@@ -516,15 +585,9 @@ def _summary(rows: list[ReportTrade], ended: int, moves: list[ReportMove], r_of:
         groups[source] = {"trades": st.trades, "win_rate": st.win_rate, "avg_r": st.avg_r if st.trades else None}
     ai, base = groups[ENTERED], groups[BASELINE]
     few = min(ai["trades"], base["trades"]) < MIN_RESULTS
-    slow = [m for m in moves if m.kind == SLOW]
-    moves = [m for m in moves if m.kind == SLOW or not any(  # awal dari gerak panjang yang sama
-        x.side == m.side and x.start_ts <= m.ts <= x.ts for x in slow)]
     return {
         "verdict": "few" if few else "better" if ai["avg_r"] > base["avg_r"] else "worse",
         "min_results": MIN_RESULTS, "groups": groups,
         "no_entry": sum(r.source == SKIPPED and r.r is None for r in rows),
         "waiting": ended - sum(r.scenario_id is not None for r in rows),
-        "moves_total": len(moves), "moves_caught": sum(m.result == "CAUGHT" for m in moves),
-        "moves": [{"ts": m.ts, "side": m.side, "pct": m.pct, "result": m.result, "reason": m.reason,
-                   "trade_id": m.trade_id, "r": r_of.get(m.trade_id)} for m in moves[:MOVES_SHOWN]],
-    }
+    } | _moves(moves, r_of)

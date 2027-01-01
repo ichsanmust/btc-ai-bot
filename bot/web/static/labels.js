@@ -85,7 +85,7 @@ export function decisionVerdict(d) {
   }[d.verdict] || d.verdict;
 }
 
-/** Apa yang dilakukan AI Perencana pada satu rally atau crash. */
+/** Apa yang dilakukan AI Perencana atau Lonjakan pada satu rally atau crash. */
 export function moveResult(m) {
   if (m.result === "CAUGHT") return `Tertangkap, ${m.side} #${m.trade_id}`;
   if (m.result === "WRONG_SIDE") return `Salah arah, ${m.side === "LONG" ? "SHORT" : "LONG"} #${m.trade_id}`;
@@ -105,8 +105,8 @@ export function newPromptNote(p, total) {
 /** Ukuran yang dikecilkan karena batas risiko gabungan (`reduced` di kejadian FILLED), atau kosong. */
 export function reducedText(d) {
   if (!d) return "";
-  return `Ukuran dikurangi, risiko ${d.risk_pct.toFixed(2)}% dari ${d.own_pct}%. Batas gabungan ${d.limit_pct}%, `
-    + `${accountLabel(d.other)} sedang berisiko ${d.other_pct.toFixed(2)}%.`;
+  return `Ukuran dikurangi, risiko ${d.risk_pct.toFixed(2)}% dari ${d.own_pct}%. Batas gabungan ${d.limit_pct}%`
+    + (d.other_pct ? `, ${accountLabel(d.other)} sedang berisiko ${d.other_pct.toFixed(2)}%.` : ".");
 }
 
 /** Trade yang dibuka kode tanpa AI, keluar hanya lewat trailing stop. Sama dengan FOLLOW_CATEGORIES di bot/models.py. */

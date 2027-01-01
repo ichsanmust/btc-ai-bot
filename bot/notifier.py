@@ -297,7 +297,7 @@ def fmt_spike(spike) -> str:
     return "\n".join([
         f"BTC {word} {spike.move_atr:.1f}× ATR dalam 1 jam, sekarang {_px(spike.close)}",
         f"Menembus {edge} 24 jam: {_px(spike.level)}",
-        "Pesan ini hanya info. AI Perencana bisa masuk mengikuti lonjakan ini bila aktif.",
+        "Pesan ini hanya info. Akun Lonjakan bisa masuk mengikuti lonjakan ini bila aktif.",
     ])
 
 

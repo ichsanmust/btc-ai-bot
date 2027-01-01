@@ -27,6 +27,7 @@ ENTRY, MANAGE, GUARD, BRAKE, TRAIL, PAPER, PLAN, FOLLOW, T1, SPIKE = GROUPS
 
 # Konstanta angka yang hanya urusan teknis, bukan aturan.
 NOT_RULES = frozenset({
+    "follow.SKIPS_KEPT",  # banyaknya sinyal yang diingat untuk rapor
     "risk_guard.RR_TOLERANCE",  # kelonggaran pembulatan R:R
     "context.H", "context.DAY", "context.ROUND_STEP",  # satuan waktu dan level angka bulat
     "scenario.CANDLE_S",  # panjang candle 15 menit
@@ -369,8 +370,9 @@ RULES: tuple[Rule, ...] = (
           "Saat lonjakan terdeteksi di candle 15 menit yang baru tutup, kode langsung masuk market searah lonjakan tanpa "
           "bertanya ke AI dan tanpa TP. SL digeser tiap 5 menit mengikuti harga terbaik. AI tidak mengelola posisi ini. "
           "Posisi Lonjakan atau AI Perencana yang melawan lonjakan ditutup dulu, tetapi hanya bila entry barunya boleh: "
-          "bila Daily Brake akun ini sudah habis, posisi lama tetap dikelola seperti biasa. Bila rugi dari penutupan itu "
-          "sendiri yang mencapai batas, posisi tetap tertutup tanpa entry baru. Akun AI tidak terpengaruh.",
+          "bila Daily Brake akun ini sudah habis, posisi lama tetap dikelola seperti biasa. Posisi Lonjakan ditutup lebih "
+          "dulu. Bila ruginya sendiri yang mencapai batas, tidak ada entry baru dan posisi AI Perencana dibiarkan. Akun "
+          "AI tidak terpengaruh.",
           covers=("risk_guard.SPIKE_SL_ATR", "pair.SPIKE_TRAIL_R")),
     _code("plan_volume_entry", FOLLOW, "Ikut tembus volume kuat",
           lambda: (f"volume {breakout.VOLUME_BARS / 4:g} jam minimal {_num(breakout.VOLUME_MIN)}\u00d7 rata-rata "

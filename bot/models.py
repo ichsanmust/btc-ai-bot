@@ -160,9 +160,10 @@ class ReportTrade(Base):
 
 
 class ReportMove(Base):
-    """Satu rally atau crash dan apa yang dilakukan AI Perencana (bot/decision_report.py)."""
+    """Satu rally atau crash dan apa yang dilakukan satu akun, AIP atau SPK (bot/decision_report.py)."""
     __tablename__ = "report_moves"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    account: Mapped[str] = mapped_column(String(16), default="AIP", server_default="AIP")
     ts: Mapped[int] = mapped_column(BigInteger)  # terdeteksi
     start_ts: Mapped[int] = mapped_column(BigInteger)
     side: Mapped[str] = mapped_column(String(8))  # LONG: rally, SHORT: crash

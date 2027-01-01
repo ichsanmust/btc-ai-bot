@@ -531,6 +531,7 @@ async def get_performance(request: Request, period: str = "current"):
     with request.app.state.session_factory() as s:
         out = performance_summary(s, _period_id(s, period))
         out["planner"]["decisions"] = decision_report.by_version(s)
+        out["spike"]["moves"] = decision_report.followed_moves(s)
         return out
 
 

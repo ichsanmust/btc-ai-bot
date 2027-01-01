@@ -3,9 +3,10 @@ import pytest
 
 from bot.broker import FeeConfig, PaperBroker
 from bot.config import Env
+from bot.engine import follow
 from bot.engine.follow import FollowRunner
 from bot.engine.spike import RecentSpike
-from bot.models import Account, Trade
+from bot.models import Account, Setting, Trade
 from bot.settings_store import get_state, save_settings, set_state
 from bot.web.api import trade_dict
 from tests.test_ai_runner import PRICE
@@ -280,7 +281,8 @@ async def test_a_failed_entry_after_the_close_still_reports_the_close(rig, spk, 
     monkeypatch.setattr(broker, "open", broken)
     with pytest.raises(OSError):
         await go(spk, ts=T0 + 2 * Q, price=old.fill_price)
-    assert "ditutup, melawan lonjakan" in rig[4].sent[-1]
+    assert "ditutup, melawan lonjakan" in rig[4].sent[-2]
+    assert rig[4].sent[-1].startswith("Lonjakan LONG: entry gagal setelah posisi lawan ditutup")
 
 
 # ---- a spike trade AI Perencana still has from before the split ------------------------------------
@@ -318,3 +320,84 @@ async def test_the_check_is_remembered(spk):
     assert not r.missed_15m(T0 + 100) and r.missed_15m(T0 + Q)
     with r.session_factory() as s:
         assert get_state(s, "spike_15m_ts") == T0
+
+
+async def test_the_planned_position_stays_when_lonjakans_own_closing_loss_reaches_a_limit(rig, spk):  # noqa: F811
+    """Both accounts are against the spike: Lonjakan closes its own first, and only then the one of AI Perencana."""
+    r, broker = spk
+    save(r, spike_max_losing_streak=1)
+    planned = await enter(rig, LONG)
+    own = await go(spk, "UP", ts=T0 + 2 * Q, price=planned.fill_price)
+    assert await go(spk, "DOWN", ts=T0 + 3 * Q, price=planned.fill_price - 100) is None
+    assert reload(r, own.id).exit_reason == "SPIKE_FLIP" and rig[1].active_trade().id == planned.id
+
+
+async def test_both_positions_against_a_spike_are_closed_when_lonjakan_may_enter(rig, spk):  # noqa: F811
+    r, _ = spk
+    planned = await enter(rig, LONG)
+    own = await go(spk, "UP", ts=T0 + 2 * Q, price=planned.fill_price)
+    t = await go(spk, "DOWN", ts=T0 + 3 * Q, price=planned.fill_price - 100)
+    assert t.side == "SHORT" and [reload(r, x.id).exit_reason for x in (own, planned)] == ["SPIKE_FLIP"] * 2
+
+
+async def test_a_limit_below_the_own_risk_does_not_blame_the_other_account(rig, spk):  # noqa: F811
+    r, _ = spk
+    with r.session_factory() as s:  # tersimpan sebelum batas gabungan ada
+        s.add(Setting(key="planner_risk_pct", value="3.0"))
+        s.commit()
+    await enter(rig, LONG)
+    sent = next(x for x in rig[4].sent if "Ukuran dikurangi" in x)
+    assert "risiko 1.50% dari 3%. Batas gabungan 1.5%." in sent and "sedang berisiko" not in sent
+
+
+# ---- signals that were not followed, for the report of rallies and crashes ---------------------------
+def skipped(r):
+    with r.session_factory() as s:
+        return [tuple(x[:3]) for x in get_state(s, "spike_skipped") or []]
+
+
+async def test_a_refused_signal_is_remembered_with_its_reason(rig, spk):  # noqa: F811
+    r, _ = spk
+    save(r, combined_risk_pct=1.0)
+    old = await enter(rig)
+    await go(spk, ts=T0 + 2 * Q, price=old.fill_price)
+    assert skipped(r) == [(T0 + 2 * Q, "LONG", "combined_risk")]
+    with r.session_factory() as s:
+        assert "AI Perencana sedang berisiko" in get_state(s, "spike_skipped")[0][3]
+
+
+async def test_a_late_signal_is_remembered(spk):
+    r, _ = spk
+    r.market.spiked = spike()
+    await r.on_tick(PRICE, T0 + 599)
+    await r.on_15m_close(T0 + 600, PRICE)
+    assert skipped(r) == [(T0, "LONG", "late")]
+
+
+async def test_a_signal_inside_the_gap_is_remembered_once(spk):
+    r, broker = spk
+    t = await go(spk)
+    broker.close(t.id, PRICE, T0 + 60)
+    for i in (1, 2, 3):
+        assert await go(spk, ts=T0 + i * Q) is None
+    assert skipped(r) == [(T0 + Q, "LONG", "gap")]
+
+
+async def test_a_followed_signal_leaves_no_skip(spk):
+    assert await go(spk) is not None and skipped(spk[0]) == []
+
+
+async def test_a_skip_that_cannot_be_saved_does_not_stop_the_check(spk, monkeypatch):
+    r, _ = spk
+    save(r, spike_max_entries=1)
+    t = await go(spk)
+    spk[1].close(t.id, PRICE, T0 + 60)
+    real = follow.set_state
+
+    def broken(s, key, value):
+        if key == follow.SKIPPED:
+            raise OSError("db")
+        real(s, key, value)
+    monkeypatch.setattr(follow, "set_state", broken)
+    assert await go(spk, "DOWN", ts=T0 + Q) is None
+    assert any(k == "activity" and d.get("guard_reason") == "max_entries" for k, d in r.hub.msgs)
