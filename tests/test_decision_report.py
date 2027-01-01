@@ -563,10 +563,17 @@ def test_baseline_waiting_for_its_confirmation_stops_when_the_account_goes_off()
     assert len(run_baseline(T0, tape, RULES, [[entry + 60, None]])[0]) == 1  # posisi yang sudah terbuka tetap selesai
 
 
-def test_a_move_lonjakan_rode_counts_as_caught():
-    t = aip(account="SPK", category="SPIKE", side=MOVE.side, created_ts=MOVE.ts, filled_ts=MOVE.ts + 8, closed_ts=None)
-    row = judge_move(MOVE, [t], [], [])
-    assert (row.result, row.trade_id) == ("CAUGHT", t.id)
+async def test_a_move_only_lonjakan_rode_is_missed_by_ai_perencana(waves, sf2):
+    with sf2() as s:
+        save_settings(s, {"spike_enabled": True})
+        for side in ("LONG", "SHORT"):
+            s.add(aip(id=None, account="SPK", category="SPIKE", side=side, filled_ts=T0, closed_ts=None, status="OPEN"))
+        s.commit()
+    await waves(sf2, range(0, 73))
+    with sf2() as s:
+        assert {m.result for m in s.query(ReportMove).filter(ReportMove.account == "SPK")} == {"CAUGHT"}
+        mine = s.query(ReportMove).filter(ReportMove.account == "AIP").all()
+        assert mine and all(m.result in ("MISSED", "REJECTED") and m.trade_id is None for m in mine)
 
 
 # ---- rally dan crash dari sisi akun Lonjakan ----------------------------------------------------------

@@ -387,7 +387,7 @@ def judge_followed(m: Move, trades: list[Trade], skipped: list[list]) -> ReportM
 
 def judge_move(m: Move, trades: list[Trade], scenarios: list[PlanScenario], decisions: list[AIDecision],
                brake: tuple[str, dict] | None = None) -> ReportMove:
-    """`trades`: of AI Perencana and Lonjakan, so a move either of them rode counts as caught."""
+    """`trades`: of AI Perencana only. What Lonjakan rode is in its own list (judge_followed)."""
     end = m.ts + MOVE_WAIT_S
     row = _rode(m, trades, "AIP")
     if row.trade_id is not None:
@@ -499,13 +499,12 @@ async def update_report(session_factory, fetch: Fetch, fetch_funding: FetchFundi
     with session_factory() as s:
         for m in moves:
             around = (m.start_ts, m.ts + MOVE_WAIT_S)
-            trades = (s.query(Trade).filter(Trade.account.in_(("AIP", SPIKE_ACCOUNT)), Trade.filled_ts <= around[1])
+            trades = (s.query(Trade).filter(Trade.account == "AIP", Trade.filled_ts <= around[1])
                       .order_by(Trade.filled_ts.desc()).all())
-            own = [t for t in trades if t.account == "AIP"]
             scenarios = s.query(PlanScenario).filter(PlanScenario.ts <= around[1]).order_by(PlanScenario.id).all()
             decisions = (s.query(AIDecision).filter(AIDecision.account == "AIP", AIDecision.role == "PLAN",
                                                     AIDecision.ts.between(*around)).all())
-            rows.append(judge_move(m, trades, scenarios, decisions, brake_at(m.ts, own, rules.settings, reset_ts)))
+            rows.append(judge_move(m, trades, scenarios, decisions, brake_at(m.ts, trades, rules.settings, reset_ts)))
         if followed:
             skipped = get_state(s, SKIPPED_SIGNALS) or []
             own = s.query(Trade).filter(Trade.account == SPIKE_ACCOUNT).order_by(Trade.filled_ts.desc()).all()
