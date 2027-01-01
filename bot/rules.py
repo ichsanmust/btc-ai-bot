@@ -337,7 +337,8 @@ RULES: tuple[Rule, ...] = (
     _code("plan_recent", PLAN, "Trade terakhir untuk AI",
           lambda: f"{_num(planner.RECENT_S / 3600)} jam terakhir, maks {planner.RECENT_PER_SIDE} per arah",
           "Saat menulis rencana, AI melihat hasil dan letak masuk trade akun ini per arah. Bila belum ada, AI diberi tahu "
-          "bahwa itu berarti belum diketahui. Hanya bahan pertimbangan, bukan syarat masuk.",
+          "bahwa itu berarti belum diketahui. SL yang berakhir untung ditulis \"SL untung\", supaya tidak dikira rugi; akun AI "
+          "dan Position Manager juga menerimanya begitu. Hanya bahan pertimbangan, bukan syarat masuk.",
           covers=("planner.RECENT_S", "planner.RECENT_PER_SIDE")),
     _code("plan_scenarios", PLAN, "Skenario",
           lambda: f"maks {scenario.MAX_SCENARIOS}, berlaku {_num(scenario.SCENARIO_TTL_S / 3600)} jam",

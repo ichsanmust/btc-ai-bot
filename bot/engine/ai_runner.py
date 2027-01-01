@@ -66,6 +66,11 @@ class MarketView(Protocol):
     def atr1h(self) -> float: ...
 
 
+def exit_text(t: Trade) -> str | None:
+    """Why a trade closed, for the prompt. A stop that was moved into profit says so: the AI read a bare "SL" as a loss."""
+    return "SL untung" if t.exit_reason == "SL" and (t.r_multiple or 0) > 0 else t.exit_reason
+
+
 def _atr_ok(atr: float) -> bool:
     return math.isfinite(atr) and atr > 0
 
@@ -595,7 +600,7 @@ class AIRunner:
             "realized_today_usdt": round(day.realized_pnl_usdt, 2),
             "last_trades": [{"side": t.side, "category": t.category,
                              "r": None if t.r_multiple is None else round(t.r_multiple, 2),
-                             "exit_reason": t.exit_reason} for t in last],
+                             "exit_reason": exit_text(t)} for t in last],
             "risk_rules": self._risk_rules(settings),
             "daily_brake": daily_brake,
         }

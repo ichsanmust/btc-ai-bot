@@ -165,6 +165,23 @@ async def test_hour_close_opens_first_entry(rig, session_factory):
     assert pm.calls == []
 
 
+async def test_ai_reads_a_stop_that_closed_in_profit_as_a_win(rig, session_factory):
+    """Trade #42 kena SL yang sudah digeser, +1,47R, lalu AI menulis bahwa trade itu rugi."""
+    runner = rig[0]
+    base = dict(period_id=1, account="AI", category="FIRST", side="SHORT", order_type="MARKET", status="CLOSED",
+                entry_price=PRICE, fill_price=PRICE, sl_initial=PRICE + 100, sl_current=PRICE + 100,
+                tp_initial=PRICE - 200, qty=1.0, qty_open=0.0, leverage=1, liq_price=0.0, risk_usdt=10.0,
+                max_hold_hours=24, created_ts=T0 - 900, filled_ts=T0 - 900)
+    with session_factory() as s:
+        s.add_all([Trade(**base, closed_ts=T0 - n, r_multiple=r, realized_pnl_usdt=10 * (r or 0), exit_reason=why)
+                   for n, r, why in ((1, 1.47, "SL"), (2, -1.07, "SL"), (3, 0.0, "SL"), (4, None, "SL"), (5, 1.7, "TP"))])
+        s.commit()
+    last = runner._status(T0, "FIRST")["last_trades"]
+    assert [x["exit_reason"] for x in last] == ["SL untung", "SL", "SL", "SL", "TP"]
+    with session_factory() as s:  # data trade dan Daily Brake tetap memakai kode aslinya
+        assert s.query(Trade).filter(Trade.exit_reason == "SL").count() == 4
+
+
 async def test_bot_disabled_skips_entry_but_manages(rig, session_factory):
     runner, broker, ea, pm, *_ = rig
     await open_long(runner, ea)

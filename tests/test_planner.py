@@ -753,9 +753,9 @@ async def test_plan_sees_the_range_and_recent_trades_per_side(rig):
     assert st["range_24h"] == {"position_pct": 100, "at": T0 + 8} and "last_trades" not in st
     recent = st["recent_by_side"]
     assert recent["LONG"] == [] and [x["closed_minutes_ago"] for x in recent["SHORT"]] == [120, 180, 240]
-    assert recent["SHORT"][0] == {"closed_minutes_ago": 120, "entry": PRICE + 10, "r": 0.5, "exit_reason": "SL",
+    assert recent["SHORT"][0] == {"closed_minutes_ago": 120, "entry": PRICE + 10, "r": 0.5, "exit_reason": "SL untung",
                                   "entry_position_pct": 10}
-    assert recent["SHORT"][1]["r"] == -0.91 and recent["SHORT"][1]["entry_position_pct"] == 30
+    assert recent["SHORT"][1]["exit_reason"] == "SL" and recent["SHORT"][1]["r"] == -0.91 and recent["SHORT"][1]["entry_position_pct"] == 30
     assert (T0 + 8 - 7200 - 600, PRICE + 10) in market.asked and market.loaded == 1  # dinilai saat masuk, bukan saat tutup
 
 

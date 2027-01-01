@@ -25,6 +25,12 @@ git log --oneline -- bot/risk_guard.py
 
 ---
 
+## 2027-01-02
+
+### Perbaikan bug
+
+- `778b910` SL yang berakhir untung ditulis "SL untung" pada data trade terakhir untuk AI, tidak lagi "SL" saja. AI Perencana pernah mengira trade #42 (+1,47R) rugi lalu menghapus skenario SHORT. Berlaku untuk akun AI dan AI Perencana, tanpa replay; aturan dan instruksi prompt tidak berubah. Detail: [label-sl-untung](superpowers/fixes/2027-01-02-label-sl-untung.md). Deploy: belum
+
 ## 2027-01-01
 
 ### Fitur
