@@ -569,20 +569,18 @@ async def post_period(request: Request, body: PeriodBody):
     masih menampilkan periode lama ditolak."""
     st = request.app.state
 
-    def check() -> bool:
-        """Masih ada posisi atau order?"""
+    def check() -> None:
         with st.session_factory() as s:
             running = current_period(s).id
             if body.number != running:
                 raise HTTPException(409, f"sekarang sudah periode #{running}")
-            return s.query(Trade.id).filter(Trade.status.in_(ACTIVE)).first() is not None
 
-    busy, runner = check(), st.runner
-    if runner is None or not runner.synced() or (busy and runner.price is None):
+    check()
+    runner = st.runner
+    if runner is None or not runner.synced():
         raise HTTPException(409, NO_LIVE_PRICE)
-    if busy:
-        await _live_price(runner)
-        check()  # permintaan lain bisa selesai lebih dulu selama menunggu harga
+    await _live_price(runner)  # juga tanpa posisi: level T1 tidak boleh terisi oleh harga sebelum tombol ditekan
+    check()  # permintaan lain bisa selesai lebih dulu selama menunggu harga
     now = _now()
     try:
         out = runner.start_period(now, runner.price)
@@ -595,7 +593,7 @@ async def post_period(request: Request, body: PeriodBody):
     for x in out["ended"]:
         what = f"{ACCOUNT_NAMES[x['account']]} {x['side']} #{x['trade_id']}"
         lines.append(f"{what}: order dibatalkan" if x["r"] is None
-                     else f"{what}: ditutup, {x['r']:+.2f}R".replace("-", "\u2212"))
+                     else f"{what}: ditutup, " + f"{x['r']:+.2f}R".replace("-", "\u2212"))
     if out["version"] is not None:
         lines.append(f"{PLANNER} versi {out['version']} dimulai.")
     text = "\n".join(lines)

@@ -1,6 +1,7 @@
 """AI Perencana dan tembus rentang 24 jam: volume kuat langsung diikuti kode, volume lemah menolak skenario."""
 import pytest
 
+from bot.engine import planner
 from bot.engine.breakout import Breakout
 from bot.models import Trade
 from bot.performance import performance_summary
@@ -153,3 +154,18 @@ async def test_results_are_shown_apart(rig):
         rep = performance_summary(s, None)["planner"]["report"]
     assert rep["volume"]["trades"] == 1 and rep["volume"]["avg_r_mexc"] < -1
     assert rep["spike"]["trades"] == 0 and rep["trades"] == 0 and rep["total_r"] < -1
+
+
+async def test_a_failed_cooldown_write_does_not_hide_the_position(rig, monkeypatch):
+    r, _, ag, _, notifier, *_ = rig
+    await ask(rig, plan(LONG))
+    real, sent = planner.set_state, len(notifier.sent)
+
+    def broken(s, key, value):
+        if key == planner.SPIKES_SEEN:
+            raise RuntimeError("db")
+        real(s, key, value)
+    monkeypatch.setattr(planner, "set_state", broken)
+    t = await go(rig, ts=T0 + Q)
+    assert t.category == "VOLUME" and any("tembus" in x for x in notifier.sent[sent:])
+    assert r.scenarios == [] and [x.state for x in rows(r)] == ["REPLACED"]

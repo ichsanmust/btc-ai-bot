@@ -54,7 +54,7 @@ def _clean(key: str, value):
         _ = u.port
     except ValueError:
         ok = False
-    if not ok or len(value) > URL_MAX or re.search(r"\s", value):
+    if not ok or len(value) > URL_MAX or not re.fullmatch(r"[!-~]+", value):  # karakter tak terlihat bisa ikut saat menempel
         raise ValueError(f"{key}: harus alamat {scheme}://")
     return value.rstrip("/")
 

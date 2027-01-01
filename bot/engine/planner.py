@@ -424,8 +424,11 @@ class PlannerRunner(AIRunner):
                 reason = "trade_active"
         if trade is not None:
             if category == VOLUME_CATEGORY:  # jeda 4 jam dihitung bersama lonjakan
-                with self.session_factory() as s:
-                    set_state(s, SPIKES_SEEN, (get_state(s, SPIKES_SEEN) or {}) | {SPIKE_SIDE[side]: signal.ts})
+                try:  # posisinya sudah terbuka: catatan yang gagal tidak boleh menahan kabarnya
+                    with self.session_factory() as s:
+                        set_state(s, SPIKES_SEEN, (get_state(s, SPIKES_SEEN) or {}) | {SPIKE_SIDE[side]: signal.ts})
+                except Exception:
+                    log.exception("%s write failed", SPIKES_SEEN)
             self._replaced_by(trade, f"masuk mengikuti {what}", now)
         if msgs:
             self.publish_position()

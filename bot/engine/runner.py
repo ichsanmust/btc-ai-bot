@@ -465,6 +465,8 @@ class BotRunner:
         """One button for all accounts: end every position and order at `price`, forget plans and the re-entry, then
         start a new paper period, and a new AI Perencana version when the running one has trades. One transaction and no
         await, so no price or entry comes in between. PeriodBlocked: nothing changed."""
+        if self._blind_from is not None:
+            raise PeriodBlocked("harga yang terlewat masih diperiksa, coba lagi sebentar")
         ended, version = [], None
         with self.session_factory() as s:
             for broker in self._brokers():

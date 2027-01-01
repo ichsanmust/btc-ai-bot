@@ -41,6 +41,6 @@ class BinanceFlow:
                 r = await self._http.get(self._base() + "/api/v3/klines", params=params)
             r.raise_for_status()
             return _delta(r.json(), start)
-        except (TimeoutError, httpx.HTTPError, ValueError, TypeError, LookupError, ArithmeticError) as e:
+        except (TimeoutError, httpx.HTTPError, httpx.InvalidURL, ValueError, TypeError, LookupError, ArithmeticError) as e:
             log.warning("delta Binance tidak tersedia: %s %s", type(e).__name__, e)
             return None

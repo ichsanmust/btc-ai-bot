@@ -4,6 +4,7 @@ import asyncio
 import httpx
 import pytest
 
+from bot import env_settings
 from bot.market import flow as flow_mod
 from bot.market.context import flow_summary
 from bot.market.flow import BinanceFlow
@@ -111,3 +112,11 @@ def test_flow_summary_without_data_is_null():
     short = c15()[1:]
     assert flow_summary(short, sample(20), [], None) == {
         "volume_vs_7d": {"1h": None, "4h": None}, "delta_pct": None, "dss": {"1h": None, "4h": None}}
+
+
+@pytest.mark.parametrize("bad", ["https://api.binance.com\u200b", "https://api.binance.com\u00ad"])
+async def test_an_unusable_address_is_none_and_setting_refuses_invisible_characters(bad):
+    http = httpx.AsyncClient(transport=httpx.MockTransport(lambda req: httpx.Response(200, json=rows())))
+    assert await BinanceFlow(http, lambda: bad).delta_pct(END) is None
+    with pytest.raises(ValueError, match="binance_base_url"):
+        env_settings.validate({"binance_base_url": bad})

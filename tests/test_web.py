@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 import time
@@ -345,6 +346,19 @@ def test_env_settings_rejected_together(rig):
         assert rig.client.post("/api/settings", json=bad, headers=ORIGIN).status_code == 422
     s = rig.client.get("/api/settings").json()
     assert s["min_rr"] == 1.5 and s["taker_fee_pct"] == 0.02 and rig.ai_broker.fees.taker_pct == 0.02
+
+
+def test_new_period_always_waits_for_a_live_price(rig, monkeypatch):
+    """Juga tanpa posisi: level T1 tidak boleh terisi di periode baru oleh harga sebelum tombol ditekan."""
+    login(rig.client)
+
+    async def silent():
+        await asyncio.sleep(60)
+    monkeypatch.setattr(rig.runner, "wait_price", silent)
+    monkeypatch.setattr("bot.web.api.LIVE_PRICE_TIMEOUT_S", 0.05)
+    r = rig.client.post("/api/periods", json={"number": 1}, headers=ORIGIN)
+    assert r.status_code == 409 and "harga live" in r.json()["detail"]
+    assert [p["id"] for p in rig.client.get("/api/periods").json()] == [1]
 
 
 def test_new_period_ends_what_is_open(rig, sf):

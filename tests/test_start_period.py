@@ -115,3 +115,14 @@ async def test_a_plan_asked_before_the_button_is_thrown_away(rig):
     await asyncio.wait_for(task, 1)
     assert rig.planner.scenarios == [] and rig.states() == []
     assert rig.ag.marks[1] == ("REJECTED", "period_started")
+
+
+async def test_unchecked_prices_hold_the_button(rig):
+    """SL yang tersentuh di masa yang belum diperiksa tidak boleh tercatat sebagai PERIOD_END."""
+    t = rig.r.ai_broker.open(order(), "FIRST", 24, T0, price=PRICE)
+    rig.r._blind_from = T0 + 5
+    with pytest.raises(PeriodBlocked, match="terlewat"):
+        rig.r.start_period(T0 + 30, PRICE)
+    assert rig.r.ai_broker.active_trade().id == t.id
+    rig.r._blind_from = None
+    assert rig.r.start_period(T0 + 30, PRICE)["id"] == 2
