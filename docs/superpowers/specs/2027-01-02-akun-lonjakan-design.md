@@ -111,7 +111,7 @@ Halaman Setting mendapat kartu **Lonjakan**, dengan susunan yang sama seperti ka
 - **Dashboard:** kartu posisi, saldo, dan Daily Brake akun Lonjakan, dengan tutup manual dan pilihan akun di chart. Nama yang tampil: "Lonjakan".
 - **Performa:** kurva saldo `SPK` dan satu kartu hasil: total R versi berjalan, serta jumlah trade dan rata-rata R dengan fee API MEXC untuk `SPIKE` dan `VOLUME`. Keterangan berhenti total −10R dihapus dari Performa, Dashboard, dan Proses. Kartu AIP hanya menghitung skenario; trade lama jenis ini tetap tampil di versi lamanya.
 - **Audit, Proses, Telegram:** akun baru bisa disaring dan disebut namanya. Menu Proses tidak punya tahap AI untuk akun ini.
-- **Rapor keputusan:** rally atau crash yang ditangkap `SPK` dihitung tertangkap. Tanpa ini semuanya akan tampak terlewat.
+- **Rapor keputusan:** rally dan crash di daftar AIP hanya dinilai dari posisi AIP (permintaan pemilik, 2 Jan 2027, setelah `SPK` punya daftar sendiri). Gerak yang hanya ditangkap `SPK` tampil terlewat atau ditolak di AIP. Awalnya gerak itu ikut dihitung tertangkap di AIP.
 - **Rally dan crash untuk `SPK`** (permintaan pemilik, 2 Jan 2027): gerak yang sama dinilai lagi hanya dari posisi dan sinyal `SPK`, sejak akunnya dinyalakan, per versi `SPK`. Tertangkap atau salah arah memakai trade `SPK`; ditolak memakai sebab yang dicatat saat sinyalnya tidak diikuti (`spike_skipped`); sisanya terlewat karena tidak ada sinyal. Disimpan di `report_moves` dengan kolom `account`.
 - Semua ukuran layar pemilik dicek dengan data contoh sebelum minta persetujuan merge.
 

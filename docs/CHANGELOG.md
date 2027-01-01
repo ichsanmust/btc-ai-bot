@@ -38,6 +38,8 @@ git log --oneline -- bot/risk_guard.py
 - `119a125` Berhenti total −10R di AI Perencana dihapus: Telegram mengabarkan sekali per versi dan per akun, entry hanya ditahan Daily Brake. Deploy: VPS sejak 2027-01-02 06:06 WIB
 - `b628ef2` Bagian **Rally dan crash** di Performa juga ada untuk akun Lonjakan: gerak yang tertangkap dengan nomor trade dan hasilnya, atau sebab terlewat dan ditolak, per versi. Dihitung sejak akunnya dinyalakan. Hanya pencatatan dan tampilan; database bertambah satu kolom (`report_moves.account`). Detail: [design §5](superpowers/specs/2027-01-02-akun-lonjakan-design.md). Deploy: VPS sejak 2027-01-02 06:06 WIB
 
+- `0ffdf55` Daftar rally dan crash di Performa AI Perencana hanya menghitung posisi AI Perencana sendiri. Gerak yang hanya ditangkap Lonjakan tampil terlewat atau ditolak di sana, dan tertangkap di daftar Lonjakan. Hanya rapor; trading dan data lama tidak berubah. Detail: [design §5](superpowers/specs/2027-01-02-akun-lonjakan-design.md). Deploy: belum
+
 ### Dokumen
 
 - Rancangan akun Lonjakan terpisah dari AI Perencana, disetujui 2 Jan 2027. Detail: [design](superpowers/specs/2027-01-02-akun-lonjakan-design.md)
