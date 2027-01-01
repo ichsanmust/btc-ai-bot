@@ -14,6 +14,7 @@ ROUND_STEP = 1000.0
 PLAN_15M = 48  # candle 15m tambahan untuk AI Perencana
 RANGE_15M = 96  # rentang 24 jam
 RANGE_EDGE_PCT = 25  # bagian terbawah dan teratas rentang yang disebut ujung
+VOLUME_AVG_BARS = 672  # candle 15m untuk rata-rata volume 7 hari
 N_EMA = 800  # candle 1h dan 4h yang diambil: dengan 260, EMA200 masih meleset sampai 3,7%
 
 
@@ -102,6 +103,16 @@ def build_market_context(c1h: list[Candle], c4h: list[Candle], c1d: list[Candle]
         "open_interest": {"change_1h_pct": _oi_change_pct(oi, now, H),
                           "change_4h_pct": _oi_change_pct(oi, now, 4 * H)},
     }
+
+
+def rel_volume(c15: list[Candle], n: int) -> float | None:
+    """Volume of the last `n` 15m candles against the average of seven days, as a multiple. None when those days are
+    not complete."""
+    bars = c15[-VOLUME_AVG_BARS:]
+    if len(bars) < VOLUME_AVG_BARS or any(b.time - a.time != 900 for a, b in zip(bars, bars[1:])):
+        return None
+    total = sum(c.volume for c in bars)
+    return sum(c.volume for c in bars[-n:]) / n / (total / len(bars)) if total > 0 else None
 
 
 def range_24h(c15: list[Candle], price: float, ts: int) -> dict | None:

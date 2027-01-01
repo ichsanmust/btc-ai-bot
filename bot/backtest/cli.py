@@ -340,6 +340,19 @@ def cmd_trend_daily(a, p: argparse.ArgumentParser) -> Path:
     return out
 
 
+def cmd_volume(a, p: argparse.ArgumentParser) -> Path:
+    from bot.backtest.volume import evaluate
+    out = _new_dir(Path(a.out), "volume")
+    r = evaluate(out)
+    print("VOLUME", "LOLOS" if r["passed"] else "TIDAK LOLOS")
+    for fees in ("simulasi", "API MEXC"):
+        for k, s in r[fees].items():
+            print(f"  biaya {fees} {k}: {s['n']} trade, win {s['win_rate']:.1f}%, PF {s['pf']:.2f}, {s['avg_r']:+.3f}R, "
+                  f"DD {s['max_dd_r']:.1f}R")
+    print(out)
+    return out
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m bot.backtest", description="Backtest strategi tanpa AI")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -370,6 +383,8 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--out", default=str(OUT))
     td = sub.add_parser("trend-daily", help="uji tren harian gabungan 20/50/100 hari, LONG dan LONG+SHORT")
     td.add_argument("--out", default=str(OUT))
+    vo = sub.add_parser("volume", help="uji entry tembus volume (IS dan OOS, biaya simulasi dan API)")
+    vo.add_argument("--out", default=str(OUT))
     return p
 
 
@@ -377,7 +392,7 @@ def main(argv: list[str] | None = None):
     p = build_parser()
     a = p.parse_args(argv)
     commands = {"run": cmd_run, "sweep": cmd_sweep, "report": cmd_report, "parity": cmd_parity,
-                "alt-data": cmd_alt_data, "alt-run": cmd_alt_run, "scalp": cmd_scalp, "trend-daily": cmd_trend_daily}
+                "alt-data": cmd_alt_data, "alt-run": cmd_alt_run, "scalp": cmd_scalp, "trend-daily": cmd_trend_daily, "volume": cmd_volume}
     return commands[a.cmd](a, p)
 
 
