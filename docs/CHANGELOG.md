@@ -29,7 +29,12 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
-- `f9ce59c` Tombol **Mulai versi baru** untuk AI Perencana di Setting: berhenti total −10R dan rapornya dihitung lagi dari nol, trade lama tetap tersimpan, dan Performa menampilkan hasil per versi. Saldo, Daily Brake, dan akun lain tidak berubah. Detail: [versi baru](superpowers/specs/2027-01-01-versi-baru-perencana-design.md). Deploy: belum
+- `878a4cf` AI Perencana langsung ikut saat candle 15 menit menembus rentang 24 jam dengan volume 1 jam minimal 2,5× rata-rata 7 hari (kategori `VOLUME`, tanpa AI, SL dan trailing sama dengan ikut lonjakan), dan skenario AI yang menembus rentang itu dengan volume lemah ditolak (`breakout_weak_volume`). Uji resmi: OOS PF 1,36, +0,199R per trade; dengan fee API MEXC PF 1,16, +0,097R. Detail: [spec tembus volume](superpowers/specs/2027-01-01-tembus-volume-design.md). Deploy: belum
+- `ccae682` AI Perencana menerima ringkasan volume dibanding 7 hari, delta (CVD) dari spot Binance, dan DSS Bressert sebagai latar; akun AI tidak menerimanya. Semua prompt diminta mengutip angka persis dari data dan mengecek ulang sisi dan jarak level sebelum menjawab, tanpa replay. Detail: [spec §4.3 dan §4.5](superpowers/specs/2027-01-01-tembus-volume-design.md). Deploy: belum
+- `b250fe1`, `ae72cf3` Alamat Binance bisa diganti di Setting → Telegram, MEXC & Binance, langsung berlaku tanpa restart; tes koneksinya ditambahkan ke panduan deploy. Deploy: belum
+- `4f6e8f1`, `ae72cf3` Tombol **Mulai periode baru** di Setting memulai keempat akun bersama: posisi ditutup di harga live, order dibatalkan, skenario dan re-entry dihapus, saldo dan Daily Brake kembali ke awal, dan versi baru AI Perencana dimulai bila versi yang berjalan sudah punya trade. Sebelumnya tombol ini ditolak selama masih ada posisi. Detail: [spec §5](superpowers/specs/2027-01-01-tembus-volume-design.md). Deploy: belum
+- `9f5bbd7`, `2f5b7b1` Keempat prompt AI dibuka dengan peran trader atau analis trading profesional berpengalaman yang disiplin menjaga risiko, dan kata "paper" dihapus. Berlaku untuk akun AI dan AI Perencana, tanpa replay; aturan dan format jawaban tidak berubah. Detail: [spec tembus volume §4.4](superpowers/specs/2027-01-01-tembus-volume-design.md). Deploy: belum
+- `f9ce59c` Tombol **Mulai versi baru** untuk AI Perencana di Setting: berhenti total −10R dan rapornya dihitung lagi dari nol, trade lama tetap tersimpan, dan Performa menampilkan hasil per versi. Saldo, Daily Brake, dan akun lain tidak berubah. Detail: [versi baru](superpowers/specs/2027-01-01-versi-baru-perencana-design.md). Deploy: VPS sejak 2027-01-01 11:04 WIB
 
 ## 2026-12-31
 

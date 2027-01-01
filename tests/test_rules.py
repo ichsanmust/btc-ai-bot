@@ -6,9 +6,9 @@ import pytest
 from bot import broker, env_settings, risk_guard, rules, trailing
 from bot.ai import agents
 from bot.config import Env
-from bot.engine import planner, scenario, spike, t1_baseline, trigger_watcher
+from bot.engine import breakout, planner, scenario, spike, t1_baseline, trigger_watcher
 from bot.engine.runner import JOBS
-from bot.market import context
+from bot.market import context, flow
 from bot.guard_text import GUARD_REASON_ID
 from bot.rules import GROUPS, NOT_RULES, RULES, RuleCtx, diff, snapshot, sync_rules
 from bot.settings_store import _RANGES, BotSettings, get_state, save_settings, set_state
@@ -16,7 +16,8 @@ from tests.conftest import NOW
 from tests.test_runner import make_runner
 from tests.test_web import ORIGIN, SECRETS, login, rig, sf  # noqa: F401 (fixtures)
 
-MODULES = (agents, risk_guard, trigger_watcher, trailing, spike, broker, t1_baseline, context, scenario, planner)
+MODULES = (agents, risk_guard, trigger_watcher, trailing, breakout, spike, broker, t1_baseline, context, flow, scenario,
+           planner)
 
 
 def test_every_numeric_constant_is_registered():

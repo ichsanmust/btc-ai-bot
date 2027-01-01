@@ -92,7 +92,7 @@ class T1Baseline:
             if side is not None:
                 msgs += self._fill(side, price, now)
         if msgs:  # every fill/exit/skip yields a message; quiet ticks publish nothing
-            self._publish_position()
+            self.publish_position()
         for text, ts, trade_id, telegram in msgs:
             if telegram:
                 await self.notifier.send(text)
@@ -115,7 +115,7 @@ class T1Baseline:
                     self._fill("LONG", max(c.open, arm.hi), c.time)
                 else:
                     self._fill("SHORT", min(c.open, arm.lo), c.time)
-        self._publish_position()
+        self.publish_position()
         return events
 
     def _fill(self, side: str, price: float, now: int) -> list[tuple]:
@@ -149,7 +149,7 @@ class T1Baseline:
                 msgs.append((f"{ev.kind} @ {ev.price:.1f}", ev.ts, t.id, False))
         return msgs
 
-    def _publish_position(self) -> None:
+    def publish_position(self) -> None:
         t = self.broker.active_trade()
         data = None if t is None else {k: getattr(t, k) for k in _TRADE_FIELDS}
         self.hub.publish("position", {"account": self.account, "trade": data})

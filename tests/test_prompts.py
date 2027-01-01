@@ -34,6 +34,17 @@ def test_prompts_contain_contract_keys_and_names():
     assert "+1.5R" in s and "ROUTINE" in u and "r_running" in u
 
 
+@pytest.mark.parametrize("name,role", [
+    ("ENTRY_SYSTEM", "Entry Agent"), ("MANAGE_SYSTEM", "Position Manager"),
+    ("PLAN_SYSTEM", "Perencana Trade"), ("PLAN_MANAGE_SYSTEM", "Position Manager"),
+])
+def test_every_prompt_opens_with_a_professional_role(name, role):
+    text = getattr(prompts, name)
+    first = text.split(". ")[0]
+    assert first.startswith("Kamu adalah ") and "profesional berpengalaman" in first and role in first
+    assert "disiplin menjaga risiko" in text and "paper" not in text.lower()
+
+
 def test_prompts_carry_live_risk_numbers():
     status = {"equity": 1000, "risk_rules": {"min_rr": 2.5, "atr14_1h": 500, "sl_dist_min": 250,
                                              "sl_dist_max": 1500, "market_band": 50}}
@@ -135,9 +146,9 @@ def test_entry_prompt_daily_trend_matches_code():
 
 
 @pytest.mark.parametrize("name,sha", [
-    ("ENTRY_SYSTEM", "7abd5b7b681ef3e16458f06523f2ffa051f3814c661934561bc2771414c13f19"),
+    ("ENTRY_SYSTEM", "55c14acb77e3b5dedd56fa307a389bcccf367c8fc23307109f80f912dfe41132"),
     ("REENTRY_NOTE", "2c4cff1b652efddc8b290c0ee4476600b64f9e51824ec2459c2e1419d1755105"),
-    ("MANAGE_SYSTEM", "e9a2087881d56cac09e8d440b7c9491bf28f85aee427ab33beaa12a04db4f59a"),
+    ("MANAGE_SYSTEM", "6de7c726352d1adc1f56d8b81d3a5e5b2f73be6205ddfc9fbda2245084e3a876"),
 ])
 def test_prompts_of_the_ai_account_are_unchanged(name, sha):
     # AI Perencana diperbandingkan dengan akun AI: instruksi akun AI tidak boleh ikut berubah. Bila memang
@@ -187,6 +198,26 @@ def test_plan_prompt_explains_the_spike_block_without_inviting_a_trade():
     assert f"{spike.BLOCK_S // 3600} jam" in PLAN_SYSTEM and "bukan ajakan" in PLAN_SYSTEM
 
 
+def test_every_prompt_asks_to_quote_and_recheck_numbers():
+    for text in (ENTRY_SYSTEM, MANAGE_SYSTEM, PLAN_SYSTEM, PLAN_MANAGE_SYSTEM):
+        assert "dikutip persis dari data" in text and "jangan menebak" in text and "cek ulang sisi dan jarak" in text
+
+
+def test_flow_is_explained_to_ai_perencana_only():
+    for text in (PLAN_SYSTEM, PLAN_MANAGE_SYSTEM):
+        for k in ("`flow`", "volume_vs_7d", "delta_pct", "dss", "bukan sinyal arah", "`null`"):
+            assert k in text
+    assert "bukan alasan menutup posisi" in PLAN_MANAGE_SYSTEM
+    for text in (ENTRY_SYSTEM, MANAGE_SYSTEM):
+        assert "flow" not in text and "delta" not in text and "dss" not in text.lower()
+
+
+def test_plan_prompt_leaves_the_24h_breakout_to_the_code():
+    from bot.engine import breakout
+    assert f"minimal {breakout.VOLUME_MIN:g}x rata-rata 7 hari" in PLAN_SYSTEM and "kode masuk sendiri" in PLAN_SYSTEM
+    assert "`confirm_price` di dalam rentang `range_24h`" in PLAN_SYSTEM
+
+
 def test_plan_prompt_explains_the_range_and_recent_trades():
     from bot.engine import planner
     from bot.market import context
@@ -195,4 +226,4 @@ def test_plan_prompt_explains_the_range_and_recent_trades():
     assert f"rentang {context.RANGE_15M * 900 // 3600} jam" in PLAN_SYSTEM
     assert f"{context.RANGE_EDGE_PCT}% terbawah" in PLAN_SYSTEM
     assert f"{planner.RECENT_S // 3600} jam terakhir" in PLAN_SYSTEM and f"maksimal {planner.RECENT_PER_SIDE} per arah" in PLAN_SYSTEM
-    assert "Breakout tetap boleh" in PLAN_SYSTEM and "`null`" in PLAN_SYSTEM
+    assert "Breakout level di dalam rentang tetap boleh" in PLAN_SYSTEM and "`null`" in PLAN_SYSTEM

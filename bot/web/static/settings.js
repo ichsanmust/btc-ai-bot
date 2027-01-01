@@ -1,7 +1,7 @@
 // Setting (spec 6.10): BotSettings form with ranges, new paper period, password change.
 import { api, confirmDialog, connectWs, el, fmtWib, initShell, setBotEnabled } from "/static/shell.js";
 import { infoIcon } from "/static/info.js";
-import { accountLabel } from "/static/labels.js";
+import { periodSummary } from "/static/labels.js";
 import { FIELDS, GROUPS, hostOf } from "/static/setting-fields.js";
 
 const $ = (id) => document.getElementById(id);
@@ -180,39 +180,36 @@ async function loadSettings() {
 }
 
 // ---- paper period ------------------------------------------------------------------------
-function setPeriodBlocked(reason) {
-  $("period-new").disabled = !!reason;
-  const msg = $("period-msg");
-  msg.className = "note";  // alasan tombol terkunci = catatan status, bukan error
-  msg.textContent = reason || "";
-}
+let period = null;  // periode yang sedang tampil
 
 function renderPeriod(state) {
-  $("period-head").textContent = `#${state.period.id}, sejak ${fmtWib(state.period.started_ts, true)} WIB`;
-  const busy = ["AI", "AIP", "T1", "T1L"].filter((a) => state.positions[a]);
-  setPeriodBlocked(busy.length ? `Tidak bisa: ${busy.map(accountLabel).join(", ")} masih punya posisi terbuka atau order pending.` : "");
+  period = state.period;
+  $("period-head").textContent = `#${period.id}, sejak ${fmtWib(period.started_ts, true)} WIB`;
+  $("period-new").disabled = false;
+}
+
+function periodError(text) {
+  $("period-msg").className = "error";
+  $("period-msg").textContent = text;
 }
 
 async function newPeriod() {
-  const ok = await confirmDialog(
-    "Mulai periode paper baru?",
-    "Saldo akun AI, AI Perencana, T1, dan T1-LONG kembali ke equity awal paper. Histori periode sebelumnya tetap tersimpan.",
-    "Mulai periode baru",
-  );
-  if (!ok) return;
-  $("period-new").disabled = true;
+  const btn = $("period-new"), msg = $("period-msg");
+  btn.disabled = true;
+  msg.className = "note";
+  msg.textContent = "";
   try {
-    const p = await api("/api/periods", { body: {} });
-    $("period-head").textContent = `#${p.id}, sejak ${fmtWib(p.started_ts, true)} WIB`;
-    setPeriodBlocked("");
-    $("period-msg").textContent = "";
+    const { id } = period, state = await api("/api/state");  // posisi dan R terbaru untuk konfirmasinya
+    const ok = state.period.id !== id || await confirmDialog("Mulai periode baru untuk semua akun?", periodSummary(state), "Mulai");
+    if (!ok) return;
+    msg.textContent = "Menunggu harga live\u2026";
+    const p = await api("/api/periods", { body: { number: id } });
+    msg.textContent = `Periode #${p.id} dimulai${p.version ? `, AI Perencana versi ${p.version}` : ""}.`;
   } catch (e) {
-    if (e.status === 409) setPeriodBlocked(e.message);
-    else {
-      $("period-new").disabled = false;
-      $("period-msg").className = "error";
-      $("period-msg").textContent = `Gagal: ${e.message}`;
-    }
+    periodError(`Gagal: ${e.message}`);
+  } finally {
+    btn.disabled = false;
+    await refreshState();
   }
 }
 
@@ -498,7 +495,7 @@ async function main() {
     renderPeriod(state);
     renderVersion(state.planner.version);
   } else {
-    setPeriodBlocked("");  // state unknown: the server still refuses with 409 when busy
+    periodError("Periode gagal dimuat, muat ulang halaman.");
     versionError("Versi gagal dimuat, muat ulang halaman.");
   }
   connectWs(({ type }) => {

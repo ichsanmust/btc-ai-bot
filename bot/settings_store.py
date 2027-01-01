@@ -99,12 +99,18 @@ def get_state(session: Session, key: str, default=None):
     return default if row is None else json.loads(row.value)
 
 
-def set_state(session: Session, key: str, value) -> None:
+def put_state(session: Session, key: str, value) -> None:
+    """Like set_state, without the commit: part of a larger transaction."""
     row = session.get(BotState, key)
     if row is None:
         session.add(BotState(key=key, value=json.dumps(value)))
     else:
         row.value = json.dumps(value)
+    session.flush()
+
+
+def set_state(session: Session, key: str, value) -> None:
+    put_state(session, key, value)
     session.commit()
 
 
@@ -116,7 +122,7 @@ def current_period(session: Session) -> PaperPeriod:
     return session.query(PaperPeriod).order_by(PaperPeriod.id.desc()).first()
 
 
-def start_new_period(session: Session, now: int) -> PaperPeriod:
+def start_new_period(session: Session, now: int, commit: bool = True) -> PaperPeriod:
     busy = session.query(Trade).filter(Trade.status.in_(["PENDING", "OPEN"])).count()
     if busy:
         raise PeriodBlocked(f"ada {busy} trade PENDING/OPEN; tutup dulu sebelum periode baru")
@@ -125,8 +131,12 @@ def start_new_period(session: Session, now: int) -> PaperPeriod:
     session.add(period)
     for acc in session.query(Account):
         acc.balance = equity
-    session.commit()
     from bot.daily_brake import reset_brakes  # daily_brake imports this module
 
-    reset_brakes(session, now)  # old-period trades from today no longer hold the Daily Brake
+    # old-period trades from today no longer hold the Daily Brake, also those ended at this very second
+    reset_brakes(session, now + 1, commit=False)
+    if commit:
+        session.commit()
+    else:
+        session.flush()
     return period

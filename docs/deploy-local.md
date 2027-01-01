@@ -43,6 +43,7 @@ lsof -nP -iTCP:8001 -sTCP:LISTEN || echo "port 8001 kosong"
 test -f .env && echo ".env sudah ada" || echo ".env belum ada"
 launchctl print gui/$(id -u)/com.btc-ai-bot >/dev/null 2>&1 && echo "layanan launchd terpasang" || echo "layanan launchd tidak terpasang"
 curl -s -o /dev/null -w "contract.mexc.com: %{http_code}\n" --max-time 8 https://contract.mexc.com/api/v1/contract/ping || echo "contract.mexc.com: GAGAL (pakai mirror .fm)"
+curl -s -o /dev/null -w "binance: %{http_code}\n" --max-time 8 https://data-api.binance.vision/api/v3/ping
 ```
 
 **Berhenti dan tanyakan pemilik bila:**
@@ -81,7 +82,7 @@ Membuat `.env` dari `.env.example` (**tidak menimpa** `.env` yang sudah ada) den
 Tidak ada rahasia lain yang diisi di `.env`. Setelah bot jalan (Tahap 6), pemilik mengisi sendiri di halaman Setting:
 
 - **Kelola koneksi AI**: nama, tipe API (OpenAI-compatible atau Anthropic), URL, model, thinking, dan API key, lalu klik **Tes** dan **Pakai**. Tanpa koneksi aktif, feed, chart, dan T1 Baseline tetap jalan, AI tidak.
-- **Telegram & MEXC**: token dan chat ID Telegram (opsional).
+- **Telegram, MEXC & Binance**: token dan chat ID Telegram (opsional).
 
 API key disimpan terenkripsi di database. Kunci enkripsinya di `data/llm.key` (dibuat otomatis, chmod 600, tidak masuk git dan tidak ikut backup database). Kalau file itu hilang, API key diisi ulang di Setting; setelan lain tidak terpengaruh.
  Bila Tahap 0 menunjukkan `contract.mexc.com` gagal, isi juga mirror `https://contract.mexc.fm` dan `wss://contract.mexc.fm/edge` di sana, lalu restart bot; sebelum itu status feed wajar belum tersambung.
@@ -251,7 +252,7 @@ Jangan mengimpor file langsung dengan `mysql` ke database yang sudah dipakai: ta
 
 | Gejala | Penyebab / solusi |
 |---|---|
-| Header **Feed putus**, log `TLS handshake` / `SSL` ke `contract.mexc.com` | ISP memblokir: pakai mirror `.fm` di Setting → Telegram & MEXC, lalu restart |
+| Header **Feed putus**, log `TLS handshake` / `SSL` ke `contract.mexc.com` | ISP memblokir: pakai mirror `.fm` di Setting → Telegram, MEXC & Binance, lalu restart |
 | `scripts/local.sh venv`: "Butuh Python 3.11+" | pasang Python dari python.org / `brew install python@3.12` |
 | `status` menunjukkan `last exit code` ≠ 0 dan bot terus restart (cara B) | `tail -n 100 data/logs/bot.log`; biasanya MySQL mati atau `DATABASE_URL` salah |
 | `Can't connect to MySQL server on '127.0.0.1'` | start MySQL (Tahap 0), lalu restart bot |

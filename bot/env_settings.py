@@ -1,5 +1,5 @@
 """Setting yang asalnya dari .env dan sekarang disimpan di tabel settings: biaya simulasi, buffer likuidasi,
-Telegram, dan alamat MEXC. Saat start, nilai .env disalin sekali ke database; sesudah itu database yang dipakai.
+Telegram, alamat MEXC, dan alamat Binance. Saat start, nilai .env disalin sekali ke database; sesudah itu database yang dipakai.
 Token dan chat ID Telegram tidak pernah dikirim balik ke browser atau ditulis di pesan error."""
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ RANGES = {
     "liq_buffer_pct": (0, 5),
     "mmr_fallback": (0.0001, 0.1),
 }
-SCHEMES = {"mexc_base_url": "https", "mexc_ws_url": "wss"}
+SCHEMES = {"mexc_base_url": "https", "mexc_ws_url": "wss", "binance_base_url": "https"}
 SECRETS = {"telegram_bot_token": r"\d+:[\w-]{10,}", "telegram_chat_id": r"-?\d+|@\w+"}
 RESTART = {"mexc_base_url", "mexc_ws_url", "mmr_fallback"}  # dibaca sekali saat bot start
 KEYS = (*RANGES, *SCHEMES, *SECRETS)
@@ -54,7 +54,7 @@ def _clean(key: str, value):
         _ = u.port
     except ValueError:
         ok = False
-    if not ok or len(value) > URL_MAX or re.search(r"\s", value):
+    if not ok or len(value) > URL_MAX or not re.fullmatch(r"[!-~]+", value):  # karakter tak terlihat bisa ikut saat menempel
         raise ValueError(f"{key}: harus alamat {scheme}://")
     return value.rstrip("/")
 

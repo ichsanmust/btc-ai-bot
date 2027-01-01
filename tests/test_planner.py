@@ -31,6 +31,11 @@ class PlanMarket(FakeMarket):
     def spike(self, now):
         return self.spiked if self.spiked and now - self.spiked.ts < BLOCK_S else None
 
+    broke = None
+
+    def breakout(self, now):
+        return self.broke if self.broke and self.broke.ts == now // Q * Q else None
+
     async def load_range(self, now):
         self.loaded = getattr(self, "loaded", 0) + 1
 

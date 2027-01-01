@@ -15,6 +15,7 @@ class Env(BaseSettings):
     telegram_chat_id: str = ""
     mexc_base_url: str = "https://contract.mexc.com"
     mexc_ws_url: str = "wss://contract.mexc.com/edge"
+    binance_base_url: str = "https://data-api.binance.vision"  # delta untuk AI Perencana
     taker_fee_pct: float = 0.02
     maker_fee_pct: float = 0.0
     slippage_pct: float = 0.02

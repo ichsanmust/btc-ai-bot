@@ -9,7 +9,7 @@ from bot.daily_brake import DayState, brakes_block, load_day_state
 from bot.ai.agents import NO_DATA_MODEL, NOT_LLM
 from bot.engine import planner as plan
 from bot.engine import scenario
-from bot.models import AIDecision, Trade
+from bot.models import FOLLOW_CATEGORIES, AIDecision, Trade
 from bot.settings_store import BotSettings, load_settings
 from bot.timeutil import fmt_wib, next_boundary, wib_day_start
 
@@ -100,7 +100,8 @@ def _planner_status(s: Session, runner, now: int) -> dict:
     if planner is not None and (info["enabled"] or trade is not None):
         next_ts = planner_next_ts(planner, trade, now)
     if trade is not None:
-        note = (f"mengikuti lonjakan dengan trailing stop, {trade.side} #{trade.id}" if trade.category == plan.SPIKE_CATEGORY
+        note = (f"mengikuti {plan.FOLLOW_TEXT[trade.category]} dengan trailing stop, {trade.side} #{trade.id}"
+                if trade.category in FOLLOW_CATEGORIES
                 else f"menjaga posisi {trade.side} #{trade.id}")
     elif not info["switched_on"]:
         note = "belum dinyalakan"

@@ -16,7 +16,7 @@ from bot.engine import planner as plan
 from bot.engine import trigger_watcher as tw
 from bot.engine.runner import FEED_STALE_S, JOBS
 from bot.guard_text import format_number, guard_lines
-from bot.models import AIDecision
+from bot.models import FOLLOW_CATEGORIES, AIDecision
 from bot.process_log import stages_of
 from bot.settings_store import BotSettings, load_settings
 from bot.timeutil import fmt_wib, next_boundary
@@ -154,7 +154,8 @@ def _planner_headline(s: Session, planner, info: dict, health: dict, trade, trou
         return _headline("off", title, detail, next_ts)
     if held is not None:
         return _headline("position", f"Menjaga {held}",
-                         "Mengikuti lonjakan. SL digeser tiap 5 menit, tanpa AI." if trade.category == "SPIKE" else
+                         f"Mengikuti {plan.FOLLOW_TEXT[trade.category]}. SL digeser tiap 5 menit, tanpa AI."
+                         if trade.category in FOLLOW_CATEGORIES else
                          "Position Manager mengecek tiap 15 menit, atau lebih cepat bila darurat.", next_ts)
     blocked = planner_blocked(s, planner, now)
     if blocked is not None:
@@ -175,7 +176,7 @@ def _hm(ts: int) -> str:
 def _triggers(engine, market, trade, price: float | None, now: int, volume: bool = True) -> list[dict]:
     """Harga yang akan memanggil Position Manager di luar jadwal, memakai konstanta trigger_watcher."""
     out = []
-    if getattr(trade, "category", None) == "SPIKE":  # AI tidak mengelola trade ini
+    if getattr(trade, "category", None) in FOLLOW_CATEGORIES:  # AI tidak mengelola trade ini
         return out
     long = trade.side == "LONG"
     dist = (entry_ref(trade) - trade.sl_current) * (1 if long else -1)

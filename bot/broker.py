@@ -27,7 +27,7 @@ class FeeConfig:
 
 @dataclass
 class BrokerEvent:
-    kind: str  # FILLED, EXPIRED, SL, TP, TRAIL, LIQUIDATION, TIME, AI_CLOSE, MANUAL, SPIKE_FLIP, CANCELLED, PARTIAL, ADDED, SL_MOVED, TP_RELEASED
+    kind: str  # FILLED, EXPIRED, SL, TP, TRAIL, LIQUIDATION, TIME, AI_CLOSE, MANUAL, SPIKE_FLIP, PERIOD_END, CANCELLED, PARTIAL, ADDED, SL_MOVED, TP_RELEASED
     trade_id: int
     price: float
     ts: int
@@ -63,7 +63,7 @@ class PaperBroker:
                          detail=json.dumps(detail), decision_id=decision_id))
         return BrokerEvent(kind, trade.id, price, ts, actor)
 
-    def _active(self, s: Session) -> Trade | None:
+    def active(self, s: Session) -> Trade | None:
         return (s.query(Trade).filter(Trade.account == self.account, Trade.status.in_(ACTIVE))
                 .order_by(Trade.id.desc()).first())
 
@@ -121,7 +121,7 @@ class PaperBroker:
              decision_id: int | None = None, price: float | None = None, trail: bool = False) -> Trade:
         """`trail`: tanpa TP, SL digeser mengikuti harga sejak awal."""
         with self.session_factory() as s:
-            if self._active(s) is not None:
+            if self.active(s) is not None:
                 raise RuntimeError(f"akun {self.account} sudah punya trade aktif")
             t = Trade(
                 period_id=current_period(s).id, account=self.account, category=category, side=order.side,
@@ -147,11 +147,11 @@ class PaperBroker:
 
     def active_trade(self) -> Trade | None:
         with self.session_factory() as s:
-            return self._active(s)
+            return self.active(s)
 
     def on_tick(self, price: float, now: int) -> list[BrokerEvent]:
         with self.session_factory() as s:
-            t = self._active(s)
+            t = self.active(s)
             if t is None:
                 return []
             events: list[BrokerEvent] = []
@@ -202,6 +202,17 @@ class PaperBroker:
             ev = self._log(s, t, "CANCELLED", now, t.entry_price, actor)
             s.commit()
             return ev
+
+    def finish(self, s: Session, price: float, now: int, actor: str) -> BrokerEvent | None:
+        """End whatever this account still has, for a new paper period: an order is withdrawn, a position closed at
+        market. No commit: part of the caller's transaction."""
+        t = self.active(s)
+        if t is None:
+            return None
+        if t.status == "PENDING":
+            t.status, t.closed_ts = "CANCELLED", now
+            return self._log(s, t, "CANCELLED", now, t.entry_price, actor)
+        return self._close(s, t, self._slip(t, price), self.fees.taker_pct, "PERIOD_END", now, actor)
 
     def partial_close(self, trade_id: int, price: float, now: int, fraction: float = PARTIAL_FRACTION,
                       decision_id: int | None = None) -> BrokerEvent:
@@ -267,7 +278,7 @@ class PaperBroker:
     def apply_funding(self, rate: float, price: float, now: int, settled_ts: int | None = None) -> None:
         """`settled_ts`: when the rate was settled; a position filled after that does not pay it."""
         with self.session_factory() as s:
-            t = self._active(s)
+            t = self.active(s)
             if t is None or t.status != "OPEN" or (settled_ts is not None and t.filled_ts > settled_ts):
                 return
             t.funding_usdt += _dir(t) * rate * t.qty_open * price
@@ -276,7 +287,7 @@ class PaperBroker:
     def changed_ts(self) -> int:
         """When the active trade last changed (created, filled, SL moved, TP released, partly closed)."""
         with self.session_factory() as s:
-            t = self._active(s)
+            t = self.active(s)
             if t is None:
                 return 0
             last = s.query(func.max(TradeEvent.ts)).filter(TradeEvent.trade_id == t.id).scalar()
@@ -287,7 +298,7 @@ class PaperBroker:
         `end`: when the candle was read, for one that is still running."""
         end = c.time + 60 if end is None else end
         with self.session_factory() as s:
-            t = self._active(s)
+            t = self.active(s)
             if t is None:
                 return []
             events: list[BrokerEvent] = []

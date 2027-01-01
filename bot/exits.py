@@ -10,5 +10,6 @@ EXIT_TEXT = {
     "AI_CLOSE": "ditutup AI",
     "MANUAL": "ditutup manual",
     "SPIKE_FLIP": "ditutup, melawan lonjakan",
+    "PERIOD_END": "ditutup, periode baru dimulai",
 }
 CLOSE_KINDS = tuple(EXIT_TEXT)

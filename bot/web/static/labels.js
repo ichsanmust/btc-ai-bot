@@ -6,7 +6,7 @@ const LABEL = {
   PENDING: "Order dipasang", FILLED: "Posisi terisi", ADDED: "Posisi ditambah", EXPIRED: "Order kedaluwarsa", CANCELLED: "Order dibatalkan",
   SL_MOVED: "SL dipindah", TP_RELEASED: "TP dilepas, trailing stop aktif", PARTIAL: "Sebagian posisi ditutup",
   SL: "Keluar, kena SL", TP: "Keluar, kena TP", TRAIL: "Keluar, kena trailing stop", LIQUIDATION: "Terlikuidasi",
-  TIME: "Keluar, batas waktu habis", AI_CLOSE: "Ditutup AI", MANUAL: "Ditutup manual", SPIKE_FLIP: "Ditutup, melawan lonjakan",
+  TIME: "Keluar, batas waktu habis", AI_CLOSE: "Ditutup AI", MANUAL: "Ditutup manual", SPIKE_FLIP: "Ditutup, melawan lonjakan", PERIOD_END: "Ditutup, periode baru dimulai",
 };
 
 const TRIGGER = {
@@ -15,7 +15,7 @@ const TRIGGER = {
   M15_CLOSE: "Cek tiap 15 menit", PLAN_MOVE: "Harga menjauh dari rencana", PLAN_START: "Rencana pertama",
 };
 const ROLE = { ENTRY: "Entry", REENTRY: "Entry ulang", MANAGE: "Jaga posisi", PLAN: "Rencana" };
-const CATEGORY = { FIRST: "Entry pertama", REENTRY: "Entry ulang", FLIP: "Balik arah", PLAN: "Skenario", SPIKE: "Ikut lonjakan", T1: "T1", T1L: "T1-LONG" };
+const CATEGORY = { FIRST: "Entry pertama", REENTRY: "Entry ulang", FLIP: "Balik arah", PLAN: "Skenario", SPIKE: "Ikut lonjakan", VOLUME: "Ikut tembus volume", T1: "T1", T1L: "T1-LONG" };
 const TRADE_STATUS = { PENDING: "Menunggu terisi", OPEN: "Terbuka", CLOSED: "Selesai", EXPIRED: "Kedaluwarsa", CANCELLED: "Dibatalkan" };
 const ACCOUNT = { AI: "AI", AIP: "AI Perencana", T1: "T1", T1L: "T1-LONG" };
 
@@ -43,7 +43,7 @@ export function planStatus(d) {
 export const accountLabel = (code) => ACCOUNT[code] || code;
 
 // Versi pendek untuk badge "Keluar" di tabel Audit.
-const EXIT = { SL: "Kena SL", TP: "Kena TP", TRAIL: "Trailing stop", LIQUIDATION: "Likuidasi", TIME: "Batas waktu", AI_CLOSE: "Ditutup AI", MANUAL: "Ditutup manual", SPIKE_FLIP: "Melawan lonjakan" };
+const EXIT = { SL: "Kena SL", TP: "Kena TP", TRAIL: "Trailing stop", LIQUIDATION: "Likuidasi", TIME: "Batas waktu", AI_CLOSE: "Ditutup AI", MANUAL: "Ditutup manual", SPIKE_FLIP: "Melawan lonjakan", PERIOD_END: "Periode baru" };
 
 export const CLOSE_KINDS = Object.keys(EXIT);
 
@@ -103,15 +103,18 @@ export function newPromptNote(p, total) {
   return `${p.trades} trade memakai ${name}${avg}.${old}`;
 }
 
-/** Trade ikut lonjakan (kode, tanpa AI) dinilai terpisah dari skenario AI. */
-export function spikeNote(p) {
+/** Trade yang dibuka kode tanpa AI, keluar hanya lewat trailing stop. Sama dengan FOLLOW_CATEGORIES di bot/models.py. */
+export const FOLLOW = ["SPIKE", "VOLUME"];
+
+/** Trade itu dinilai terpisah dari skenario AI. */
+export function spikeNote(p, what = "lonjakan") {
   const r = p.avg_r_mexc;
   const avg = r == null ? "" : `, rata-rata ${r < 0 ? "−" : "+"}${Math.abs(r).toFixed(2)}R dengan fee MEXC`;
-  return `${p.trades} trade ikut lonjakan tanpa AI${avg}.`;
+  return `${p.trades} trade ikut ${what} tanpa AI${avg}.`;
 }
 
-/** Pergeseran SL trade ikut lonjakan (tiap 5 menit): cukup terlihat sebagai garis SL, bukan titik dan baris satu-satu. */
-export const isSpikeTrail = (e, t) => t.category === "SPIKE" && e.kind === "SL_MOVED" && e.actor === "Trailing Stop";
+/** Pergeseran SL trade itu (tiap 5 menit): cukup terlihat sebagai garis SL, bukan titik dan baris satu-satu. */
+export const isSpikeTrail = (e, t) => FOLLOW.includes(t.category) && e.kind === "SL_MOVED" && e.actor === "Trailing Stop";
 
 /** Pergeseran yang berurutan jadi satu kejadian: SL pertama ke SL terakhir, dengan jumlahnya di `moves`. */
 export function foldTrail(events, t) {
@@ -132,4 +135,15 @@ export function pageNumbers(page, pages) {
   if (page <= 4) return [...range(1, 5), null, pages];
   if (page >= pages - 3) return [1, null, ...range(pages - 4, pages)];
   return [1, null, page - 1, page, page + 1, null, pages];
+}
+
+/** Isi konfirmasi periode baru: posisi dan order yang akan berakhir, lalu apa yang dimulai lagi. */
+export function periodSummary(state) {
+  const open = Object.entries(state.positions).filter(([, t]) => t);
+  const r = (v) => (v == null ? "" : `, sekarang ${v < 0 ? "\u2212" : "+"}${Math.abs(v).toFixed(2)}R`);
+  return [
+    open.length ? "Posisi ditutup di harga live dan order yang menunggu dibatalkan:" : "Tidak ada posisi atau order yang terbuka.",
+    ...open.map(([account, t]) => `${accountLabel(account)} ${t.side} #${t.id}${t.status === "PENDING" ? ", order menunggu" : r(t.unrealized_r)}`),
+    `Saldo keempat akun, Daily Brake, dan rencana AI mulai dari awal.${state.planner.version.trades ? ` AI Perencana masuk versi ${state.planner.version.number + 1}.` : ""} Histori tetap tersimpan. Tidak bisa dibatalkan.`,
+  ];
 }

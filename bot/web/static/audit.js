@@ -48,7 +48,7 @@ function exitBadge(t) {
   const r = t.exit_reason;
   const cls = r === "TP" ? "st-accepted"
     : (r === "SL" || r === "LIQUIDATION") ? "st-rejected"
-    : (r === "AI_CLOSE" || r === "MANUAL" || r === "SPIKE_FLIP" || r === "TRAIL") ? (t.r_multiple > 0 ? "st-accepted" : t.r_multiple < 0 ? "st-rejected" : "st-none")
+    : (r === "AI_CLOSE" || r === "MANUAL" || r === "SPIKE_FLIP" || r === "PERIOD_END" || r === "TRAIL") ? (t.r_multiple > 0 ? "st-accepted" : t.r_multiple < 0 ? "st-rejected" : "st-none")
     : "st-none";
   return el("span", { class: `st-badge ${cls}`, text: exitLabel(r) });
 }

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from bot.models import Account, Trade
-from bot.settings_store import BotSettings, get_state, set_state
+from bot.settings_store import BotSettings, get_state, put_state
 from bot.timeutil import wib_day_start
 
 
@@ -29,12 +29,14 @@ def _key(name: str, account: str) -> str:
     return name if account == "AI" else f"{name}_{account}"
 
 
-def reset_brakes(session: Session, now: int, accounts: tuple[str, ...] = AI_ACCOUNTS) -> None:
+def reset_brakes(session: Session, now: int, accounts: tuple[str, ...] = AI_ACCOUNTS, commit: bool = True) -> None:
     """Manual reset (paper test): only trades after `now` count toward the brakes and the SL cooldown of `accounts`.
     Clears their once-per-day brake notices so a brake hit again today is announced again."""
     for account in accounts:
-        set_state(session, _key(RESET_KEY, account), now)
-        set_state(session, _key(NOTIFIED_KEY, account), None)
+        put_state(session, _key(RESET_KEY, account), now)
+        put_state(session, _key(NOTIFIED_KEY, account), None)
+    if commit:
+        session.commit()
 
 
 def load_day_state(session: Session, account: str, now: int) -> DayState:

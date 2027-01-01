@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 
 from bot import broker, decision_report, risk_guard, trailing
 from bot.ai import agents, llm, prompts
-from bot.engine import planner, scenario, spike, t1_baseline, trigger_watcher
-from bot.market import context, feed
+from bot.engine import breakout, planner, scenario, spike, t1_baseline, trigger_watcher
+from bot.market import context, feed, flow
 from bot.settings_store import BotSettings, get_state, load_settings, set_state
 
 SNAPSHOT_KEY = "rules_snapshot"
@@ -31,6 +31,7 @@ NOT_RULES = frozenset({
     "context.H", "context.DAY", "context.ROUND_STEP",  # satuan waktu dan level angka bulat
     "scenario.CANDLE_S",  # panjang candle 15 menit
     "spike.N_15M", "spike.STEP_15M", "spike.H",  # jumlah dan panjang candle
+    "breakout.STEP_15M", "breakout.H", "flow.STEP",
 })
 
 
@@ -198,6 +199,11 @@ RULES: tuple[Rule, ...] = (
     _code("one_position", GUARD, "Satu posisi per akun", lambda: "1 posisi atau order",
           "Selama akun masih punya posisi atau order yang menunggu, tidak ada entry baru, supaya risiko tidak "
           "menumpuk.", reasons=("trade_active",)),
+    _code("period_start", PAPER, "Mulai periode baru", lambda: "semua akun sekaligus",
+          "Semua posisi ditutup di harga live dan order yang belum terisi dibatalkan, lalu saldo, Daily Brake, skenario, "
+          "dan re-entry dimulai dari awal. Versi baru AI Perencana ikut dimulai bila versi yang berjalan sudah punya "
+          "trade. Jawaban AI yang diminta sebelum itu dibuang. Level T1 dan T1-LONG tidak berubah.",
+          reasons=("period_started",)),
     _code("price_gap", GUARD, "Harga putus saat AI menjawab", lambda: "jawaban dibatalkan",
           "Jawaban AI dijalankan pada harga berikutnya. Bila data harga sempat putus lebih dari 1 menit sejak AI "
           "ditanya, entry dibatalkan karena dinilai dari harga lama. Untuk posisi yang masih terbuka, "
@@ -254,13 +260,13 @@ RULES: tuple[Rule, ...] = (
     _setting("planner_max_entries", PLAN, "Maks entry per hari AI Perencana"),
     _setting("planner_max_losing_streak", PLAN, "Maks rugi berturut AI Perencana"),
     _code("plan_stop", PLAN, "Berhenti total", lambda: f"total hasil {_num(planner.STOP_TOTAL_R)}R",
-          "Dihitung untuk versi AI Perencana yang berjalan, termasuk trade ikut lonjakan. Entry berhenti dan Telegram "
-          "memberi tahu sekali. Kembali nol hanya lewat tombol Mulai versi baru di Setting, bukan oleh periode baru "
-          "atau Reset Daily Brake. Posisi yang dibuka sebelum versi baru masuk hitungan versi lama.",
+          "Dihitung untuk versi AI Perencana yang berjalan, termasuk trade ikut lonjakan dan tembus volume. Entry berhenti dan Telegram "
+          "memberi tahu sekali. Kembali nol lewat tombol Mulai versi baru di Setting, atau Mulai periode baru bila "
+          "versi itu sudah punya trade, bukan oleh Reset Daily Brake. Posisi yang dibuka sebelum versi baru masuk hitungan versi lama.",
           covers=("planner.STOP_TOTAL_R",), reasons=("planner_stop",)),
     _code("plan_review", PLAN, "Pengingat penilaian", lambda: f"setelah {planner.REVIEW_TRADES} trade skenario",
           "Telegram mengingatkan sekali per versi bahwa sudah cukup trade untuk menilai metode ini diteruskan atau "
-          "dihentikan. Trade ikut lonjakan tidak dihitung.",
+          "dihentikan. Trade ikut lonjakan dan tembus volume tidak dihitung.",
           covers=("planner.REVIEW_TRADES",)),
     _code("plan_report", PLAN, "Rapor keputusan",
           lambda: f"skenario dipantau {_num(decision_report.WATCH_S / 3600)} jam, gerak {_num(decision_report.SLOW_MOVE_PCT)}% dalam 24 jam",
@@ -284,9 +290,23 @@ RULES: tuple[Rule, ...] = (
           "berhenti total tetap berlaku: bila sudah habis, posisi lama tetap dikelola dan tidak ada balik arah. "
           "Bila rugi dari penutupan itu sendiri yang mencapai batas, posisi tetap tertutup tanpa entry baru.",
           covers=("risk_guard.SPIKE_SL_ATR", "planner.SPIKE_TRAIL_R")),
+    _code("plan_volume_entry", PLAN, "Ikut tembus volume kuat",
+          lambda: (f"volume {breakout.VOLUME_BARS / 4:g} jam minimal {_num(breakout.VOLUME_MIN)}\u00d7 rata-rata "
+                   f"{context.VOLUME_AVG_BARS // 96} hari, menembus rentang {breakout.RANGE_BARS // 4} jam"),
+          "Bila candle 15 menit tutup di luar rentang itu dengan volume sekuat ini, kode langsung masuk market searah "
+          "tembus tanpa bertanya ke AI. SL, trailing, jeda per arah, dan batas lamanya sama dengan ikut lonjakan. Bila "
+          "akun ini sudah punya posisi, tembus itu dilewati dan posisinya tidak dibalik. Tidak berlaku melawan lonjakan "
+          "yang masih ditahan, dan tidak berlaku bila candle 7 hari tidak lengkap.",
+          covers=("breakout.VOLUME_MIN", "breakout.VOLUME_BARS", "breakout.RANGE_BARS", "context.VOLUME_AVG_BARS")),
+    _code("plan_weak_breakout", PLAN, "Tolak tembus bervolume lemah",
+          lambda: f"volume di bawah {_num(breakout.VOLUME_MIN)}\u00d7 rata-rata {context.VOLUME_AVG_BARS // 96} hari",
+          "Skenario AI yang candle konfirmasinya tutup di luar rentang 24 jam ditolak bila volumenya lemah, lalu rencana "
+          "baru diminta. Skenario di dalam rentang, termasuk pullback, tidak terkena. Bila candle-nya tidak lengkap, "
+          "skenario tetap boleh masuk.", reasons=("breakout_weak_volume",)),
     _code("plan_spike_limits", PLAN, "Batas ikut lonjakan",
           lambda: f"1 entry per arah tiap {_num(planner.SPIKE_EVERY_S / 3600)} jam, paling lama {planner.SPIKE_HOLD_H} jam",
-          f"Posisi yang belum kena SL ditutup di batas waktunya. Lonjakan yang baru diperiksa lebih dari "
+          "Posisi yang belum kena SL ditutup di batas waktunya. Berlaku juga untuk ikut tembus volume, dan jedanya "
+          "dihitung bersama. Sinyal yang baru diperiksa lebih dari "
           f"{_num(planner.SPIKE_LATE_S / 60)} menit setelah candle-nya tutup tidak dikejar.",
           covers=("planner.SPIKE_LATE_S", "planner.SPIKE_EVERY_S", "planner.SPIKE_HOLD_H")),
     _code("plan_slip", PLAN, "Cadangan geser harga masuk", lambda: f"{_num(planner.ENTRY_SLIP_ATR)}\u00d7 ATR 1 jam",
@@ -300,8 +320,14 @@ RULES: tuple[Rule, ...] = (
             "Instruksi yang dibaca AI tiap 15 menit saat akun ini punya posisi: tahan, tutup, tutup sebagian, "
             "perketat SL, lepas TP, atau tambah posisi."),
     _code("plan_candles", PLAN, "Candle 15 menit untuk AI", lambda: f"{context.PLAN_15M} candle",
-          "AI Perencana melihat data yang sama dengan akun AI, ditambah candle 15 menit sebanyak ini.",
+          "AI Perencana melihat data yang sama dengan akun AI, ditambah candle 15 menit sebanyak ini dan ringkasan volume.",
           covers=("context.PLAN_15M",)),
+    _code("plan_flow", PLAN, "Ringkasan volume untuk AI",
+          lambda: f"volume 1 dan 4 jam, delta 1, 4, dan 24 jam, DSS {context.DSS_PERIOD}/{context.DSS_SMOOTH}",
+          "Volume dibanding rata-rata 7 hari dan DSS Bressert dihitung dari candle MEXC. Delta (CVD) adalah selisih beli "
+          f"dan jual agresif di spot Binance, ditunggu paling lama {flow.TIMEOUT_S} detik. Semuanya hanya bahan "
+          "pertimbangan. Yang tidak tersedia dikosongkan dan tidak pernah menahan entry.",
+          covers=("context.DSS_PERIOD", "context.DSS_SMOOTH", "flow.TIMEOUT_S")),
     _code("plan_range", PLAN, "Letak harga untuk AI",
           lambda: f"rentang {_num(context.RANGE_15M / 4)} jam, ujungnya {context.RANGE_EDGE_PCT}%",
           "Saat menulis rencana, AI diberi tahu letak harga di rentang ini. Untuk SHORT di dekat dasar atau LONG di dekat "

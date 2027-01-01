@@ -26,6 +26,7 @@ class SimTrade:
     trail_active: bool = False
     trail_best: float | None = None
     lock_done: bool = False
+    risk_dist: float = 0.0  # jarak SL awal dari harga masuk, untuk trailing yang memakai risiko awal
     fees: float = 0.0
     funding: float = 0.0
     closed_ts: int | None = None

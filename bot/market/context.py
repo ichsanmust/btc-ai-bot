@@ -3,7 +3,7 @@ Level pasar memakai hari UTC (bukan WIB)."""
 import math
 from datetime import datetime, timezone
 
-from bot.market.indicators import adx, atr_simple, ema, rsi
+from bot.market.indicators import adx, atr_simple, dss, ema, rsi
 from bot.market.trend import trend_filter
 from bot.market.types import Candle, Funding
 
@@ -14,6 +14,8 @@ ROUND_STEP = 1000.0
 PLAN_15M = 48  # candle 15m tambahan untuk AI Perencana
 RANGE_15M = 96  # rentang 24 jam
 RANGE_EDGE_PCT = 25  # bagian terbawah dan teratas rentang yang disebut ujung
+VOLUME_AVG_BARS = 672  # candle 15m untuk rata-rata volume 7 hari
+DSS_PERIOD, DSS_SMOOTH = 13, 8  # DSS Bressert, hanya info untuk AI Perencana
 N_EMA = 800  # candle 1h dan 4h yang diambil: dengan 260, EMA200 masih meleset sampai 3,7%
 
 
@@ -104,6 +106,16 @@ def build_market_context(c1h: list[Candle], c4h: list[Candle], c1d: list[Candle]
     }
 
 
+def rel_volume(c15: list[Candle], n: int) -> float | None:
+    """Volume of the last `n` 15m candles against the average of seven days, as a multiple. None when those days are
+    not complete."""
+    bars = c15[-VOLUME_AVG_BARS:]
+    if len(bars) < VOLUME_AVG_BARS or any(b.time - a.time != 900 for a, b in zip(bars, bars[1:])):
+        return None
+    total = sum(c.volume for c in bars)
+    return sum(c.volume for c in bars[-n:]) / n / (total / len(bars)) if total > 0 else None
+
+
 def range_24h(c15: list[Candle], price: float, ts: int) -> dict | None:
     """Where `price` was in the 24 hours of 15m candles closed at `ts`: 0 at the low, 100 at the high, outside when the
     range is broken. None when those candles are not complete."""
@@ -117,6 +129,19 @@ def range_24h(c15: list[Candle], price: float, ts: int) -> dict | None:
     edge = (hi - lo) * RANGE_EDGE_PCT / 100
     return {"high": _r(hi, 1), "low": _r(lo, 1), "position_pct": round(100 * (price - lo) / (hi - lo)),
             "edge_low": _r(lo + edge, 1), "edge_high": _r(hi - edge, 1)}
+
+
+def _dss(candles: list[Candle]) -> dict | None:
+    if len(candles) < 2 * (DSS_PERIOD + DSS_SMOOTH):
+        return None
+    before, last = dss(candles, DSS_PERIOD, DSS_SMOOTH)[-2:]
+    return {"value": round(last), "direction": "up" if last > before else "down" if last < before else "flat"}
+
+
+def flow_summary(c15: list[Candle], c1h: list[Candle], c4h: list[Candle], delta: dict | None) -> dict:
+    """Volume, delta, and DSS in a few numbers for AI Perencana; what cannot be computed is None."""
+    return {"volume_vs_7d": {"1h": _r(rel_volume(c15, 4), 2), "4h": _r(rel_volume(c15, 16), 2)},
+            "delta_pct": delta, "dss": {"1h": _dss(c1h), "4h": _dss(c4h)}}
 
 
 def with_15m(context: dict, c15: list[Candle]) -> dict:

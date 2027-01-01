@@ -19,7 +19,7 @@ from bot.events import EventHub, activity
 from bot.exits import CLOSE_KINDS
 from bot.guard_text import guard_lines
 from bot.market.types import Candle
-from bot.models import Account, Counterfactual, Trade
+from bot.models import FOLLOW_CATEGORIES, Account, Counterfactual, Trade
 from bot.notifier import (
     ACCOUNT_NAME, Notifier, fmt_added, fmt_brakes, fmt_cancelled, fmt_closed, fmt_error, fmt_expired, fmt_filled, fmt_hold, fmt_manage,
     fmt_order, fmt_rejected, fmt_tp_released,
@@ -45,8 +45,8 @@ _TRADE_FIELDS = ("id", "category", "side", "order_type", "status", "entry_price"
 
 
 def without_unused_tp(d: dict) -> dict:
-    """Trade ikut lonjakan tidak punya TP; kolom tp_initial yang wajib terisi berisi harga masuk."""
-    return d | {"tp_initial": None} if d["category"] == "SPIKE" else d
+    """Trade ikut lonjakan dan tembus volume tidak punya TP; kolom tp_initial yang wajib terisi berisi harga masuk."""
+    return d | {"tp_initial": None} if d["category"] in FOLLOW_CATEGORIES else d
 
 
 def _guard_text(reason: str, detail: dict | None) -> str:
@@ -109,7 +109,8 @@ class AIRunner:
         self._tasks: set[asyncio.Task] = set()
         self._silent: set[str] = set()  # agen yang gagalnya sudah dikabarkan
         self._no_data = False  # kegagalan data pasar sudah dikabarkan
-        self.gaps = 0  # celah harga yang pernah mulai, ditambah BotRunner
+        self.gaps = 0  # naik setiap kali jawaban AI yang sedang ditunggu harus dibuang, misalnya celah harga (BotRunner)
+        self.gap_reason = "price_gap"  # kenapa terakhir kali naik
         self.wait_price = _no_wait  # BotRunner memasang yang asli: tunggu harga live berikutnya
         self._trend_skip_state: tuple[str, str] | None = None  # last (trend_4h, trend_1d) skipped, for activity
         with session_factory() as s:
@@ -284,7 +285,7 @@ class AIRunner:
             await self._rejected(d, "trend_mismatch", now, detail=detail)
             return
         if self.gaps != gaps:
-            trade, reason, detail = None, "price_gap", None
+            trade, reason, detail = None, self.gap_reason, None
             self._trace("stage", "guard", "stop", _guard_text(reason, detail), now)
         else:
             trade, reason, detail = await self._open(d, category, did, price, now)
@@ -395,7 +396,7 @@ class AIRunner:
         if self.gaps != gaps and not failed:
             still = self.broker.active_trade()
             if still is not None and still.id == t.id:
-                self.position_manager.mark(did, "REJECTED", "price_gap")
+                self.position_manager.mark(did, "REJECTED", self.gap_reason)
                 return True
         self._trace("stage", "manage", "stop" if failed else "pass", "AI gagal menjawab" if failed else d.action, now)
         if d.action == "HOLD":
@@ -468,6 +469,11 @@ class AIRunner:
 
     async def cancel_manual(self, trade_id: int, now: int) -> None:
         await self._handle_events([self.broker.cancel(trade_id, now, OWNER)])
+
+    def period_started(self, now: int) -> None:
+        """A new paper period was saved: forget the re-entry, and throw away the answer the AI is working on."""
+        self.gaps, self.gap_reason = self.gaps + 1, "period_started"
+        self._pending = None
 
     # ---- broker events ---------------------------------------------------
     async def _handle_events(self, events: list[BrokerEvent]) -> None:
