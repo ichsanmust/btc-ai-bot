@@ -8,7 +8,7 @@ from dataclasses import replace
 
 from sqlalchemy import func
 
-from bot import risk_guard
+from bot import planner_versions, risk_guard
 from bot.broker import BrokerEvent, entry_ref
 from bot.engine import scenario
 from bot.engine.ai_runner import AIRunner, _atr_ok, _guard_text
@@ -27,7 +27,7 @@ from bot.trailing import apply_trailing, trail_sl
 
 log = logging.getLogger(__name__)
 
-STOP_TOTAL_R = -10.0         # jumlah hasil sejak akun dibuat: entry berhenti, tidak kembali nol di periode baru
+STOP_TOTAL_R = -10.0         # jumlah hasil versi yang berjalan: entry berhenti, kembali nol hanya lewat versi baru
 REPLAN_MOVE_ATR = 1.0        # gerak harga sejak rencana terakhir yang meminta rencana baru
 REPLAN_MIN_GAP_S = 900
 RECENT_S = 86400             # trade yang ditutup selama ini masih ditunjukkan ke AI saat menulis rencana
@@ -89,11 +89,9 @@ class PlannerRunner(AIRunner):
         return "bot_disabled" if not st.bot_enabled else None if st.planner_enabled else "planner_disabled"
 
     def _results(self) -> tuple[int, float]:
-        """(closed trades, their total R) since the account exists."""
+        """(closed trades, their total R) of the running version."""
         with self.session_factory() as s:
-            n, total = (s.query(func.count(Trade.id), func.sum(Trade.r_multiple))
-                        .filter(Trade.account == self.account, Trade.status == "CLOSED").one())
-        return n, round(total or 0.0, 6)
+            return planner_versions.results(s)
 
     def _brake(self, category: str, now: int) -> tuple[str | None, dict | None, bool]:
         total = self._results()[1]
@@ -102,18 +100,19 @@ class PlannerRunner(AIRunner):
         return super()._brake(category, now)
 
     async def _milestones(self, now: int) -> None:
-        """Telegram once each: the total stop, and enough trades to judge the method."""
+        """Telegram once each per version: the total stop, and enough trades to judge the method."""
         n, total = self._results()
         due = []
         with self.session_factory() as s:
-            planned = s.query(func.count(Trade.id)).filter(Trade.account == self.account, Trade.status == "CLOSED",
-                                                           Trade.category == CATEGORY).scalar()
+            planned = s.query(func.count(Trade.id)).filter(
+                Trade.account == self.account, Trade.status == "CLOSED", Trade.category == CATEGORY,
+                Trade.created_ts >= planner_versions.current(s)[1]).scalar()
             for hit, key, text, level in (
-                (total <= STOP_TOTAL_R, "planner_stop_notified",
+                (total <= STOP_TOTAL_R, planner_versions.STOP_NOTIFIED,
                  f"{NAME} berhenti membuka posisi\nTotal hasil {total:+.2f}R dari {n} trade, batasnya "
                  f"{STOP_TOTAL_R:g}R. Posisi terbuka tetap dijaga.", "warn"),
-                (planned >= REVIEW_TRADES, "planner_review_notified",
-                 f"{NAME} sudah {planned} trade skenario tertutup, total akun {total:+.2f}R\nSaatnya menilai: diteruskan atau dihentikan. "
+                (planned >= REVIEW_TRADES, planner_versions.REVIEW_NOTIFIED,
+                 f"{NAME} sudah {planned} trade skenario tertutup, total versi ini {total:+.2f}R\nSaatnya menilai: diteruskan atau dihentikan. "
                  "Angkanya ada di halaman Performa.", "info"),
             ):
                 if hit and not get_state(s, key):

@@ -175,10 +175,23 @@ function renderReport(r, planner) {
       [planner ? "Trade skenario selesai" : "Trade selesai", `${r.trades} / ${r.target_trades}`],
       ["Rata-rata R, fee MEXC", fmtR(r.avg_r_mexc)],
       planner ? ["Akun AI di tanggal yang sama", r.peer_trades ? fmtR(r.peer_avg_r_mexc) : "belum ada trade"] : null,
-      [planner ? `Total R akun (berhenti di ${fmtNum(r.stop_r, 0)}R)` : "Total R", r.trades || r.spike?.trades ? fmtR(r.total_r) : "—"],
+      [planner ? `Total R versi ini (berhenti di ${fmtNum(r.stop_r, 0)}R)` : "Total R", r.trades || r.spike?.trades ? fmtR(r.total_r) : "—"],
       ["Turun terbesar", r.trades ? fmtR(r.max_dd_r) : "—"],
     ].filter(Boolean)),
     ...notes.map((text) => el("p", { class: "note", text })));
+}
+
+/** Satu baris per versi AI Perencana, terbaru di atas. Trade ikut versi yang berjalan saat trade itu dibuka. */
+function renderVersions(versions) {
+  $("versions").replaceChildren(el("table", { class: "table-cols cols-4" },
+    el("thead", {}, el("tr", {}, ["Versi", "Trade", "Menang", "Total R", "Rata-rata R"].map((h, i) =>
+      el("th", { class: i ? "r" : "", text: h })))),
+    el("tbody", {}, versions.map((v) => el("tr", {},
+      el("td", { text: `Versi ${v.number}${v.started_ts ? `, sejak ${fmtWib(v.started_ts, true)}` : ""}` }),
+      el("td", { class: "r num", text: String(v.trades), "data-label": "Trade" }),
+      el("td", { class: "r num", text: v.trades ? pct(v.win_rate) : "\u2014", "data-label": "Menang" }),
+      el("td", { class: "r", "data-label": "Total R" }, v.trades ? fmtR(v.total_r, "") : "\u2014"),
+      el("td", { class: "r", "data-label": "Rata-rata R" }, v.avg_r_mexc == null ? "\u2014" : fmtR(v.avg_r_mexc, "")))))));
 }
 
 /** Rapor keputusan AI Perencana: skenario yang masuk, yang dibuang, dan pembanding tanpa AI, lalu rally dan crash. */
@@ -217,7 +230,9 @@ function renderLlm(l) {
   ]));
 }
 
-/** Tiga kartu rincian untuk akun yang dipilih. */
+const versionNote = (r) => (!r ? "" : r.since ? `versi ${r.version}, sejak ${fmtWib(r.since, true)}` : "sejak akun dibuat");
+
+/** Kartu rincian untuk akun yang dipilih. */
 function renderAccount() {
   const planner = view.account === "AIP";
   for (const b of $("acct").children) {
@@ -225,10 +240,14 @@ function renderAccount() {
     b.setAttribute("aria-pressed", String(b.dataset.account === view.account));
   }
   $("report-title").textContent = `Rapor ${accountLabel(view.account)}`;
-  $("report-note").textContent = planner ? "sejak akun dibuat" : "periode yang dipilih";
+  $("report-note").textContent = planner ? versionNote(view.perf?.planner.report) : "periode yang dipilih";
   $("decisions-card").hidden = !planner || !view.perf;
+  $("versions-card").hidden = !planner || !(view.perf?.planner.report.versions.length > 1);
   if (!view.perf) return;
-  if (planner) renderDecisions(view.perf.planner.decisions);
+  if (planner) {
+    renderDecisions(view.perf.planner.decisions);
+    renderVersions(view.perf.planner.report.versions);
+  }
   const d = planner ? view.perf.planner : view.perf;
   renderMvh(d.manage_vs_hold);
   renderReport(d.report, planner);

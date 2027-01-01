@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy import and_, func, or_, text
 from sqlalchemy.orm import defer
 
-from bot import auth, decision_report, diagnostics, env_settings, llm_connections
+from bot import auth, decision_report, diagnostics, env_settings, llm_connections, planner_versions
 from bot.auth import LoginFailed, LoginLocked, check_origin, require_user
 from bot.broker import ACTIVE
 from bot.daily_brake import AI_ACCOUNTS, load_day_state, reset_brakes
@@ -35,7 +35,7 @@ from bot.settings_store import (PeriodBlocked, current_period, get_state, load_s
                                 start_new_period)
 from bot.timeutil import fmt_wib, wib_day_start
 from bot.web.process import build_process
-from bot.web.status import NO_AI_TEXT, build_status, planner_day, planner_info, planner_total
+from bot.web.status import NO_AI_TEXT, build_status, planner_day, planner_info, planner_total, planner_version
 
 log = logging.getLogger(__name__)
 
@@ -187,6 +187,10 @@ def _scenario_activity(s, limit: int) -> list[dict]:
 class LoginBody(BaseModel):
     username: str
     password: str
+
+
+class VersionBody(BaseModel):
+    number: int  # versi yang ditutup, seperti yang tampil di halaman
 
 
 class PasswordBody(BaseModel):
@@ -630,6 +634,34 @@ async def post_brakes_reset(request: Request, account: str):
     except Exception:  # Telegram trouble must not fail the reset
         log.warning("brake reset notice failed", exc_info=True)
     return brakes
+
+
+@router.post("/planner/version", dependencies=mutating, status_code=201)
+async def post_planner_version(request: Request, body: VersionBody):
+    """Mulai versi baru AI Perencana: berhenti total dan rapornya dihitung lagi dari nol. Halaman yang masih
+    menampilkan versi lama ditolak."""
+    st = request.app.state
+    now = _now()
+    with st.session_factory() as s:
+        running = planner_versions.current(s)[0]
+        if body.number != running:
+            raise HTTPException(409, f"sekarang sudah versi {running}")
+        trades, total = planner_versions.results(s)
+        try:
+            number = planner_versions.start_new_version(s, now)
+        except planner_versions.VersionEmpty as e:
+            raise HTTPException(409, str(e)) from None
+        out = planner_version(s)
+    total_text = f"{total:+.2f}".replace("-", "\u2212")
+    text = (f"{PLANNER} versi {number} dimulai dari web\nBerhenti total {STOP_TOTAL_R:g}R dihitung lagi dari 0. "
+            f"Versi {number - 1}: {trades} trade, {total_text}R. Posisi yang masih terbuka tetap dijaga dan hasilnya "
+            f"masuk versi {number - 1}.")
+    st.hub.publish("activity", activity(PLANNER, text, now, "warn", account="AIP"))
+    try:
+        await st.runner.notifier.send(text)
+    except Exception:  # Telegram trouble must not fail the new version
+        log.warning("planner version notice failed", exc_info=True)
+    return out
 
 
 # ---- settings ----------------------------------------------------------------

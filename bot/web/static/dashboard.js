@@ -549,7 +549,7 @@ function renderBrakes() {
 function brakeNote(b, account) {
   if (b.stopped) {
     return el("p", { class: "error brake-stop", text: `Berhenti total: total hasil sudah mencapai ${fmtNum(b.stop_total_r, 0)}R. `
-      + "AI Perencana tidak membuka posisi baru, juga setelah Daily Brake di-reset." });
+      + "AI Perencana tidak membuka posisi baru, juga setelah Daily Brake di-reset. Lanjutkan lewat Mulai versi baru di Setting." });
   }
   if (account === "AIP" && !view.state.planner.switched_on) {
     return el("p", { class: "muted brake-stop", text: "AI Perencana belum dinyalakan di Setting." });

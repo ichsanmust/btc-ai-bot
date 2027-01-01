@@ -4,11 +4,12 @@ from __future__ import annotations
 from sqlalchemy import func
 from sqlalchemy.orm import Session, defer
 
+from bot import planner_versions
 from bot.daily_brake import DayState, brakes_block, load_day_state
 from bot.ai.agents import NO_DATA_MODEL, NOT_LLM
 from bot.engine import planner as plan
 from bot.engine import scenario
-from bot.models import AIDecision
+from bot.models import AIDecision, Trade
 from bot.settings_store import BotSettings, load_settings
 from bot.timeutil import fmt_wib, next_boundary, wib_day_start
 
@@ -52,10 +53,18 @@ def _llm_today(s: Session, now: int) -> dict:
 
 
 # ---- AI Perencana (akun AIP); `planner` None bila bot jalan tanpanya ---------------------------
+def planner_version(s: Session) -> dict:
+    """Versi yang berjalan dan jumlah trade yang dibuat di dalamnya."""
+    number, start = planner_versions.current(s)
+    n = s.query(func.count(Trade.id)).filter(Trade.account == planner_versions.ACCOUNT, Trade.created_ts >= start).scalar()
+    return {"number": number, "started_ts": start or None, "trades": n}
+
+
 def planner_info(s: Session, planner, now: int) -> dict:
     settings = load_settings(s)
     return {"enabled": planner is not None and settings.bot_enabled and settings.planner_enabled,
             "switched_on": settings.planner_enabled,
+            "version": planner_version(s),
             "scenarios": [] if planner is None else planner.scenario_list(now)}
 
 

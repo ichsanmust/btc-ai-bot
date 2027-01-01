@@ -216,6 +216,41 @@ async function newPeriod() {
   }
 }
 
+// ---- AI Perencana version ------------------------------------------------------------------
+let version = null;  // versi yang sedang tampil
+
+function renderVersion(v) {
+  version = v;
+  $("version-head").textContent = `Versi ${v.number}${v.started_ts ? `, sejak ${fmtWib(v.started_ts, true)} WIB` : ""}`;
+  $("version-new").disabled = !v.trades;
+  $("version-msg").className = "note";
+  $("version-msg").textContent = v.trades ? "" : `Versi ${v.number} belum punya trade, jadi belum perlu versi baru.`;
+}
+
+function versionError(text) {
+  $("version-msg").className = "error";
+  $("version-msg").textContent = text;
+}
+
+async function newVersion() {
+  const { number } = version;
+  const ok = await confirmDialog(
+    `Tutup versi ${number} dan mulai versi ${number + 1}?`,
+    "Berhenti total \u221210R AI Perencana dihitung lagi dari 0. Saldo, Daily Brake, Setting, dan akun lain tidak berubah. "
+      + "Posisi yang masih terbuka tetap dijaga dan hasilnya masuk versi lama. Tidak bisa dibatalkan.",
+    "Mulai versi baru",
+  );
+  if (!ok) return;
+  $("version-new").disabled = true;
+  try {
+    renderVersion(await api("/api/planner/version", { body: { number } }));
+  } catch (e) {
+    $("version-new").disabled = false;
+    if (e.status === 409) await refreshState();  // versinya sudah diganti dari perangkat lain
+    versionError(`Gagal: ${e.message}`);
+  }
+}
+
 // ---- password --------------------------------------------------------------------------------
 async function changePassword(ev) {
   ev.preventDefault();
@@ -441,12 +476,15 @@ addPasswordInfo();
 $("settings-form").addEventListener("submit", saveSettings);
 $("password-form").addEventListener("submit", changePassword);
 $("period-new").addEventListener("click", newPeriod);
+$("version-new").addEventListener("click", newVersion);
 $("test-telegram").addEventListener("click", testTelegram);
 $("llm-add").addEventListener("click", () => editLlm(null));
 
-async function refreshPeriod() {
+async function refreshState() {
   try {
-    renderPeriod(await api("/api/state"));
+    const state = await api("/api/state");
+    renderPeriod(state);
+    renderVersion(state.planner.version);
   } catch (e) {
     console.warn("state:", e.message);
   }
@@ -456,10 +494,15 @@ async function main() {
   const shell = initShell();
   const loads = [loadSettings(), loadLlm()];
   const state = await shell;
-  if (state) renderPeriod(state);
-  else setPeriodBlocked("");  // state unknown: the server still refuses with 409 when busy
+  if (state) {
+    renderPeriod(state);
+    renderVersion(state.planner.version);
+  } else {
+    setPeriodBlocked("");  // state unknown: the server still refuses with 409 when busy
+    versionError("Versi gagal dimuat, muat ulang halaman.");
+  }
   connectWs(({ type }) => {
-    if (type === "position") refreshPeriod();
+    if (type === "position") refreshState();
   });
   await Promise.all(loads);
 }

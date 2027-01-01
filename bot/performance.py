@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from bot import planner_versions
 from bot.broker import FeeConfig
 from bot.exits import CLOSE_KINDS
 from bot.market.types import Candle
@@ -256,10 +257,14 @@ def _report(session: Session, trades: list[Trade], target: int) -> dict:
 
 
 def _planner_report(session: Session) -> dict:
-    """Since the account exists, like the limits it is judged by. It must also beat the AI account over the same
-    dates: the AI trades opened since the first one of AI Perencana."""
-    trades = _closed(session, None)
-    everything = [t for t in trades if t.account == "AIP"]
+    """The running version, like the limits it is judged by. It must also beat the AI account over the same dates: the
+    AI trades opened since the first one of this version. `versions`: every version, newest first."""
+    trades, starts = _closed(session, None), planner_versions.starts(session)
+    by_version = {x: [] for x in starts}
+    for t in trades:
+        if t.account == "AIP":
+            by_version[planner_versions.start_at(starts, t.created_ts)].append(t)
+    everything, number = by_version[starts[-1]], len(starts)
     mine = [t for t in everything if t.category != SPIKE_CATEGORY]  # skenario AI; ikut lonjakan dinilai sendiri
     spikes = [t for t in everything if t.category == SPIKE_CATEGORY]
     start = min((t.created_ts for t in mine), default=None)
@@ -273,8 +278,18 @@ def _planner_report(session: Session) -> dict:
         rep["verdict"] = "no_peer"
     elif rep["verdict"] == "continue" and rep["avg_r_mexc"] <= peer:
         rep["verdict"] = "not_yet"
-    return rep | {"new_prompt": _new_prompt(session, mine), "peer_avg_r_mexc": peer, "peer_trades": len(peer_rs),
-                  "spike": {"trades": len(spikes), "avg_r_mexc": _avg(_mexc_rs(session, spikes))}, "stop_r": STOP_TOTAL_R}
+    versions = [_version(session, i, x, by_version[x]) for i, x in enumerate(starts, 1)][::-1]
+    return rep | {"new_prompt": _new_prompt(session, mine) if number == 1 else None,  # versi berikutnya sudah baru semua
+                  "peer_avg_r_mexc": peer, "peer_trades": len(peer_rs),
+                  "spike": {"trades": len(spikes), "avg_r_mexc": _avg(_mexc_rs(session, spikes))}, "stop_r": STOP_TOTAL_R,
+                  "version": number, "since": starts[-1] or None, "versions": versions}
+
+
+def _version(session: Session, number: int, start: int, trades: list[Trade]) -> dict:
+    """One row of the results per version: all its trades, scenarios and spikes together."""
+    st = compute_stats([t.r_multiple for t in trades])
+    return {"number": number, "started_ts": start or min((t.created_ts for t in trades), default=None),
+            "trades": st.trades, "win_rate": st.win_rate, "total_r": st.total_r, "avg_r_mexc": _avg(_mexc_rs(session, trades))}
 
 
 NEW_PROMPT_MARK = "recent_by_side"  # hanya ada di instruksi rencana sejak 30 Des 2026
