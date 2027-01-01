@@ -654,6 +654,11 @@ async def test_the_account_that_failed_its_15m_check_is_remembered_until_the_nex
     await rig.step(T0 + 8)
     assert rig.r.failed_15m == {"SPK"}
     recorded(rig, monkeypatch)
+    during = []
+
+    async def asking(c15, now, price):
+        during.append(set(rig.r.failed_15m))
+    monkeypatch.setattr(rig.planner, "on_15m_close", asking)
     await rig.price(PRICE, T0 + Q + 1)
     await rig.step(T0 + Q + 8)
-    assert rig.r.failed_15m == set()
+    assert during == [{"SPK"}] and rig.r.failed_15m == set()  # status lama tetap menunjuk akun yang benar

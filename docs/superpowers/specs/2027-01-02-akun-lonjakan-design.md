@@ -1,6 +1,6 @@
 # Akun Lonjakan terpisah dari AI Perencana
 
-Status: Disetujui 2 Jan 2027, sedang dikerjakan ([plan](../plans/2027-01-02-akun-lonjakan.md))
+Status: Selesai 2027-01-02 (`119a125`..`b628ef2`), menunggu persetujuan merge ([plan](../plans/2027-01-02-akun-lonjakan.md))
 
 ## 1. Kenapa
 
@@ -58,7 +58,7 @@ Persentase kena batas tidak lagi dipakai sebagai aturan (§4.5), hanya gambaran 
 
 ### 4.3 Saat lonjakan melawan posisi yang terbuka
 
-- **Posisi skenario AIP melawan lonjakan:** ditutup (`SPIKE_FLIP`), lalu `SPK` masuk searah lonjakan. Seperti sekarang, AIP hanya ditutup bila `SPK` memang boleh masuk. Bila tidak boleh, misalnya karena batas harian, AIP tetap dikelola AI.
+- **Posisi skenario AIP melawan lonjakan:** ditutup (`SPIKE_FLIP`), lalu `SPK` masuk searah lonjakan. Seperti sekarang, AIP hanya ditutup bila `SPK` memang boleh masuk. Bila tidak boleh, misalnya karena batas harian, AIP tetap dikelola AI. Bila posisi `SPK` sendiri juga melawan, posisi itu ditutup dulu dan batasnya dicek lagi sebelum posisi AIP ditutup.
 - **Posisi `SPK` melawan lonjakan baru:** ditutup lalu berbalik, seperti sekarang.
 - **`VOLUME`** tidak pernah menutup posisi lain. Bila AIP punya posisi berlawanan, `SPK` tetap boleh masuk, jadi kedua akun bisa berlawanan arah.
 
@@ -112,6 +112,7 @@ Halaman Setting mendapat kartu **Lonjakan**, dengan susunan yang sama seperti ka
 - **Performa:** kurva saldo `SPK` dan satu kartu hasil: total R versi berjalan, serta jumlah trade dan rata-rata R dengan fee API MEXC untuk `SPIKE` dan `VOLUME`. Keterangan berhenti total −10R dihapus dari Performa, Dashboard, dan Proses. Kartu AIP hanya menghitung skenario; trade lama jenis ini tetap tampil di versi lamanya.
 - **Audit, Proses, Telegram:** akun baru bisa disaring dan disebut namanya. Menu Proses tidak punya tahap AI untuk akun ini.
 - **Rapor keputusan:** rally atau crash yang ditangkap `SPK` dihitung tertangkap. Tanpa ini semuanya akan tampak terlewat.
+- **Rally dan crash untuk `SPK`** (permintaan pemilik, 2 Jan 2027): gerak yang sama dinilai lagi hanya dari posisi dan sinyal `SPK`, sejak akunnya dinyalakan, per versi `SPK`. Tertangkap atau salah arah memakai trade `SPK`; ditolak memakai sebab yang dicatat saat sinyalnya tidak diikuti (`spike_skipped`); sisanya terlewat karena tidak ada sinyal. Disimpan di `report_moves` dengan kolom `account`.
 - Semua ukuran layar pemilik dicek dengan data contoh sebelum minta persetujuan merge.
 
 ## 6. Kode

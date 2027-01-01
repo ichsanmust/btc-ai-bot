@@ -401,3 +401,16 @@ async def test_a_skip_that_cannot_be_saved_does_not_stop_the_check(spk, monkeypa
     monkeypatch.setattr(follow, "set_state", broken)
     assert await go(spk, "DOWN", ts=T0 + Q) is None
     assert any(k == "activity" and d.get("guard_reason") == "max_entries" for k, d in r.hub.msgs)
+
+
+@pytest.mark.parametrize("side", ["LONG", "SHORT"])
+async def test_a_breakout_held_back_by_an_old_trade_is_remembered(rig, spk, side):  # noqa: F811
+    from tests.test_volume_entry import broke
+    r, _ = spk
+    old = legacy(rig, side)
+    r.market.broke = broke(ts=T0)
+    await r.on_tick(PRICE, T0 + 7)
+    await r.on_15m_close(T0 + 8, PRICE)
+    with r.session_factory() as s:
+        (row,) = get_state(s, "spike_skipped")
+    assert row[1:] == ["LONG", "old_trade", f"posisi lama AI Perencana #{old.id} masih terbuka"]

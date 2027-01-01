@@ -164,8 +164,8 @@ class FollowRunner(PairRunner):
         planned = None if self.planner is None else self.planner.broker.active_trade()
         for t in (own, planned if planned is not None and planned.category in FOLLOW_CATEGORIES else None):
             if t is not None and (not spike or t.status != "OPEN" or t.side == side):
-                if t is planned and t.side == side:
-                    self._skip(signal.ts, side, "old_trade", f"gerak ini sudah diikuti posisi lama AI Perencana #{t.id}")
+                if t is planned:
+                    self._skip(signal.ts, side, "old_trade", f"posisi lama AI Perencana #{t.id} masih terbuka")
                 return  # sudah ikut geraknya; yang di AI Perencana berasal dari sebelum akun ini ada
         if now - signal.ts > SPIKE_LATE_S:  # misalnya bot baru dimulai ulang: geraknya bisa sudah selesai
             self._activity(NAME, f"{what.capitalize()} {side} tidak diikuti, pemeriksaannya terlambat", now)

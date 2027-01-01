@@ -31,9 +31,16 @@ git log --oneline -- bot/risk_guard.py
 
 - `778b910` SL yang berakhir untung ditulis "SL untung" pada data trade terakhir untuk AI, tidak lagi "SL" saja. AI Perencana pernah mengira trade #42 (+1,47R) rugi lalu menghapus skenario SHORT. Berlaku untuk akun AI dan AI Perencana, tanpa replay; aturan dan instruksi prompt tidak berubah. Detail: [label-sl-untung](superpowers/fixes/2027-01-02-label-sl-untung.md). Deploy: VPS sejak 2027-01-02 05:06 WIB
 
+### Fitur
+
+- `119a125`, `6a4a34b` Akun paper baru **Lonjakan** (`SPK`): ikut lonjakan dan ikut tembus volume kuat pindah dari AI Perencana ke akun sendiri, dengan saldo, Daily Brake, versi, rapor, dan Setting sendiri. AI Perencana sekarang tetap membuat dan memasuki skenario selama posisi lonjakan terbuka. Syarat masuk, SL, dan trailing tidak berubah. Bawaan mati; posisi lonjakan lama di AI Perencana tetap dijaga sampai selesai. Detail: [design](superpowers/specs/2027-01-02-akun-lonjakan-design.md). Deploy: belum
+- `119a125` Batas risiko gabungan AI Perencana dan Lonjakan 1,5% (Setting → Risiko): posisi kedua dikecilkan, ditolak bila sisanya di bawah 0,1% (`combined_risk`). Satu candle tidak membeli gerak yang sama di dua akun (`spike_same_candle`). Detail: [design §4](superpowers/specs/2027-01-02-akun-lonjakan-design.md). Deploy: belum
+- `119a125` Berhenti total −10R di AI Perencana dihapus: Telegram mengabarkan sekali per versi dan per akun, entry hanya ditahan Daily Brake. Deploy: belum
+- `b628ef2` Bagian **Rally dan crash** di Performa juga ada untuk akun Lonjakan: gerak yang tertangkap dengan nomor trade dan hasilnya, atau sebab terlewat dan ditolak, per versi. Dihitung sejak akunnya dinyalakan. Hanya pencatatan dan tampilan; database bertambah satu kolom (`report_moves.account`). Detail: [design §5](superpowers/specs/2027-01-02-akun-lonjakan-design.md). Deploy: belum
+
 ### Dokumen
 
-- Rancangan akun Lonjakan terpisah dari AI Perencana, menunggu persetujuan. Detail: [design](superpowers/specs/2027-01-02-akun-lonjakan-design.md)
+- Rancangan akun Lonjakan terpisah dari AI Perencana, disetujui 2 Jan 2027. Detail: [design](superpowers/specs/2027-01-02-akun-lonjakan-design.md)
 
 ## 2027-01-01
 

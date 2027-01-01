@@ -895,10 +895,20 @@ class BotRunner:
         return PENDING
 
     async def _planner_step(self, now: int, only: int | None = None):
+        """_start_15m; a failure before the accounts had their turn belongs to both."""
+        try:
+            out = await self._start_15m(now, only)
+        except Exception:
+            self.failed_15m = set()
+            raise
+        if out is False:
+            self.failed_15m = set()
+        return out
+
+    async def _start_15m(self, now: int, only: int | None):
         """The 15m candle that just closed, in the background: first Lonjakan, then AI Perencana with its scenarios, its
         position, or a new plan. `only`: a catch-up for who missed that 15m close; given up when waiting took it past
         that candle, the next one has its own run."""
-        self.failed_15m = set()
         if not self._pair():
             return IDLE
         if self.price is None and await self.wait_price():  # harga pertama setelah start
@@ -940,21 +950,22 @@ class BotRunner:
     async def _close_15m(self, due: list, c15: list[Candle], now: int) -> None:
         """Lonjakan first: its entry decides what AI Perencana may still do on this candle. Its failure is reported after
         AI Perencana had its turn."""
-        failed = None
+        failed, accounts = None, set()
         if self.follow in due:
             try:
                 await self.follow.on_15m_close(now, self.price)
             except Exception as e:
                 failed = e
-                self.failed_15m.add(self.follow.account)
+                accounts.add(self.follow.account)
         if self.planner in due:
             try:
                 await self.planner.on_15m_close(c15, now, self.price)
             except Exception:
-                self.failed_15m.add(self.planner.account)
+                self.failed_15m = accounts | {self.planner.account}
                 if failed is not None:
                     log.error("SPK 15m close failed", exc_info=failed)
                 raise
+        self.failed_15m = accounts  # baru diganti saat selesai, bersama status pekerjaannya
         if failed is not None:
             raise failed
 

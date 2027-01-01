@@ -1,6 +1,6 @@
 # Akun Lonjakan Implementation Plan
 
-Status: Sedang dikerjakan (mulai 2 Jan 2027)
+Status: Selesai 2027-01-02 (`119a125`..`b628ef2`), menunggu persetujuan merge
 
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans. Dikerjakan langsung di sesi utama (opus), review terpisah oleh opus di akhir.
 
@@ -43,8 +43,8 @@ Tingkat: sulit · Model: opus
 - `risk_guard.open_risk_pct(t: Trade | None, balance: float) -> float`
 - `risk_guard.entry_risk_pct(own: float, other: float, limit: float) -> float | None` (None = ditolak, `RISK_MIN_PCT = 0.1`)
 
-- [ ] Test: rentang dan bawaan; silang-cek Setting; `open_risk_pct` untuk LONG/SHORT, SL di harga masuk atau lebih baik = 0, sebagian ditutup, ditambah; `entry_risk_pct(1, 0, 1.5) == 1`, `(1, 1, 1.5) == 0.5`, `(1, 1.4, 1.5) == 0.1`, `(1, 1.41, 1.5) is None`; versi dua akun terpisah; akun `SPK` dibuat `seed_defaults`.
-- [ ] Jalankan (gagal), kerjakan, jalankan (lolos), commit.
+- [x] Test: rentang dan bawaan; silang-cek Setting; `open_risk_pct` untuk LONG/SHORT, SL di harga masuk atau lebih baik = 0, sebagian ditutup, ditambah; `entry_risk_pct(1, 0, 1.5) == 1`, `(1, 1, 1.5) == 0.5`, `(1, 1.4, 1.5) == 0.1`, `(1, 1.41, 1.5) is None`; versi dua akun terpisah; akun `SPK` dibuat `seed_defaults`.
+- [x] Jalankan (gagal), kerjakan, jalankan (lolos), commit.
 
 ### Task 2: `FollowRunner`
 
@@ -58,8 +58,8 @@ Tingkat: sulit · Model: opus
 - `AIRunner._limited(s, settings) -> (BotSettings, dict | None)`: risiko setelah batas gabungan, atau detail penolakan.
 - `PaperBroker.open(..., note: dict | None = None)`: disimpan di detail kejadian `FILLED`.
 
-- [ ] Test: semua perilaku lama; posisi AIP berlawanan ditutup hanya bila `SPK` boleh masuk; `VOLUME` tidak menutup AIP; AIP searah tidak menahan `SPK`; posisi lama AIP; ukuran dikurangi dan disebut; `combined_risk`; Setting terpisah.
-- [ ] Jalankan (gagal), kerjakan, jalankan (lolos), commit.
+- [x] Test: semua perilaku lama; posisi AIP berlawanan ditutup hanya bila `SPK` boleh masuk; `VOLUME` tidak menutup AIP; AIP searah tidak menahan `SPK`; posisi lama AIP; ukuran dikurangi dan disebut; `combined_risk`; Setting terpisah.
+- [x] Jalankan (gagal), kerjakan, jalankan (lolos), commit.
 
 ### Task 3: `PlannerRunner` tanpa entry lonjakan dan tanpa berhenti total
 
@@ -69,8 +69,8 @@ Tingkat: sulit · Model: opus
 
 **Interfaces:** `WARN_TOTAL_R = -10.0`; kode penolakan skenario `spike_same_candle`. "SPK baru masuk di candle ini" dibaca dari database (`created_ts >= batas 15 menit`), bukan dari memori.
 
-- [ ] Test: rencana dan entry saat `SPK` terbuka; candle yang sama; entry tetap boleh di bawah −10R dengan satu peringatan per versi per akun; ukuran AIP 0,5% lalu kembali 1%.
-- [ ] Jalankan (gagal), kerjakan, jalankan (lolos), commit.
+- [x] Test: rencana dan entry saat `SPK` terbuka; candle yang sama; entry tetap boleh di bawah −10R dengan satu peringatan per versi per akun; ukuran AIP 0,5% lalu kembali 1%.
+- [x] Jalankan (gagal), kerjakan, jalankan (lolos), commit.
 
 ### Task 4: `BotRunner`: urutan, pemulihan, mulai bersama
 
@@ -80,8 +80,8 @@ Tingkat: sulit · Model: opus
 
 **Interfaces:** `BotRunner(..., follow=None, follow_broker=None)`; `ai_engines()` berisi `"SPK"`; `start_period()["versions"]: dict[str, int]` menggantikan `version`.
 
-- [ ] Test: AIP mati dan `SPK` nyala, dan sebaliknya; restart dengan dua posisi; pemulihan satu akun gagal; susulan 15 menit; mulai bersama lima akun.
-- [ ] Jalankan (gagal), kerjakan, jalankan (lolos), commit.
+- [x] Test: AIP mati dan `SPK` nyala, dan sebaliknya; restart dengan dua posisi; pemulihan satu akun gagal; susulan 15 menit; mulai bersama lima akun.
+- [x] Jalankan (gagal), kerjakan, jalankan (lolos), commit.
 
 ### Task 5: Hasil, rapor keputusan, aturan, dan notifikasi
 
@@ -91,8 +91,8 @@ Tingkat: sedang · Model: sonnet (dikerjakan di sesi utama karena berbagi file d
 
 **Interfaces:** `performance_summary(...)["spike"]`: versi, total R, serta `SPIKE` dan `VOLUME` (jumlah, rata-rata R fee API).
 
-- [ ] Test: gerak yang ditangkap `SPK` = `CAUGHT`; kartu AIP hanya skenario; aturan terdaftar; nama "Lonjakan".
-- [ ] Jalankan (gagal), kerjakan, jalankan (lolos), commit.
+- [x] Test: gerak yang ditangkap `SPK` = `CAUGHT`; kartu AIP hanya skenario; aturan terdaftar; nama "Lonjakan".
+- [x] Jalankan (gagal), kerjakan, jalankan (lolos), commit.
 
 ### Task 6: Web
 
@@ -100,13 +100,13 @@ Tingkat: sedang · Model: sonnet (sesi utama)
 
 **Files:** `bot/web/api.py`, `status.py`, `process.py`, `bot/web/static/*`
 
-- [ ] Test API dan JS: posisi, saldo, rem, tutup manual, reset, versi `SPK`, kartu Setting, filter Audit dan Proses.
-- [ ] Screenshot 1440, 1280, 393x852, 852x393, 800x1280, 1280x800 dengan data contoh.
-- [ ] Commit.
+- [x] Test API dan JS: posisi, saldo, rem, tutup manual, reset, versi `SPK`, kartu Setting, filter Audit dan Proses.
+- [x] Screenshot 1440, 1280, 393x852, 852x393, 800x1280, 1280x800 dengan data contoh.
+- [x] Commit.
 
 ### Task 7: Dokumen, semua test, dan review opus
 
 Tingkat: sedang · Model: opus untuk review
 
-- [ ] `docs/CHANGELOG.md`, `docs/ringkasan-bot.md`, status spec dan plan di `docs/superpowers/README.md`.
-- [ ] `.venv/bin/pytest` lolos semua; temuan review diperbaiki; minta persetujuan merge.
+- [x] `docs/CHANGELOG.md`, `docs/ringkasan-bot.md`, status spec dan plan di `docs/superpowers/README.md`.
+- [x] `.venv/bin/pytest` lolos semua; temuan review diperbaiki; minta persetujuan merge.
