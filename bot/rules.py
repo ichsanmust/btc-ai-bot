@@ -254,11 +254,13 @@ RULES: tuple[Rule, ...] = (
     _setting("planner_max_entries", PLAN, "Maks entry per hari AI Perencana"),
     _setting("planner_max_losing_streak", PLAN, "Maks rugi berturut AI Perencana"),
     _code("plan_stop", PLAN, "Berhenti total", lambda: f"total hasil {_num(planner.STOP_TOTAL_R)}R",
-          "Dihitung sejak akun ini dibuat dan tidak kembali nol di periode baru. Entry berhenti dan Telegram memberi "
-          "tahu sekali. Hanya bisa dilanjutkan lewat perubahan kode.",
+          "Dihitung untuk versi AI Perencana yang berjalan, termasuk trade ikut lonjakan. Entry berhenti dan Telegram "
+          "memberi tahu sekali. Kembali nol hanya lewat tombol Mulai versi baru di Setting, bukan oleh periode baru "
+          "atau Reset Daily Brake. Posisi yang dibuka sebelum versi baru masuk hitungan versi lama.",
           covers=("planner.STOP_TOTAL_R",), reasons=("planner_stop",)),
-    _code("plan_review", PLAN, "Pengingat penilaian", lambda: f"setelah {planner.REVIEW_TRADES} trade",
-          "Telegram mengingatkan sekali bahwa sudah cukup trade untuk menilai metode ini diteruskan atau dihentikan.",
+    _code("plan_review", PLAN, "Pengingat penilaian", lambda: f"setelah {planner.REVIEW_TRADES} trade skenario",
+          "Telegram mengingatkan sekali per versi bahwa sudah cukup trade untuk menilai metode ini diteruskan atau "
+          "dihentikan. Trade ikut lonjakan tidak dihitung.",
           covers=("planner.REVIEW_TRADES",)),
     _code("plan_report", PLAN, "Rapor keputusan",
           lambda: f"skenario dipantau {_num(decision_report.WATCH_S / 3600)} jam, gerak {_num(decision_report.SLOW_MOVE_PCT)}% dalam 24 jam",

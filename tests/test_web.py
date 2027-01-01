@@ -114,7 +114,8 @@ def test_state_shape(rig, sf):
     assert ai["status"] == "OPEN" and ai["side"] == "LONG" and ai["unrealized_r"] > 0
     assert ai["realized_pnl_usdt"] is None  # not net until CLOSED
     assert st["positions"]["T1"] is None and st["positions"]["T1L"] is None and st["positions"]["AIP"] is None
-    assert st["planner"] == {"enabled": False, "switched_on": False, "scenarios": []}
+    assert st["planner"] == {"enabled": False, "switched_on": False, "scenarios": [],
+                             "version": {"number": 1, "started_ts": None, "trades": 0}}
     assert st["t1_arm"] == {"hi": 101_000.0, "lo": 99_000.0, "risk": 800.0, "sig_ts": NOW}
     assert set(st["brakes"]) == {"AI", "AIP"}
     p = st["brakes"]["AIP"]
@@ -1000,3 +1001,36 @@ def test_trades_by_page(rig):
     assert get(page=1, limit=20, account="AI")["total"] == 22
     assert rig.client.get("/api/trades", params={"page": 0}).status_code == 422
     assert isinstance(get(limit=20), list)
+
+
+def test_new_planner_version(rig, sf, monkeypatch):
+    _, broker = add_planner(rig, sf)
+    url = "/api/planner/version"
+    assert rig.client.post(url, headers=ORIGIN, json={"number": 1}).status_code == 401
+    login(rig.client)
+    assert rig.client.post(url, headers={"Origin": "http://evil.example"}).status_code == 403
+    assert rig.client.get("/api/state").json()["planner"]["version"] == {"number": 1, "started_ts": None, "trades": 0}
+    assert rig.client.post(url, headers=ORIGIN, json={"number": 1}).status_code == 409  # belum ada trade
+    t = broker.open(order(), "PLAN", 24, NOW, price=100_000.0)
+    broker.close(t.id, 100_000.0, NOW + 10)
+    with sf() as s:
+        s.get(Trade, t.id).r_multiple = -10.5
+        s.commit()
+    held = broker.open(order(), "PLAN", 24, NOW + 20, price=100_000.0)
+    monkeypatch.setattr(api, "_now", lambda: NOW + 1000)
+    r = rig.client.post(url, headers=ORIGIN, json={"number": 1})
+    assert r.status_code == 201 and r.json() == {"number": 2, "started_ts": NOW + 1000, "trades": 0}
+    state = rig.client.get("/api/state").json()
+    assert state["planner"]["version"] == r.json()
+    assert (state["brakes"]["AIP"]["stopped"], state["brakes"]["AIP"]["total_r"]) == (False, 0.0)
+    assert state["positions"]["AIP"]["id"] == held.id  # posisi terbuka tidak disentuh
+    sent = rig.runner.notifier.sent
+    assert len(sent) == 1 and sent[0].startswith("AI Perencana versi 2 dimulai dari web\n")
+    assert "Versi 1: 1 trade, \u221210.50R" in sent[0] and "posisi yang masih terbuka" in sent[0].lower()
+    assert rig.client.post(url, headers=ORIGIN, json={"number": 1}).status_code == 409
+    broker.close(held.id, 100_000.0, NOW + 1010)
+    broker.open(order(), "PLAN", 24, NOW + 1020, price=100_000.0)
+    stale = rig.client.post(url, headers=ORIGIN, json={"number": 1})  # halaman lama di perangkat lain
+    assert stale.status_code == 409 and "versi 2" in stale.json()["detail"]
+    assert rig.client.post(url, headers=ORIGIN).status_code == 422 and len(sent) == 1
+    assert rig.client.get("/api/state").json()["planner"]["version"]["number"] == 2
