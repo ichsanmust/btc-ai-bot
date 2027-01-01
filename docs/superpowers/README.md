@@ -76,7 +76,7 @@ Bug fix:
 | 2026-12-31 | AI Perencana: langsung ikut lonjakan harga dengan trailing stop | [design](specs/2026-12-31-ikut-lonjakan-design.md) | — | Selesai 2026-12-31; di VPS sejak 31 Des 09:49; balik arah sejak 10:04 | `2ee2523`, `ee410b6` |
 | 2027-01-01 | AI Perencana: tombol Mulai versi baru, hasil dipisah per versi | [design](specs/2027-01-01-versi-baru-perencana-design.md) | — | Selesai 2027-01-01; di VPS sejak 1 Jan 11:04 | `f9ce59c` |
 | 2027-01-01 | AI Perencana: ikut tembus dengan volume kuat, ringkasan volume, CVD, dan DSS, serta mulai bersama | [design](specs/2027-01-01-tembus-volume-design.md) | [plan](plans/2027-01-01-tembus-volume.md) | Selesai 2027-01-01; di VPS sejak 1 Jan 12:05 | `ec51b18`..`ae72cf3` |
-| 2027-01-02 | Akun Lonjakan terpisah dari AI Perencana, dengan batas risiko gabungan | [design](specs/2027-01-02-akun-lonjakan-design.md) | — | Draft, menunggu persetujuan | — |
+| 2027-01-02 | Akun Lonjakan terpisah dari AI Perencana, dengan batas risiko gabungan | [design](specs/2027-01-02-akun-lonjakan-design.md) | [plan](plans/2027-01-02-akun-lonjakan.md) | Sedang dikerjakan (disetujui 2 Jan 2027) | — |
 
 ## Daftar bug fix
 

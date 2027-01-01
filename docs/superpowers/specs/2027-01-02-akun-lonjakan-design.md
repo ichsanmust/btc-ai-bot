@@ -1,6 +1,6 @@
 # Akun Lonjakan terpisah dari AI Perencana
 
-Status: Draft, menunggu persetujuan pemilik
+Status: Disetujui 2 Jan 2027, sedang dikerjakan ([plan](../plans/2027-01-02-akun-lonjakan.md))
 
 ## 1. Kenapa
 
