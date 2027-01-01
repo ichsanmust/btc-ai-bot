@@ -1,6 +1,6 @@
 # Akun Lonjakan terpisah dari AI Perencana
 
-Status: Selesai 2027-01-02 (`119a125`..`b628ef2`), menunggu persetujuan merge ([plan](../plans/2027-01-02-akun-lonjakan.md))
+Status: Selesai 2027-01-02 (`119a125`..`8b903f9`), di VPS sejak 2 Jan 06:06 ([plan](../plans/2027-01-02-akun-lonjakan.md))
 
 ## 1. Kenapa
 
