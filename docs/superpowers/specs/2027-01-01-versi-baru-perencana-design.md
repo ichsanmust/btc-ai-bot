@@ -1,6 +1,6 @@
 # Tombol "Mulai versi baru" untuk AI Perencana
 
-Status: Selesai 2027-01-01 (`f9ce59c`), belum aktif di VPS
+Status: Selesai 2027-01-01 (`f9ce59c`), di VPS sejak 1 Jan 11:04 WIB
 
 ## Kenapa
 Pemilik ingin terus menyetel AI Perencana sampai bagus. Batas berhenti total −10R menghitung sejak akun dibuat dan tidak bisa kembali nol, jadi percobaan berikutnya ikut menanggung rugi percobaan sebelumnya. Per 1 Jan 2027 hasilnya −6,83R dari 14 trade, sisa 3,17R.

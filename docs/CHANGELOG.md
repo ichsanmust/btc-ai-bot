@@ -29,7 +29,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
-- `f9ce59c` Tombol **Mulai versi baru** untuk AI Perencana di Setting: berhenti total −10R dan rapornya dihitung lagi dari nol, trade lama tetap tersimpan, dan Performa menampilkan hasil per versi. Saldo, Daily Brake, dan akun lain tidak berubah. Detail: [versi baru](superpowers/specs/2027-01-01-versi-baru-perencana-design.md). Deploy: belum
+- `f9ce59c` Tombol **Mulai versi baru** untuk AI Perencana di Setting: berhenti total −10R dan rapornya dihitung lagi dari nol, trade lama tetap tersimpan, dan Performa menampilkan hasil per versi. Saldo, Daily Brake, dan akun lain tidak berubah. Detail: [versi baru](superpowers/specs/2027-01-01-versi-baru-perencana-design.md). Deploy: VPS sejak 2027-01-01 11:04 WIB
 
 ## 2026-12-31
 
