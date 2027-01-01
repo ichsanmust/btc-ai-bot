@@ -19,7 +19,7 @@ def js(tmp_path):
 
     def run(body: str):
         (tmp_path / "t.js").write_text(
-            'import * as L from "./process-logic.js";\nimport * as S from "./scene-common.js";\nimport { decisionVerdict, moveResult, newPromptNote, pageNumbers, planStatus, foldTrail, reportVerdict, spikeNote, FOLLOW } from "./labels.js";\n'
+            'import * as L from "./process-logic.js";\nimport * as S from "./scene-common.js";\nimport { decisionVerdict, moveResult, newPromptNote, pageNumbers, planStatus, foldTrail, reportVerdict, spikeNote, FOLLOW, periodSummary } from "./labels.js";\n'
             f"const out = (() => {{ {body} }})();\nconsole.log(JSON.stringify(out));\n")
         done = subprocess.run([NODE, str(tmp_path / "t.js")], capture_output=True, text=True, timeout=30)
         assert done.returncode == 0, done.stderr
@@ -301,6 +301,15 @@ def test_volume_note_and_the_same_category_list_as_the_server(js):
     from bot.models import FOLLOW_CATEGORIES
     assert js('return spikeNote({trades: 2, avg_r_mexc: null}, "tembus volume kuat");') == "2 trade ikut tembus volume kuat tanpa AI."
     assert js("return FOLLOW;") == list(FOLLOW_CATEGORIES)
+
+
+def test_period_summary_lists_what_will_end(js):
+    out = js("""const planner = {version: {number: 2, trades: 3}};
+      const positions = {AI: {id: 5, side: "LONG", status: "OPEN", unrealized_r: -0.314}, AIP: null,
+                         T1: {id: 6, side: "SHORT", status: "PENDING", unrealized_r: 0}};
+      return [periodSummary({positions, planner}), periodSummary({positions: {AI: null}, planner: {version: {number: 1, trades: 0}}})];""")
+    assert out[0][1:3] == ["AI LONG #5, sekarang \u22120.31R", "T1 SHORT #6, order menunggu"] and "versi 3" in out[0][3]
+    assert len(out[1]) == 2 and out[1][0].startswith("Tidak ada posisi") and "versi" not in out[1][1]
 
 
 def test_trailing_of_a_spike_trade_is_one_row(js):

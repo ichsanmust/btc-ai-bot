@@ -122,6 +122,7 @@ export async function api(path, opts = {}) {
 
 // ---- dialog ---------------------------------------------------------------------------
 /** Dialog konfirmasi aplikasi; hasilnya true bila disetujui. */
+/** `message`: satu teks, atau beberapa paragraf dalam daftar. */
 export function confirmDialog(title, message, confirmLabel = "Lanjutkan", danger = false) {
   return new Promise((resolve) => {
     let settled = false;
@@ -137,7 +138,7 @@ export function confirmDialog(title, message, confirmLabel = "Lanjutkan", danger
     const dlg = el("dialog", { class: "modal" },
       el("div", { class: "modal-body" },
         el("h3", { class: "modal-title", text: title }),
-        el("p", { class: "modal-text", text: message })),
+        ...[message].flat().map((text) => el("p", { class: "modal-text", text }))),
       el("div", { class: "modal-actions" }, cancelBtn, okBtn));
     dlg.addEventListener("cancel", (ev) => { ev.preventDefault(); finish(false); });
     dlg.addEventListener("click", (ev) => { if (ev.target === dlg) finish(false); });

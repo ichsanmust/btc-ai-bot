@@ -564,14 +564,14 @@ class PlannerRunner(AIRunner):
             self._trace("stage", "plan", "stop", "AI gagal menjawab", now)
             self._activity(NAME, "AI gagal menjawab", now, "warn")
             return False
-        late = self._off() or ("price_gap" if self.gaps != gaps else None) \
+        late = self._off() or (self.gap_reason if self.gaps != gaps else None) \
             or ("trade_active" if self.broker.active_trade() is not None else None)
         if late is None and trigger == PLAN_MOVE and d.action != "KEEP" and any(sc.state == ARMED for sc in waiting):
             late = "scenario_armed"  # AI belum tahu zonanya sudah disentuh
         if late is not None:
             self.entry_agent.mark(did, "REJECTED", late)
             self._trace("stage", "plan", "stop", _guard_text(late, None), now)
-            if late == "price_gap":
+            if late in ("price_gap", "period_started"):
                 self._fresh = True  # ditanya lagi di batas 15 menit berikutnya
             if late in ("bot_disabled", "planner_disabled"):
                 self.drop_scenarios(_guard_text(late, None), now)
@@ -684,6 +684,10 @@ class PlannerRunner(AIRunner):
             balance = s.get(Account, self.account).balance
         return check_add(t, price, self.market.atr1h(), balance, settings, self.market.mmr, self.env.liq_buffer_pct,
                          self.broker.fees)
+
+    def period_started(self, now: int) -> None:
+        super().period_started(now)
+        self.drop_scenarios("periode paper baru dimulai", now)
 
     def _set_pending(self, value: dict) -> None:
         """No re-entry after a stop hunt: a new position always needs a new plan."""

@@ -10,9 +10,10 @@ from dataclasses import asdict, dataclass
 
 from sqlalchemy import text
 
-from bot import env_settings, rules
+from bot import env_settings, planner_versions, rules
 from bot.broker import BrokerEvent, FeeConfig, PaperBroker
-from bot.engine.ai_runner import AIRunner
+from bot.engine import scenario
+from bot.engine.ai_runner import OWNER, AIRunner
 from bot.engine.planner import PlannerRunner
 from bot.engine.scenario import CANDLE_S
 from bot.engine.breakout import Breakout, breakout
@@ -29,12 +30,12 @@ from bot.market.feed import (
 from bot.market.flow import BinanceFlow
 from bot.market.indicators import atr_simple
 from bot.market.types import Candle, Funding
-from bot.models import Account, EquitySnapshot, OISnapshot, Trade
+from bot.models import Account, EquitySnapshot, OISnapshot, PlanScenario, Trade
 from bot.notifier import Notifier, fmt_closed, fmt_error, fmt_expired, fmt_filled, fmt_spike
 from bot.decision_report import update_report
 from bot.performance import resolve_counterfactuals
 from bot.process_log import ProcessLog, trace_call
-from bot.settings_store import get_state, load_settings, set_state
+from bot.settings_store import PeriodBlocked, get_state, load_settings, put_state, set_state, start_new_period
 from bot.timeutil import next_boundary
 
 log = logging.getLogger(__name__)
@@ -460,6 +461,41 @@ class BotRunner:
         return [self.ai_broker, *([self.planner_broker] if self.planner is not None else []),
                 *(eng.broker for eng in self._t1_engines())]
 
+    def start_period(self, now: int, price: float | None) -> dict:
+        """One button for all accounts: end every position and order at `price`, forget plans and the re-entry, then
+        start a new paper period, and a new AI Perencana version when the running one has trades. One transaction and no
+        await, so no price or entry comes in between. PeriodBlocked: nothing changed."""
+        ended, version = [], None
+        with self.session_factory() as s:
+            for broker in self._brokers():
+                if broker.active(s) is None:
+                    continue
+                if price is None:
+                    raise PeriodBlocked("harga live belum tersedia, coba lagi sebentar")
+                ev = broker.finish(s, price, now, OWNER)
+                t = s.get(Trade, ev.trade_id)
+                ended.append({"account": broker.account, "trade_id": t.id, "side": t.side, "kind": ev.kind,
+                              "r": t.r_multiple if ev.kind == "PERIOD_END" else None})
+            s.query(PlanScenario).filter(PlanScenario.state.in_(scenario.LIVE)).update(
+                {"state": scenario.DROPPED, "ended_ts": now, "end_reason": "periode paper baru dimulai"},
+                synchronize_session=False)
+            put_state(s, "pending_reentry", None)
+            try:  # detik berikutnya: trade yang baru ditutup tetap masuk versi lama
+                version = planner_versions.start_new_version(s, now + 1, commit=False)
+            except planner_versions.VersionEmpty:
+                pass
+            period = start_new_period(s, now, commit=False)
+            out = {"id": period.id, "started_ts": period.started_ts, "ended": ended, "version": version}
+            s.commit()
+        for eng in (*self.ai_engines().values(), *self._t1_engines()):
+            try:
+                if eng in self.ai_engines().values():
+                    eng.period_started(now)
+                eng.publish_position()
+            except Exception:  # periodenya sudah tersimpan
+                log.exception("%s after the new period failed", eng.account)
+        return out
+
     def _drop_scenarios(self, reason: str) -> None:
         """AI Perencana never acts on prices nobody watched. Must not stop the other accounts."""
         if self.planner is None:
@@ -571,7 +607,7 @@ class BotRunner:
         self._blind_run = blind
         if not blind:  # harga REST tetap datang: jawaban AI yang sedang ditunggu masih berlaku
             for eng in self.ai_engines().values():
-                eng.gaps += 1
+                eng.gaps, eng.gap_reason = eng.gaps + 1, "price_gap"
         self._gap_task = asyncio.create_task(self._fill_gap(last, note, blind))
 
     async def _fill_gap(self, last: int | None, note: str, blind: bool = False) -> None:

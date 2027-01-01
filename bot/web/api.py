@@ -31,8 +31,7 @@ from bot.market.feed import STEP, TF
 from bot.models import (FOLLOW_CATEGORIES, Account, AIDecision, Counterfactual, EquitySnapshot, PaperPeriod, PlanScenario, Trade,
                         TradeEvent)
 from bot.performance import account_flows, performance_summary, period_bounds
-from bot.settings_store import (PeriodBlocked, current_period, get_state, load_settings, save_settings,
-                                start_new_period)
+from bot.settings_store import (PeriodBlocked, current_period, get_state, load_settings, save_settings)
 from bot.timeutil import fmt_wib, wib_day_start
 from bot.web.process import build_process
 from bot.web.status import NO_AI_TEXT, build_status, planner_day, planner_info, planner_total, planner_version
@@ -191,6 +190,10 @@ class LoginBody(BaseModel):
 
 class VersionBody(BaseModel):
     number: int  # versi yang ditutup, seperti yang tampil di halaman
+
+
+class PeriodBody(BaseModel):
+    number: int  # periode yang ditutup, seperti yang tampil di halaman
 
 
 class PasswordBody(BaseModel):
@@ -557,17 +560,63 @@ async def get_periods(request: Request):
                 for p in s.query(PaperPeriod).order_by(PaperPeriod.id.desc())]
 
 
+ACCOUNT_NAMES = {"AI": "AI", "AIP": PLANNER, "T1": "T1", "T1L": "T1-LONG"}
+
+
 @router.post("/periods", dependencies=mutating, status_code=201)
-async def post_period(request: Request):
-    with request.app.state.session_factory() as s:
-        try:
-            p = start_new_period(s, _now())
-        except PeriodBlocked as e:
-            raise HTTPException(409, str(e)) from None
-        return {"id": p.id, "started_ts": p.started_ts}
+async def post_period(request: Request, body: PeriodBody):
+    """Mulai bersama: tutup semua posisi dan order di harga live, lalu periode baru untuk keempat akun. Halaman yang
+    masih menampilkan periode lama ditolak."""
+    st = request.app.state
+
+    def check() -> bool:
+        """Masih ada posisi atau order?"""
+        with st.session_factory() as s:
+            running = current_period(s).id
+            if body.number != running:
+                raise HTTPException(409, f"sekarang sudah periode #{running}")
+            return s.query(Trade.id).filter(Trade.status.in_(ACTIVE)).first() is not None
+
+    busy, runner = check(), st.runner
+    if runner is None or not runner.synced() or (busy and runner.price is None):
+        raise HTTPException(409, NO_LIVE_PRICE)
+    if busy:
+        await _live_price(runner)
+        check()  # permintaan lain bisa selesai lebih dulu selama menunggu harga
+    now = _now()
+    try:
+        out = runner.start_period(now, runner.price)
+    except PeriodBlocked as e:
+        raise HTTPException(409, str(e)) from None
+    with st.session_factory() as s:
+        equity = load_settings(s).paper_start_equity
+    lines = [f"Periode paper #{out['id']} dimulai dari web",
+             f"Saldo AI, {PLANNER}, T1, dan T1-LONG kembali ke {format_number(equity)} USDT. Daily Brake dihitung dari awal."]
+    for x in out["ended"]:
+        what = f"{ACCOUNT_NAMES[x['account']]} {x['side']} #{x['trade_id']}"
+        lines.append(f"{what}: order dibatalkan" if x["r"] is None
+                     else f"{what}: ditutup, {x['r']:+.2f}R".replace("-", "\u2212"))
+    if out["version"] is not None:
+        lines.append(f"{PLANNER} versi {out['version']} dimulai.")
+    text = "\n".join(lines)
+    st.hub.publish("activity", activity("Paper Broker", text, now, "warn"))
+    try:
+        await runner.notifier.send(text)
+    except Exception:  # Telegram trouble must not fail the new period
+        log.warning("period notice failed", exc_info=True)
+    return out
 
 
-LIVE_PRICE_TIMEOUT_S = 8  # tutup manual menunggu harga live berikutnya paling lama selama ini
+NO_LIVE_PRICE = "harga live belum tersedia, coba lagi sebentar"
+LIVE_PRICE_TIMEOUT_S = 8  # tutup manual dan periode baru menunggu harga live berikutnya paling lama selama ini
+
+
+async def _live_price(runner) -> None:
+    """Harga terakhir bisa berumur sampai 60 detik; SL dan TP di harga baru diperiksa lebih dulu."""
+    try:
+        await asyncio.wait_for(runner.wait_price(), LIVE_PRICE_TIMEOUT_S)
+    except TimeoutError:
+        raise HTTPException(409, "harga live sedang tidak masuk, coba lagi sebentar") from None
 
 
 async def _ai_trade(request: Request, trade_id: int):
@@ -582,11 +631,8 @@ async def _ai_trade(request: Request, trade_id: int):
     if account not in ("AI", "AIP") or (runner is not None and account not in runner.ai_engines()):
         raise HTTPException(409, "hanya posisi AI yang bisa diubah manual")
     if runner is None or runner.price is None or not runner.synced():
-        raise HTTPException(409, "harga live belum tersedia, coba lagi sebentar")
-    try:  # harga terakhir bisa berumur sampai 60 detik; SL dan TP di harga baru diperiksa lebih dulu
-        await asyncio.wait_for(runner.wait_price(), LIVE_PRICE_TIMEOUT_S)
-    except TimeoutError:
-        raise HTTPException(409, "harga live sedang tidak masuk, coba lagi sebentar") from None
+        raise HTTPException(409, NO_LIVE_PRICE)
+    await _live_price(runner)
     return runner, runner.ai_engines()[account]
 
 

@@ -347,16 +347,20 @@ def test_env_settings_rejected_together(rig):
     assert s["min_rr"] == 1.5 and s["taker_fee_pct"] == 0.02 and rig.ai_broker.fees.taker_pct == 0.02
 
 
-def test_new_period_conflict(rig, sf):
+def test_new_period_ends_what_is_open(rig, sf):
     login(rig.client)
+    assert rig.client.post("/api/periods", headers=ORIGIN).status_code == 422
     t = rig.t1_broker.open(order(), "T1", 168, NOW + 100, price=100_000.0)
-    r = rig.client.post("/api/periods", headers=ORIGIN)
-    assert r.status_code == 409 and "PENDING/OPEN" in r.json()["detail"]
-    rig.t1_broker.close(t.id, 100_500.0, NOW + 200, reason="TP")
-    with sf() as s:
-        assert s.get(Account, "T1").balance != 1000.0
-    r = rig.client.post("/api/periods", headers=ORIGIN)
-    assert r.status_code == 201 and r.json()["id"] == 2
+    r = rig.client.post("/api/periods", json={"number": 1}, headers=ORIGIN)
+    assert r.status_code == 409 and "harga live" in r.json()["detail"] and rig.t1_broker.active_trade().id == t.id
+    rig.runner.price = 100_500.0
+    r = rig.client.post("/api/periods", json={"number": 1}, headers=ORIGIN)
+    assert r.status_code == 201 and r.json()["id"] == 2 and r.json()["version"] is None
+    assert [(x["account"], x["kind"]) for x in r.json()["ended"]] == [("T1", "PERIOD_END")]
+    [text] = rig.runner.notifier.sent
+    assert text.startswith("Periode paper #2 dimulai") and f"T1 LONG #{t.id}: ditutup, +" in text
+    r = rig.client.post("/api/periods", json={"number": 1}, headers=ORIGIN)  # tekan dua kali, atau halaman lama
+    assert r.status_code == 409 and "periode #2" in r.json()["detail"]
     with sf() as s:
         assert s.get(Account, "T1").balance == 1000.0
     assert [p["id"] for p in rig.client.get("/api/periods").json()] == [2, 1]

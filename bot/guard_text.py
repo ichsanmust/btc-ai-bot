@@ -39,6 +39,7 @@ GUARD_REASON_ID = {
     "breakout_weak_volume": "harga menembus rentang 24 jam tanpa volume yang kuat",
     "against_spike": "arah entry melawan lonjakan harga yang baru terjadi",
     "scenario_armed": "harga sudah masuk zona saat AI menjawab, jadi skenario lama tetap menunggu konfirmasi",
+    "period_started": "periode paper baru dimulai saat AI menjawab, jadi jawabannya dibuang",
     "price_gap": "data harga sempat putus saat AI menjawab, jadi jawabannya sudah basi",
 }
 

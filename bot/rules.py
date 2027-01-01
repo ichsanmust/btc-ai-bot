@@ -199,6 +199,11 @@ RULES: tuple[Rule, ...] = (
     _code("one_position", GUARD, "Satu posisi per akun", lambda: "1 posisi atau order",
           "Selama akun masih punya posisi atau order yang menunggu, tidak ada entry baru, supaya risiko tidak "
           "menumpuk.", reasons=("trade_active",)),
+    _code("period_start", PAPER, "Mulai periode baru", lambda: "semua akun sekaligus",
+          "Semua posisi ditutup di harga live dan order yang belum terisi dibatalkan, lalu saldo, Daily Brake, skenario, "
+          "dan re-entry dimulai dari awal. Versi baru AI Perencana ikut dimulai bila versi yang berjalan sudah punya "
+          "trade. Jawaban AI yang diminta sebelum itu dibuang. Level T1 dan T1-LONG tidak berubah.",
+          reasons=("period_started",)),
     _code("price_gap", GUARD, "Harga putus saat AI menjawab", lambda: "jawaban dibatalkan",
           "Jawaban AI dijalankan pada harga berikutnya. Bila data harga sempat putus lebih dari 1 menit sejak AI "
           "ditanya, entry dibatalkan karena dinilai dari harga lama. Untuk posisi yang masih terbuka, "

@@ -6,7 +6,7 @@ const LABEL = {
   PENDING: "Order dipasang", FILLED: "Posisi terisi", ADDED: "Posisi ditambah", EXPIRED: "Order kedaluwarsa", CANCELLED: "Order dibatalkan",
   SL_MOVED: "SL dipindah", TP_RELEASED: "TP dilepas, trailing stop aktif", PARTIAL: "Sebagian posisi ditutup",
   SL: "Keluar, kena SL", TP: "Keluar, kena TP", TRAIL: "Keluar, kena trailing stop", LIQUIDATION: "Terlikuidasi",
-  TIME: "Keluar, batas waktu habis", AI_CLOSE: "Ditutup AI", MANUAL: "Ditutup manual", SPIKE_FLIP: "Ditutup, melawan lonjakan",
+  TIME: "Keluar, batas waktu habis", AI_CLOSE: "Ditutup AI", MANUAL: "Ditutup manual", SPIKE_FLIP: "Ditutup, melawan lonjakan", PERIOD_END: "Ditutup, periode baru dimulai",
 };
 
 const TRIGGER = {
@@ -43,7 +43,7 @@ export function planStatus(d) {
 export const accountLabel = (code) => ACCOUNT[code] || code;
 
 // Versi pendek untuk badge "Keluar" di tabel Audit.
-const EXIT = { SL: "Kena SL", TP: "Kena TP", TRAIL: "Trailing stop", LIQUIDATION: "Likuidasi", TIME: "Batas waktu", AI_CLOSE: "Ditutup AI", MANUAL: "Ditutup manual", SPIKE_FLIP: "Melawan lonjakan" };
+const EXIT = { SL: "Kena SL", TP: "Kena TP", TRAIL: "Trailing stop", LIQUIDATION: "Likuidasi", TIME: "Batas waktu", AI_CLOSE: "Ditutup AI", MANUAL: "Ditutup manual", SPIKE_FLIP: "Melawan lonjakan", PERIOD_END: "Periode baru" };
 
 export const CLOSE_KINDS = Object.keys(EXIT);
 
@@ -135,4 +135,15 @@ export function pageNumbers(page, pages) {
   if (page <= 4) return [...range(1, 5), null, pages];
   if (page >= pages - 3) return [1, null, ...range(pages - 4, pages)];
   return [1, null, page - 1, page, page + 1, null, pages];
+}
+
+/** Isi konfirmasi periode baru: posisi dan order yang akan berakhir, lalu apa yang dimulai lagi. */
+export function periodSummary(state) {
+  const open = Object.entries(state.positions).filter(([, t]) => t);
+  const r = (v) => (v == null ? "" : `, sekarang ${v < 0 ? "\u2212" : "+"}${Math.abs(v).toFixed(2)}R`);
+  return [
+    open.length ? "Posisi ditutup di harga live dan order yang menunggu dibatalkan:" : "Tidak ada posisi atau order yang terbuka.",
+    ...open.map(([account, t]) => `${accountLabel(account)} ${t.side} #${t.id}${t.status === "PENDING" ? ", order menunggu" : r(t.unrealized_r)}`),
+    `Saldo keempat akun, Daily Brake, dan rencana AI mulai dari awal.${state.planner.version.trades ? ` AI Perencana masuk versi ${state.planner.version.number + 1}.` : ""} Histori tetap tersimpan. Tidak bisa dibatalkan.`,
+  ];
 }

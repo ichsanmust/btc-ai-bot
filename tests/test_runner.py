@@ -85,6 +85,11 @@ class RecAI:
     async def cancel(self):
         pass
 
+    account = "AI"
+
+    def period_started(self, now):
+        self.calls.append(("period", now))
+
     def publish_position(self):
         self.calls.append(("position",))
 
