@@ -8,6 +8,7 @@ import httpx
 
 from bot.exits import EXIT_TEXT
 from bot.guard_text import format_number, guard_lines
+from bot.models import FOLLOW_CATEGORIES
 
 log = logging.getLogger(__name__)
 # httpx logs full request URLs at INFO; the bot token lives in the URL path.
@@ -106,7 +107,8 @@ class QueuedNotifier(Notifier):
             log.warning("telegram: %d messages unsent at shutdown", len(self._queue))
 
 
-_CATEGORY_NOTE = {"REENTRY": " (entry ulang)", "FLIP": " (balik arah)", "SPIKE": " (ikut lonjakan)"}
+_CATEGORY_NOTE = {"REENTRY": " (entry ulang)", "FLIP": " (balik arah)", "SPIKE": " (ikut lonjakan)",
+                  "VOLUME": " (ikut tembus volume kuat)"}
 
 
 ACCOUNT_NAME = {"AIP": "AI Perencana"}  # akun lain memakai kodenya
@@ -176,7 +178,7 @@ def fmt_order(trade) -> str:
     lines = [
         _head(trade, f"order {trade.order_type.lower()} {_px(entry)}{_note(trade)}"),
         f"SL: {_px(trade.sl_initial)}",
-        "TP: trailing" if trade.category == "SPIKE" else
+        "TP: trailing" if trade.category in FOLLOW_CATEGORIES else
         f"TP: {_px(trade.tp_initial)}{_rr(entry, trade.sl_initial, trade.tp_initial)}",
         *_size_lines(trade, entry),
     ]

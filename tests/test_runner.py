@@ -464,6 +464,30 @@ async def test_market_view_remembers_the_spike_for_four_hours(session_factory):
     assert view.spike(at + 4 * 3600 - 1) is not None and view.spike(at + 4 * 3600) is None
 
 
+async def test_market_view_knows_the_breakout_of_the_last_close_only(session_factory):
+    feed = FakeFeed()
+    view, at = LiveMarketView(feed, session_factory), T0 // 3600 * 3600
+    spike_feed(feed, at, PRICE + 250)  # di luar rentang, tetapi bukan lonjakan
+    feed.candles["Min15"] = flat("Min15", at - 700 * 900, at - 100 * 900) + feed.candles["Min15"]
+    await view.load_spike(at + 8)
+    b = view.breakout(at + 8)
+    assert (b.followed_side, b.ts) == ("LONG", at) and view.spike(at + 8) is None
+    assert view.breakout(at + 900) is None
+    feed.candles["Min15"] = []
+    await view.load_spike(at + 20)
+    assert view.breakout(at + 20) == b  # candle yang sama, sudah diketahui
+
+
+async def test_an_old_hole_stops_the_breakout_but_not_the_spike(session_factory, caplog):
+    feed = FakeFeed()
+    view, at = LiveMarketView(feed, session_factory), T0 // 3600 * 3600
+    spike_feed(feed, at, PRICE + 1500)
+    feed.candles["Min15"] = flat("Min15", at - 700 * 900, at - 400 * 900) + flat("Min15", at - 390 * 900, at - 100 * 900) \
+        + feed.candles["Min15"]
+    await view.load_spike(at + 8)
+    assert view.breakout(at + 8) is None and view.spike(at + 8) is not None
+
+
 async def test_spike_check_does_not_wait_for_a_hole(session_factory, monkeypatch, caplog):
     slept = []
 

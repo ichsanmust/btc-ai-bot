@@ -3,6 +3,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from bot.db import Base
 
+# Trade AI Perencana yang dibuka kode tanpa AI, tanpa TP, keluar hanya lewat trailing stop: ikut lonjakan dan ikut
+# tembus rentang 24 jam dengan volume kuat. Daftar yang sama di browser: FOLLOW pada bot/web/static/labels.js.
+FOLLOW_CATEGORIES = ("SPIKE", "VOLUME")
+
 
 class Setting(Base):
     __tablename__ = "settings"
@@ -45,7 +49,7 @@ class Trade(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     period_id: Mapped[int] = mapped_column(Integer, index=True)
     account: Mapped[str] = mapped_column(String(16), index=True)
-    category: Mapped[str] = mapped_column(String(16))  # FIRST|REENTRY|FLIP|T1|T1L|PLAN|SPIKE
+    category: Mapped[str] = mapped_column(String(16))  # FIRST|REENTRY|FLIP|T1|T1L|PLAN|SPIKE|VOLUME
     side: Mapped[str] = mapped_column(String(8))  # LONG|SHORT
     order_type: Mapped[str] = mapped_column(String(8))  # MARKET|LIMIT
     status: Mapped[str] = mapped_column(String(12), index=True)  # PENDING|OPEN|CLOSED|CANCELLED|EXPIRED

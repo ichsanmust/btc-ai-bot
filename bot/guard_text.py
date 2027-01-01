@@ -36,6 +36,7 @@ GUARD_REASON_ID = {
     "add_after_partial": "posisi yang sudah ditutup sebagian tidak boleh ditambah",
     "planner_stop": "total hasil AI Perencana sudah mencapai batas berhenti",
     "planner_disabled": "AI Perencana sedang dimatikan di Setting",
+    "breakout_weak_volume": "harga menembus rentang 24 jam tanpa volume yang kuat",
     "against_spike": "arah entry melawan lonjakan harga yang baru terjadi",
     "scenario_armed": "harga sudah masuk zona saat AI menjawab, jadi skenario lama tetap menunggu konfirmasi",
     "price_gap": "data harga sempat putus saat AI menjawab, jadi jawabannya sudah basi",
@@ -190,6 +191,12 @@ def _against_spike(d):
     return f"harga melonjak {word} {_g(d['minutes_ago'])} menit lalu, {side} ditahan {_g(d['block_h'])} jam", None, None
 
 
+def _weak_volume(d):
+    if not _need(d, "volume", "min_volume"):
+        return None
+    return f"volume {_x(d['volume'])}\u00d7 rata-rata 7 hari, minimal {_g(d['min_volume'])}\u00d7 untuk tembus", None, None
+
+
 def _planner_stop(d):
     if not _need(d, "total_r", "limit_r"):
         return None
@@ -243,6 +250,7 @@ _BUILDERS = {
     "not_enough_profit": _profit,
     "net_rr_too_low": _net_rr,
     "zone_too_wide": _zone_wide,
+    "breakout_weak_volume": _weak_volume,
     "against_spike": _against_spike,
     "planner_stop": _planner_stop,
     "add_not_enough_profit": _add_profit,

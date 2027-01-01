@@ -15,12 +15,13 @@ from bot.broker import BrokerEvent, FeeConfig, PaperBroker
 from bot.engine.ai_runner import AIRunner
 from bot.engine.planner import PlannerRunner
 from bot.engine.scenario import CANDLE_S
+from bot.engine.breakout import Breakout, breakout
 from bot.engine.spike import BLOCK_S, COOLDOWN_S, N_15M, RecentSpike, recent_spike, spike_signal
 from bot.engine.trigger_watcher import HOUR_CATCH_UP_S
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub, activity
 from bot.exits import CLOSE_KINDS
-from bot.market.context import N_EMA, PLAN_15M, RANGE_15M, build_market_context, range_24h, with_15m
+from bot.market.context import N_EMA, PLAN_15M, RANGE_15M, VOLUME_AVG_BARS, build_market_context, range_24h, with_15m
 from bot.market.feed import (
     CLOCK_SLACK_S, STEP, TF, FeedStream, MarketFeed, check_fresh, closed_only, has_holes)
 from bot.market.indicators import atr_simple
@@ -161,6 +162,7 @@ class LiveMarketView:
         self._atr_ts = 0  # candle 1h terbaru di balik ATR itu
         self._c15: list[Candle] = []  # dari load_range terakhir
         self._spike: RecentSpike | None = None  # lonjakan terbaru yang diketahui load_spike
+        self._breakout: Breakout | None = None  # tembus rentang 24 jam terbaru yang diketahui load_spike
 
     async def _closed(self, interval: str, n: int, now: int) -> list[Candle]:
         step = STEP[interval]
@@ -209,13 +211,15 @@ class LiveMarketView:
         return range_24h(self._c15, price, ts)
 
     async def load_spike(self, now: int) -> None:
-        """Look for a spike in the last hours. The one already known stays when the candles are missing or incomplete.
+        """Look for a spike in the last hours and a breakout at the last close. The one already known stays when the candles are missing or incomplete.
         The 1h candles are asked once, without waiting for the newest: the ATR leaves the last hour out anyway, and an
         entry may be waiting for this."""
         try:
             c15, c1h = await asyncio.gather(
-                fetch_closed(self.feed, "Min15", N_15M + BLOCK_S // CANDLE_S + 1, now, CONTEXT_TRIES, holes_ok=True),
+                fetch_closed(self.feed, "Min15", VOLUME_AVG_BARS + 1, now, CONTEXT_TRIES, holes_ok=True),
                 self._closed("Min60", N_ATR + BLOCK_S // H, now))
+            self._breakout = breakout(c15, c1h, now) or self._breakout
+            c15 = c15[-(N_15M + BLOCK_S // CANDLE_S + 1):]
             found = recent_spike(c15, c1h, now)
         except Exception as e:
             log.warning("spike check failed: %s", e)
@@ -228,6 +232,11 @@ class LiveMarketView:
     def spike(self, now: int) -> RecentSpike | None:
         """The newest spike whose direction AI Perencana may not trade against at `now`."""
         return self._spike if self._spike is not None and now - self._spike.ts < BLOCK_S else None
+
+    def breakout(self, now: int) -> Breakout | None:
+        """The close outside the 24h range of the 15m candle that closed last at `now`."""
+        b = self._breakout
+        return b if b is not None and b.ts == now // CANDLE_S * CANDLE_S else None
 
     def atr1h(self) -> float:
         return self._atr

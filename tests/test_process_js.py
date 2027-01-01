@@ -19,7 +19,7 @@ def js(tmp_path):
 
     def run(body: str):
         (tmp_path / "t.js").write_text(
-            'import * as L from "./process-logic.js";\nimport * as S from "./scene-common.js";\nimport { decisionVerdict, moveResult, newPromptNote, pageNumbers, planStatus, foldTrail, reportVerdict, spikeNote } from "./labels.js";\n'
+            'import * as L from "./process-logic.js";\nimport * as S from "./scene-common.js";\nimport { decisionVerdict, moveResult, newPromptNote, pageNumbers, planStatus, foldTrail, reportVerdict, spikeNote, FOLLOW } from "./labels.js";\n'
             f"const out = (() => {{ {body} }})();\nconsole.log(JSON.stringify(out));\n")
         done = subprocess.run([NODE, str(tmp_path / "t.js")], capture_output=True, text=True, timeout=30)
         assert done.returncode == 0, done.stderr
@@ -295,6 +295,12 @@ def test_page_numbers_stay_short(js):
 
 def test_spike_note(js):
     assert js("return spikeNote({trades: 4, avg_r_mexc: 0.5});") == "4 trade ikut lonjakan tanpa AI, rata-rata +0.50R dengan fee MEXC."
+
+
+def test_volume_note_and_the_same_category_list_as_the_server(js):
+    from bot.models import FOLLOW_CATEGORIES
+    assert js('return spikeNote({trades: 2, avg_r_mexc: null}, "tembus volume kuat");') == "2 trade ikut tembus volume kuat tanpa AI."
+    assert js("return FOLLOW;") == list(FOLLOW_CATEGORIES)
 
 
 def test_trailing_of_a_spike_trade_is_one_row(js):

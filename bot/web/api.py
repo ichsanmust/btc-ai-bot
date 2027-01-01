@@ -28,7 +28,7 @@ from bot.engine import scenario
 from bot.engine.ai_runner import without_unused_tp
 from bot.engine.planner import NAME as PLANNER, STOP_TOTAL_R, describe
 from bot.market.feed import STEP, TF
-from bot.models import (Account, AIDecision, Counterfactual, EquitySnapshot, PaperPeriod, PlanScenario, Trade,
+from bot.models import (FOLLOW_CATEGORIES, Account, AIDecision, Counterfactual, EquitySnapshot, PaperPeriod, PlanScenario, Trade,
                         TradeEvent)
 from bot.performance import account_flows, performance_summary, period_bounds
 from bot.settings_store import (PeriodBlocked, current_period, get_state, load_settings, save_settings,
@@ -392,7 +392,7 @@ async def get_activity(request: Request, limit: int = Query(50, ge=1, le=200)):
                      .order_by(AIDecision.ts.desc(), AIDecision.id.desc()).limit(limit).all())
         events = (s.query(TradeEvent, Trade.account).join(Trade, Trade.id == TradeEvent.trade_id)
                   # SL trade ikut lonjakan digeser tiap 5 menit: terlihat di chart dan Audit, bukan di sini
-                  .filter(~((Trade.category == "SPIKE") & (TradeEvent.kind == "SL_MOVED") & (TradeEvent.actor == "Trailing Stop")))
+                  .filter(~(Trade.category.in_(FOLLOW_CATEGORIES) & (TradeEvent.kind == "SL_MOVED") & (TradeEvent.actor == "Trailing Stop")))
                   .order_by(TradeEvent.ts.desc(), TradeEvent.id.desc()).limit(limit).all())
         decision_ts = {d.id: d.ts for d in decisions}
         ranked = [((d.ts, 0), _decision_activity(d)) for d in decisions]

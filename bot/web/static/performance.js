@@ -164,6 +164,7 @@ function renderReport(r, planner) {
   }
   if (r.new_prompt && r.trades) notes.push(newPromptNote(r.new_prompt, r.trades));
   if (r.spike?.trades) notes.push(spikeNote(r.spike));
+  if (r.volume?.trades) notes.push(spikeNote(r.volume, "tembus volume kuat"));
   if (r.before_fix) notes.push(`${r.before_fix} trade selesai sebelum perbaikan TP/SL 29 Des 2026, hasilnya bisa sedikit meleset.`);
   if (r.mexc_trades < r.trades) notes.push(`Rata-rata R dihitung dari ${r.mexc_trades} trade yang catatannya lengkap.`);
   const box = $("report");
@@ -175,7 +176,7 @@ function renderReport(r, planner) {
       [planner ? "Trade skenario selesai" : "Trade selesai", `${r.trades} / ${r.target_trades}`],
       ["Rata-rata R, fee MEXC", fmtR(r.avg_r_mexc)],
       planner ? ["Akun AI di tanggal yang sama", r.peer_trades ? fmtR(r.peer_avg_r_mexc) : "belum ada trade"] : null,
-      [planner ? `Total R versi ini (berhenti di ${fmtNum(r.stop_r, 0)}R)` : "Total R", r.trades || r.spike?.trades ? fmtR(r.total_r) : "—"],
+      [planner ? `Total R versi ini (berhenti di ${fmtNum(r.stop_r, 0)}R)` : "Total R", r.trades || r.spike?.trades || r.volume?.trades ? fmtR(r.total_r) : "—"],
       ["Turun terbesar", r.trades ? fmtR(r.max_dd_r) : "—"],
     ].filter(Boolean)),
     ...notes.map((text) => el("p", { class: "note", text })));

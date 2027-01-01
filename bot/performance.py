@@ -11,8 +11,8 @@ from bot.broker import FeeConfig
 from bot.exits import CLOSE_KINDS
 from bot.market.types import Candle
 from bot.ai.agents import NOT_LLM
-from bot.engine.planner import REVIEW_TRADES, SPIKE_CATEGORY, STOP_TOTAL_R
-from bot.models import Account, AIDecision, Counterfactual, PaperPeriod, Trade, TradeEvent
+from bot.engine.planner import REVIEW_TRADES, SPIKE_CATEGORY, STOP_TOTAL_R, VOLUME_CATEGORY
+from bot.models import FOLLOW_CATEGORIES, Account, AIDecision, Counterfactual, PaperPeriod, Trade, TradeEvent
 
 T1_EXPECTED = {"pf": 1.24, "win_rate": 32.2, "trades_per_month": 4.6, "avg_r": 0.165}
 # T1-LONG: backtest resmi 2020-01..2025-11, 174 trade (docs/superpowers/specs/2026-12-21-backtest-t1-long-design.md)
@@ -265,8 +265,7 @@ def _planner_report(session: Session) -> dict:
         if t.account == "AIP":
             by_version[planner_versions.start_at(starts, t.created_ts)].append(t)
     everything, number = by_version[starts[-1]], len(starts)
-    mine = [t for t in everything if t.category != SPIKE_CATEGORY]  # skenario AI; ikut lonjakan dinilai sendiri
-    spikes = [t for t in everything if t.category == SPIKE_CATEGORY]
+    mine = [t for t in everything if t.category not in FOLLOW_CATEGORIES]  # skenario AI; yang dibuka kode dinilai sendiri
     start = min((t.created_ts for t in mine), default=None)
     peers = [] if start is None else [t for t in trades if t.account == "AI" and t.created_ts >= start]
     peer_rs = _mexc_rs(session, peers)
@@ -281,8 +280,15 @@ def _planner_report(session: Session) -> dict:
     versions = [_version(session, i, x, by_version[x]) for i, x in enumerate(starts, 1)][::-1]
     return rep | {"new_prompt": _new_prompt(session, mine) if number == 1 else None,  # versi berikutnya sudah baru semua
                   "peer_avg_r_mexc": peer, "peer_trades": len(peer_rs),
-                  "spike": {"trades": len(spikes), "avg_r_mexc": _avg(_mexc_rs(session, spikes))}, "stop_r": STOP_TOTAL_R,
+                  **{name: _followed(session, everything, category) for name, category in
+                     (("spike", SPIKE_CATEGORY), ("volume", VOLUME_CATEGORY))}, "stop_r": STOP_TOTAL_R,
                   "version": number, "since": starts[-1] or None, "versions": versions}
+
+
+def _followed(session: Session, trades: list[Trade], category: str) -> dict:
+    """Trades the code opened by itself, judged apart from the scenarios."""
+    mine = [t for t in trades if t.category == category]
+    return {"trades": len(mine), "avg_r_mexc": _avg(_mexc_rs(session, mine))}
 
 
 def _version(session: Session, number: int, start: int, trades: list[Trade]) -> dict:

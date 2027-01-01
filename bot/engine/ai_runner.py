@@ -19,7 +19,7 @@ from bot.events import EventHub, activity
 from bot.exits import CLOSE_KINDS
 from bot.guard_text import guard_lines
 from bot.market.types import Candle
-from bot.models import Account, Counterfactual, Trade
+from bot.models import FOLLOW_CATEGORIES, Account, Counterfactual, Trade
 from bot.notifier import (
     ACCOUNT_NAME, Notifier, fmt_added, fmt_brakes, fmt_cancelled, fmt_closed, fmt_error, fmt_expired, fmt_filled, fmt_hold, fmt_manage,
     fmt_order, fmt_rejected, fmt_tp_released,
@@ -45,8 +45,8 @@ _TRADE_FIELDS = ("id", "category", "side", "order_type", "status", "entry_price"
 
 
 def without_unused_tp(d: dict) -> dict:
-    """Trade ikut lonjakan tidak punya TP; kolom tp_initial yang wajib terisi berisi harga masuk."""
-    return d | {"tp_initial": None} if d["category"] == "SPIKE" else d
+    """Trade ikut lonjakan dan tembus volume tidak punya TP; kolom tp_initial yang wajib terisi berisi harga masuk."""
+    return d | {"tp_initial": None} if d["category"] in FOLLOW_CATEGORIES else d
 
 
 def _guard_text(reason: str, detail: dict | None) -> str:
