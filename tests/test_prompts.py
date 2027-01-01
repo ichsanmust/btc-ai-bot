@@ -36,7 +36,7 @@ def test_prompts_contain_contract_keys_and_names():
 
 @pytest.mark.parametrize("name,role", [
     ("ENTRY_SYSTEM", "Entry Agent"), ("MANAGE_SYSTEM", "Position Manager"),
-    ("PLAN_SYSTEM", "AI Perencana"), ("PLAN_MANAGE_SYSTEM", "Position Manager"),
+    ("PLAN_SYSTEM", "Perencana Trade"), ("PLAN_MANAGE_SYSTEM", "Position Manager"),
 ])
 def test_every_prompt_opens_with_a_professional_role(name, role):
     text = getattr(prompts, name)

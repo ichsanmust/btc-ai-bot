@@ -77,7 +77,7 @@ MANAGE_SYSTEM = (
 # ---- AI Perencana (akun AIP) ---------------------------------------------------------
 # Angka di dua instruksi ini harus sama dengan bot/risk_guard.py dan bot/engine/scenario.py (dijaga test).
 PLAN_SYSTEM = (
-    "Kamu adalah analis trading profesional berpengalaman yang bertugas sebagai AI Perencana. " + _COMMON + "\n"
+    "Kamu adalah analis trading profesional berpengalaman yang bertugas sebagai Perencana Trade. " + _COMMON + "\n"
     "Tugas: tulis rencana masuk posisi untuk beberapa jam ke depan. Kamu tidak membuka posisi. Kode memantau harga dan "
     "masuk sendiri di harga pasar begitu skenariomu terpenuhi, tanpa bertanya lagi.\n"
     "Cara kode menjalankan satu skenario:\n"
