@@ -200,7 +200,7 @@ async function newPeriod() {
   msg.textContent = "";
   try {
     const { id } = period, state = await api("/api/state");  // posisi dan R terbaru untuk konfirmasinya
-    const ok = state.period.id !== id || await confirmDialog("Mulai periode baru untuk semua akun?", periodSummary(state), "Mulai periode baru");
+    const ok = state.period.id !== id || await confirmDialog("Mulai periode baru untuk semua akun?", periodSummary(state), "Mulai");
     if (!ok) return;
     msg.textContent = "Menunggu harga live\u2026";
     const p = await api("/api/periods", { body: { number: id } });
