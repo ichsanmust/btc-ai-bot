@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 import bot.db
 from bot.ai.llm import LLMError, LLMResult
+from bot.ai.prompts import ENTRY_SYSTEM
 from bot.config import Env
 from bot.market.types import Candle
 from bot.models import AIDecision, BotState, Counterfactual, PaperPeriod, Setting, Trade, TradeEvent
@@ -85,7 +86,7 @@ class ScriptedLLM:
         self.prompts: list[tuple[str, str]] = []
 
     async def chat(self, model, system, user):
-        kind = "ENTRY" if system.startswith("Kamu adalah Entry Agent") else "MANAGE"
+        kind = "ENTRY" if system.startswith(ENTRY_SYSTEM) else "MANAGE"
         self.prompts.append((kind, user))
         if self.error:
             raise LLMError("LLM HTTP 500")

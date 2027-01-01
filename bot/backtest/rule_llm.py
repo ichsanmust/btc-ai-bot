@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from bot.ai.llm import LLMResult
+from bot.ai.prompts import ENTRY_SYSTEM
 from bot.backtest.rules import (LOCK_R, SWING_LOOKBACK, Params, pick_level, proposal_from, swing_levels,
                                 trend_1d_from, trend_4h_from)
 from bot.risk_guard import RELEASE_MIN_R
@@ -68,7 +69,7 @@ class RuleLLM:
         self.p = p
 
     async def chat(self, model: str, system: str, user: str) -> LLMResult:
-        if system.startswith("Kamu adalah Entry Agent"):
+        if system.startswith(ENTRY_SYSTEM):
             ans = NO_TRADE if _field(user, "Mode:") == "REENTRY" else entry_decision(
                 _field(user, "Konteks pasar:"), self.p)
         else:
