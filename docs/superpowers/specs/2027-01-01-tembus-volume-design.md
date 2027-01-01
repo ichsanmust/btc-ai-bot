@@ -1,6 +1,6 @@
 # AI Perencana: ikut tembus dengan volume kuat, ringkasan volume, CVD, dan DSS, serta mulai bersama
 
-Status: Draft
+Status: Sedang dikerjakan (disetujui pemilik 2027-01-01)
 
 ## 1. Kenapa
 
@@ -40,9 +40,9 @@ Skrip sementara di `data/riset/` (tidak masuk git): candle 15 menit Binance spot
 
 - **Sinyal:** candle 15 menit yang baru tutup, tutupnya di luar high atau low 96 candle sebelumnya, dan volume 4 candle terakhir (termasuk candle itu) minimal 2,5x rata-rata per jam dari 672 candle terakhir. Semua candle dari MEXC.
 - **Masuk:** market searah tembus, tanpa bertanya ke AI. SL awal, trailing, batas 72 jam, batas terlambat 3 menit, dan pengaman risikonya sama dengan aturan lonjakan. ATR-nya juga sama, yaitu ATR 1 jam yang tidak memuat jam terakhir.
-- **Jeda:** satu entry per arah tiap 4 jam, dihitung bersama aturan lonjakan. Bila keduanya muncul di candle yang sama, trade dicatat sebagai `SPIKE`.
+- **Jeda:** satu entry per arah tiap 4 jam, dihitung bersama aturan lonjakan. Sinyal volume yang dilewati hanya menahan sinyal volume berikutnya, supaya lonjakan sesudahnya tetap bisa membalik posisi. Bila keduanya muncul di candle yang sama, trade dicatat sebagai `SPIKE`.
 - **Saat sudah ada posisi:** sinyal dilewati dan dianggap terpakai. Balik arah tetap hanya untuk lonjakan, karena balik arah karena volume belum diukur.
-- **Larangan melawan 4 jam** tetap hanya untuk lonjakan.
+- **Larangan melawan 4 jam** hanya dipicu lonjakan, dan berlaku juga untuk entry ini.
 - **Data kurang atau berlubang:** tidak ada sinyal.
 
 ### 4.2 Skenario AI yang menembus dengan volume lemah ditolak
@@ -93,7 +93,7 @@ Kewajiban menyebut level dasar SL tidak dimasukkan, karena gagal di replay 24 De
 
 Tombol **Mulai periode baru** di Setting diperluas. Konfirmasinya menampilkan semua posisi dan order yang masih ada di keempat akun beserta R berjalan. Setelah disetujui, dalam satu langkah tanpa jeda untuk harga atau entry baru:
 
-1. Tunggu harga live terbaru. Bila tidak ada, ditolak dan tidak ada yang berubah.
+1. Tunggu harga live terbaru bila masih ada posisi atau order. Bila harganya tidak ada, ditolak dan tidak ada yang berubah.
 2. Batalkan order yang belum terisi dan tutup semua posisi keempat akun di harga itu, dengan fee dan slippage seperti tutup manual. Alasan keluarnya `PERIOD_END`.
 3. Hapus skenario AIP yang menunggu dan re-entry akun AI yang tertunda.
 4. Mulai periode baru: saldo dan Daily Brake kembali ke awal seperti sekarang.
@@ -103,6 +103,7 @@ Tombol **Mulai periode baru** di Setting diperluas. Konfirmasinya menampilkan se
 - Semua langkah database dalam satu transaksi: berhasil semua atau tidak ada yang berubah.
 - Jawaban AI yang diminta sebelum periode baru dibuang.
 - Level T1 dan T1-LONG tidak diubah. Akun yang posisinya ditutup menunggu level baru saat candle 4 jam berikutnya tutup, paling lama 4 jam.
+- Halaman yang masih menampilkan periode lama ditolak, supaya tekan dua kali tidak membuat dua periode.
 - Saklar bot dan AIP tidak diubah oleh tombol ini. T1 dan T1-LONG tetap tidak mengikuti saklar bot.
 - Tombol Mulai versi baru AIP yang sekarang tetap ada.
 
