@@ -78,7 +78,7 @@ Prompt Entry Agent dan Position Manager akun AI tidak menerima `flow`, dijaga te
 
 ### 4.4 Kalimat pembuka semua prompt (permintaan pemilik, 1 Jan 2027)
 
-Keempat prompt, termasuk milik akun AI, dibuka dengan peran trader atau analis trading profesional berpengalaman yang disiplin menjaga risiko. Kata "paper" dihapus. Aturan dan format jawaban tidak berubah. Dikerjakan lebih dulu sebagai commit terpisah, tanpa replay.
+Keempat prompt, termasuk milik akun AI, dibuka dengan peran trader atau analis trading profesional berpengalaman yang disiplin menjaga risiko. Kata "paper" dihapus. Di prompt rencana, perannya disebut "Perencana Trade"; nama akun di web dan Telegram tetap AI Perencana. Aturan dan format jawaban tidak berubah. Dikerjakan lebih dulu sebagai commit terpisah, tanpa replay.
 
 ### 4.5 Aturan akurasi di semua prompt (disetujui pemilik, 1 Jan 2027)
 

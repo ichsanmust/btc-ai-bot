@@ -29,7 +29,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Fitur
 
-- `9f5bbd7` Keempat prompt AI dibuka dengan peran trader atau analis trading profesional berpengalaman yang disiplin menjaga risiko, dan kata "paper" dihapus. Berlaku untuk akun AI dan AI Perencana, tanpa replay; aturan dan format jawaban tidak berubah. Detail: [spec tembus volume §4.4](superpowers/specs/2027-01-01-tembus-volume-design.md). Deploy: belum
+- `9f5bbd7`, `2f5b7b1` Keempat prompt AI dibuka dengan peran trader atau analis trading profesional berpengalaman yang disiplin menjaga risiko, dan kata "paper" dihapus. Berlaku untuk akun AI dan AI Perencana, tanpa replay; aturan dan format jawaban tidak berubah. Detail: [spec tembus volume §4.4](superpowers/specs/2027-01-01-tembus-volume-design.md). Deploy: belum
 - `f9ce59c` Tombol **Mulai versi baru** untuk AI Perencana di Setting: berhenti total −10R dan rapornya dihitung lagi dari nol, trade lama tetap tersimpan, dan Performa menampilkan hasil per versi. Saldo, Daily Brake, dan akun lain tidak berubah. Detail: [versi baru](superpowers/specs/2027-01-01-versi-baru-perencana-design.md). Deploy: VPS sejak 2027-01-01 11:04 WIB
 
 ## 2026-12-31
