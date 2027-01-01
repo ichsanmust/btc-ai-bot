@@ -11,7 +11,7 @@ from sqlalchemy import func
 from bot import planner_versions, risk_guard
 from bot.broker import BrokerEvent, entry_ref
 from bot.engine import breakout, scenario
-from bot.engine.ai_runner import AIRunner, _atr_ok, _guard_text
+from bot.engine.ai_runner import AIRunner, _atr_ok, _guard_text, exit_text
 from bot.engine.breakout import Breakout
 from bot.engine.scenario import (
     ARMED, DROPPED, ENTERED, EXPIRED, INVALID, LIVE, REJECTED, REPLACED, Scenario, confirmed, on_missed_minute, on_price,
@@ -617,7 +617,7 @@ class PlannerRunner(AIRunner):
                 at = self.market.range_24h(t.filled_ts, entry_ref(t))
                 recent[t.side].append({
                     "closed_minutes_ago": (now - t.closed_ts) // 60, "entry": round(entry_ref(t), 1),
-                    "r": None if t.r_multiple is None else round(t.r_multiple, 2), "exit_reason": t.exit_reason,
+                    "r": None if t.r_multiple is None else round(t.r_multiple, 2), "exit_reason": exit_text(t),
                     "entry_position_pct": at and at["position_pct"]})
         status = self._status(now, CATEGORY)
         del status["last_trades"]
