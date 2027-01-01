@@ -1,0 +1,135 @@
+# Akun Lonjakan terpisah dari AI Perencana
+
+Status: Draft, menunggu persetujuan pemilik
+
+## 1. Kenapa
+
+AI Perencana (AIP) hanya boleh punya satu posisi. Selama posisi ikut lonjakan (`SPIKE`) atau ikut tembus volume kuat (`VOLUME`) terbuka, AIP tidak menulis rencana, jadi peluang lain terlewat. Pemilik ingin AIP tetap lincah.
+
+**Berhasil bila:** AIP tetap menulis dan memasuki skenario saat posisi lonjakan terbuka, hasil skenario AI dan hasil aturan kode bisa dinilai terpisah, dan risiko dua posisi bersamaan dibatasi kode.
+
+**Tidak termasuk:** perubahan syarat masuk, SL, dan trailing `SPIKE` dan `VOLUME`; perubahan prompt AI; akun AI, T1, dan T1-LONG; order asli di MEXC.
+
+## 2. Pilihan yang dipertimbangkan
+
+| Pilihan | Kenapa dipilih atau tidak |
+|---|---|
+| **A. Akun paper terpisah (dipilih pemilik, 2 Jan 2027)** | Keduanya jalan bersamaan, hasilnya terpisah, dan cocok dengan rencana live satu sub-akun MEXC per strategi |
+| B. Dua posisi dalam satu akun | Seluruh kode menganggap satu akun satu posisi, dan di MEXC perlu mode hedge |
+| C. Tutup posisi lonjakan yang masih rugi setelah 8 jam | Waktu terhalang hanya turun dari 16% ke 13% |
+| D. Dibiarkan | Peluang tetap terlewat |
+
+## 3. Dasar pengukuran
+
+Skrip di `data/riset/` (tidak masuk git): `lonjakan_lama.py` dan `lonjakan_batas.py`. Candle 15 menit Binance spot, Agustus 2017 sampai 1 Jan 2027, satu posisi sekaligus, tanpa funding, volume minimal 3× (setara 2,5× di MEXC). Balik arah tidak dimodelkan.
+
+- **`SPIKE` saja:** sekitar 97 trade per tahun, rata-rata 14 jam, menahan akun 16% waktu.
+- **`SPIKE` dan `VOLUME`:** sekitar 122 trade per tahun, menahan akun **23% waktu**.
+
+| Biaya | Periode | Trade | R per trade | Drawdown | Kena −10R dalam 100 trade | Kena −15R | Kena −20R |
+|---|---|---|---|---|---|---|---|
+| Simulasi 0,04% per sisi | semua | 1.148 | +0,21 | 18,7R | 12% | 2% | 0% |
+| Simulasi | sejak 2024 | 422 | +0,11 | 17,3R | 19% | 1% | 0% |
+| API MEXC 0,10% per sisi | semua | 1.148 | +0,10 | 40,3R | 33% | 13% | 4% |
+| API MEXC | sejak 2024 | 422 | **−0,02** | 40,3R | 58% | 24% | 12% |
+
+Persentase "kena batas" dihitung dari setiap titik mulai yang mungkin, jadi sampelnya saling tumpang tindih. Yang belum diukur: apakah skenario AIP yang selama ini terhalang itu untung.
+
+## 4. Aturan
+
+### 4.1 Pembagian tugas
+
+| | AI Perencana (`AIP`) | Lonjakan (`SPK`, akun baru) |
+|---|---|---|
+| Entry | Skenario AI (`PLAN`) | `SPIKE` dan `VOLUME`, oleh kode |
+| Pengelolaan | Position Manager tiap 15 menit | Trailing stop tiap 5 menit, tanpa AI |
+| Saldo, Daily Brake, batas berhenti | Sendiri | Sendiri |
+
+- Syarat, jeda 4 jam per arah, SL 2× ATR, trailing 4× ATR, batas 72 jam, dan batas terlambat 3 menit dipindah tanpa diubah. Jeda yang sudah berjalan tetap berlaku.
+- Selama `SPK` punya posisi, AIP menulis rencana, masuk, dan mengelola posisi seperti biasa.
+- AIP tetap dilarang melawan lonjakan selama 4 jam, dan skenario yang menembus rentang 24 jam dengan volume lemah tetap ditolak.
+
+### 4.2 Urutan di setiap candle 15 menit
+
+1. Lonjakan, lalu tembus volume kuat, diperiksa untuk `SPK`.
+2. Skenario AIP yang melawan lonjakan baru diakhiri, seperti sekarang.
+3. Bila `SPK` baru masuk di candle ini, skenario AIP searah yang terkonfirmasi oleh candle yang sama diakhiri dan rencana baru diminta. Tujuannya supaya satu gerak tidak dibeli dua kali. Skenario yang belum terkonfirmasi tetap menunggu.
+4. Selain itu, konfirmasi skenario, pengelolaan posisi, atau rencana berjalan seperti biasa.
+
+### 4.3 Saat lonjakan melawan posisi yang terbuka
+
+- **Posisi skenario AIP melawan lonjakan:** ditutup (`SPIKE_FLIP`), lalu `SPK` masuk searah lonjakan. Seperti sekarang, AIP hanya ditutup bila `SPK` memang boleh masuk. Bila tidak boleh, misalnya karena batas harian, AIP tetap dikelola AI.
+- **Posisi `SPK` melawan lonjakan baru:** ditutup lalu berbalik, seperti sekarang.
+- **`VOLUME`** tidak pernah menutup posisi lain. Bila AIP punya posisi berlawanan, `SPK` tetap boleh masuk, jadi kedua akun bisa berlawanan arah.
+
+### 4.4 Batas risiko gabungan
+
+Risiko terbuka AIP dan `SPK` bersama maksimal **1,5R** (`COMBINED_RISK_R`), arah apa pun. 1R adalah Risiko per trade AI Perencana di Setting.
+
+- Risiko terbuka = rugi bila SL sekarang kena, dibagi `risk_usdt` trade itu. SL yang sudah di harga masuk atau lebih baik berarti 0.
+- Ukuran posisi baru = ukuran biasa × min(1, 1,5 − risiko terbuka akun satunya).
+- Contoh: `SPK` baru masuk (1R), jadi skenario AIP masuk dengan setengah ukuran. Setelah SL `SPK` sampai di harga masuk, skenario kembali ke ukuran penuh. Aturannya sama di arah sebaliknya.
+- R trade dihitung dari risikonya sendiri, jadi trade setengah ukuran tetap tercatat penuh dalam R. Audit dan Telegram menyebut bila ukurannya dikurangi.
+- `ADD` tidak dibatasi aturan ini, karena SL-nya langsung mengunci untung.
+
+### 4.5 Batas berhenti
+
+- **AIP:** tetap −10R per versi, tetapi hanya dari trade di akun AIP. Pengingat 30 trade skenario tidak berubah.
+- **`SPK`:** berhenti membuka posisi bila total R dalam periode paper berjalan mencapai **−15R** (`SPIKE_STOP_R`). Batas −10R terlalu sering tersentuh oleh ayunan wajar: 12% dibanding 2% per 100 trade dengan biaya simulasi. Dikabarkan sekali lewat Telegram; posisi terbuka tetap dijaga. Hitungannya mulai lagi saat periode paper baru.
+- **Daily Brake `SPK`** dihitung sendiri dengan angka AI Perencana: entry per hari, rugi berturut-turut, dan rugi harian.
+
+### 4.6 Saklar
+
+Setting baru `spike_enabled` ("Akun Lonjakan aktif"), bawaan **mati**. Saklar AI Perencana tidak lagi memengaruhi lonjakan. Lonjakan tetap diperiksa dan diikuti walau AI Perencana mati, begitu juga sebaliknya. Mematikan "Bot aktif" menghentikan entry keduanya; posisi terbuka tetap dijaga.
+
+### 4.7 Peralihan
+
+- Trade `SPIKE` dan `VOLUME` lama tetap milik AIP dan tidak dipindah, termasuk #44. Bila #44 masih terbuka saat deploy, trailing-nya tetap jalan di AIP sampai selesai.
+- Selama posisi lama seperti itu terbuka, `SPK` tidak masuk, kecuali lonjakan berlawanan: posisi lama ditutup dulu. AIP mulai membuat rencana lagi setelah posisi itu selesai.
+- Saldo awal `SPK` sama dengan saldo awal paper di Setting.
+
+**Urutan pemakaian (pemilik yang menekan):** deploy, tunggu #44 selesai, nyalakan Akun Lonjakan, lalu tekan **Mulai periode baru** sekali supaya kelima akun sejajar. Tombol itu menutup semua posisi, jadi bila ditekan sebelum #44 selesai, #44 ikut ditutup.
+
+## 5. Tampilan
+
+- **Dashboard:** kartu posisi, saldo, dan Daily Brake akun Lonjakan, dengan tutup manual dan pilihan akun di chart. Nama yang tampil: "Lonjakan".
+- **Performa:** kurva saldo `SPK` dan satu kartu hasil: total R terhadap −15R, serta jumlah trade dan rata-rata R dengan fee API MEXC untuk `SPIKE` dan `VOLUME`. Kartu AIP hanya menghitung skenario; trade lama jenis ini tetap tampil di versi lamanya.
+- **Audit, Proses, Telegram:** akun baru bisa disaring dan disebut namanya. Menu Proses tidak punya tahap AI untuk akun ini.
+- **Rapor keputusan:** rally atau crash yang ditangkap `SPK` dihitung tertangkap. Tanpa ini semuanya akan tampak terlewat.
+- Semua ukuran layar pemilik dicek dengan data contoh sebelum minta persetujuan merge.
+
+## 6. Kode
+
+| Bagian | File |
+|---|---|
+| Runner akun Lonjakan; `_follow`, sinyal, dan trailing dipindah dari `PlannerRunner` | `bot/engine/follow.py` (baru), `bot/engine/planner.py` |
+| Urutan langkah, pemulihan candle 1 menit, mulai bersama | `bot/engine/runner.py`, `bot/__main__.py` |
+| Batas risiko gabungan | `bot/risk_guard.py`, `bot/position_sizer.py` |
+| Akun, saklar, Daily Brake | `bot/db.py`, `bot/settings_store.py`, `bot/daily_brake.py` |
+| Hasil dan rapor | `bot/performance.py`, `bot/decision_report.py`, `bot/planner_versions.py` |
+| Web dan notifikasi | `bot/web/`, `bot/notifier.py`, `bot/guard_text.py` |
+| Daftar aturan | `bot/rules.py` |
+
+- Pemeriksaan batas, penutupan AIP, dan pembukaan `SPK` berjalan tanpa `await` di antaranya, seperti sekarang.
+- Struktur database tidak berubah. Baris akun `SPK` ditambahkan lewat file data di `database/update/`, karena bot sudah di VPS.
+- Logika uang dan risiko dikerjakan dan direview terpisah oleh opus.
+
+## 7. Pengujian
+
+1. **Test otomatis (TDD):** AIP masuk skenario saat `SPK` terbuka; candle yang sama tidak membuka dua posisi searah; lonjakan berlawanan menutup AIP hanya bila `SPK` boleh masuk; ukuran di risiko 0R, 0,5R, dan 1R; kedua batas berhenti terpisah; #44 lama tetap dijaga; restart dengan dua posisi terbuka; mulai bersama dengan lima akun.
+2. **Kesamaan perilaku:** untuk urutan candle yang sama, `SPK` menghasilkan entry, SL, dan trailing yang sama dengan kode sekarang selama AIP tidak punya posisi.
+3. Semua test lama lolos. Tidak ada backtest resmi baru, karena aturan masuk dan keluar tidak berubah.
+
+**Penilaian di paper:** `SPIKE` dan `VOLUME` masing-masing dilihat setelah 20 trade tertutup, dengan fee API MEXC. Dua puluh trade hanya pemeriksaan awal: galatnya sekitar 0,45R per trade.
+
+## 8. Risiko
+
+- **Lonjakan belum layak untuk uang asli.** Sejak 2024 hasilnya sekitar impas dengan fee API MEXC (−0,02R).
+- **Lebih banyak skenario belum tentu lebih untung.** Versi 1 AIP berakhir negatif, dan skenario yang dulu terhalang belum pernah diukur.
+- Dua posisi searah bisa rugi bersamaan, paling banyak sekitar 1,5R sebelum biaya dan slippage.
+- Panggilan AI bertambah selama posisi lonjakan terbuka, karena AIP tidak lagi diam.
+- Perubahannya menyentuh jalur masuk dan tutup posisi, jadi kesalahan bisa memengaruhi kedua akun.
+
+## 9. Rollback
+
+`git revert` commit-nya lalu restart. Sebelum itu posisi `SPK` harus ditutup, karena kode lama tidak menjaga akun tersebut. Trade dan baris akun `SPK` boleh tetap ada di database.
