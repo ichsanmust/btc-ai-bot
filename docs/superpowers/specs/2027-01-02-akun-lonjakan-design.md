@@ -64,25 +64,39 @@ Persentase kena batas tidak lagi dipakai sebagai aturan (§4.5), hanya gambaran 
 
 ### 4.4 Batas risiko gabungan
 
-Risiko terbuka AIP dan `SPK` bersama maksimal **1,5R** (`COMBINED_RISK_R`), arah apa pun. 1R adalah Risiko per trade AI Perencana di Setting.
+Risiko terbuka AIP dan `SPK` bersama dibatasi Setting **Risiko gabungan maks (%)** (`combined_risk_pct`, bawaan 1,5), arah apa pun.
 
-- Risiko terbuka = rugi bila SL sekarang kena, dibagi `risk_usdt` trade itu. SL yang sudah di harga masuk atau lebih baik berarti 0.
-- Ukuran posisi baru = ukuran biasa × min(1, 1,5 − risiko terbuka akun satunya).
-- Contoh: `SPK` baru masuk (1R), jadi skenario AIP masuk dengan setengah ukuran. Setelah SL `SPK` sampai di harga masuk, skenario kembali ke ukuran penuh. Aturannya sama di arah sebaliknya.
-- R trade dihitung dari risikonya sendiri, jadi trade setengah ukuran tetap tercatat penuh dalam R. Audit dan Telegram menyebut bila ukurannya dikurangi.
+- Risiko terbuka (%) = rugi bila SL sekarang kena, dibagi saldo akun itu. SL yang sudah di harga masuk atau lebih baik berarti 0.
+- Risiko posisi baru (%) = yang terkecil antara risiko per trade akun itu dan sisa batas gabungan. Bila sisanya di bawah 0,1%, entry ditolak (`combined_risk`).
+- Contoh dengan risiko 1% di kedua akun: `SPK` baru masuk (1%), jadi skenario AIP masuk dengan 0,5%. Setelah SL `SPK` sampai di harga masuk, skenario kembali ke 1%. Aturannya sama di arah sebaliknya.
+- Setting menolak nilai gabungan yang lebih kecil dari risiko per trade salah satu akun, supaya posisi pertama tidak ikut mengecil tanpa disadari.
+- R trade dihitung dari risikonya sendiri, jadi trade yang ukurannya dikurangi tetap tercatat penuh dalam R. Audit dan Telegram menyebut bila ukurannya dikurangi.
 - `ADD` tidak dibatasi aturan ini, karena SL-nya langsung mengunci untung.
 
 ### 4.5 Batas rugi: hanya Daily Brake (permintaan pemilik, 2 Jan 2027)
 
-- **Batas berhenti total −10R AIP dihapus**, dan `SPK` juga tidak punya batas total. Keduanya memakai cara akun AI: entry per hari, rugi berturut-turut, dan maks rugi harian (%). Dua angka pertama dari Setting AI Perencana; maks rugi harian (%) adalah Setting yang sama dengan akun AI. Semuanya dihitung sendiri per akun.
+- **Batas berhenti total −10R AIP dihapus**, dan `SPK` juga tidak punya batas total. Keduanya memakai cara akun AI: entry per hari, rugi berturut-turut, dan maks rugi harian (%). Dua angka pertama dari Setting masing-masing akun (§4.6); maks rugi harian (%) adalah Setting yang sama dengan akun AI. Semuanya dihitung sendiri per akun.
 - **Reset Daily Brake** di Dashboard mengulang hitungan harian kedua akun, seperti sekarang.
 - **Mulai versi baru** tidak lagi mengulang batas apa pun, hanya memisahkan hasil dan rapor. Tombol yang sama ditambahkan untuk `SPK`, dengan nomor versi sendiri. **Mulai periode baru** memulai versi baru di kedua akun yang versinya sudah punya trade.
 - **Peringatan tanpa berhenti:** Telegram mengabarkan sekali per versi saat totalnya mencapai −10R (`WARN_TOTAL_R`). Bot tetap membuka posisi. Ini usulan, supaya rugi yang menumpuk pelan-pelan tetap terlihat.
 - Pengingat 30 trade skenario AIP tidak berubah.
 
-### 4.6 Saklar
+### 4.6 Setting akun Lonjakan (permintaan pemilik, 2 Jan 2027)
 
-Setting baru `spike_enabled` ("Akun Lonjakan aktif"), bawaan **mati**. Saklar AI Perencana tidak lagi memengaruhi lonjakan. Lonjakan tetap diperiksa dan diikuti walau AI Perencana mati, begitu juga sebaliknya. Mematikan "Bot aktif" menghentikan entry keduanya; posisi terbuka tetap dijaga.
+Halaman Setting mendapat kartu **Lonjakan**, dengan susunan yang sama seperti kartu AI Perencana:
+
+| Setting | Nama | Bawaan | Rentang |
+|---|---|---|---|
+| Akun Lonjakan aktif | `spike_enabled` | mati | nyala atau mati |
+| Risiko per trade (%) | `spike_risk_pct` | 1 | 0,1 sampai 5 |
+| Maks entry per hari | `spike_max_entries` | 4 | sama dengan AI Perencana |
+| Maks rugi berturut-turut | `spike_max_losing_streak` | 3 | sama dengan AI Perencana |
+
+- Tombol **Mulai versi baru** akun Lonjakan ada di bagian versi, di sebelah milik AI Perencana.
+- **Risiko gabungan maks (%)** ada di bagian risiko bersama, rentang 0,1 sampai 10, karena berlaku untuk dua akun.
+- Maks rugi harian (%) dan maks leverage tetap Setting bersama semua akun AI.
+- Semua berlaku tanpa restart. Mengubah Setting AI Perencana tidak memengaruhi akun Lonjakan, dan sebaliknya. Lonjakan tetap diperiksa dan diikuti walau AI Perencana mati. Mematikan "Bot aktif" menghentikan entry keduanya; posisi terbuka tetap dijaga.
+- Syarat lonjakan, volume, SL, dan trailing tetap angka di kode, seperti sekarang. Nilainya tampil di menu Proses.
 
 ### 4.7 Peralihan
 
@@ -118,7 +132,7 @@ Setting baru `spike_enabled` ("Akun Lonjakan aktif"), bawaan **mati**. Saklar AI
 
 ## 7. Pengujian
 
-1. **Test otomatis (TDD):** AIP masuk skenario saat `SPK` terbuka; candle yang sama tidak membuka dua posisi searah; lonjakan berlawanan menutup AIP hanya bila `SPK` boleh masuk; ukuran di risiko 0R, 0,5R, dan 1R; entry tetap boleh saat total di bawah −10R, dengan satu peringatan per versi; Daily Brake terpisah per akun; #44 lama tetap dijaga; restart dengan dua posisi terbuka; mulai bersama dengan lima akun.
+1. **Test otomatis (TDD):** AIP masuk skenario saat `SPK` terbuka; candle yang sama tidak membuka dua posisi searah; lonjakan berlawanan menutup AIP hanya bila `SPK` boleh masuk; ukuran saat risiko terbuka akun satunya 0%, 0,5%, 1%, dan batasnya habis; Setting satu akun tidak memengaruhi akun lain; entry tetap boleh saat total di bawah −10R, dengan satu peringatan per versi; Daily Brake terpisah per akun; #44 lama tetap dijaga; restart dengan dua posisi terbuka; mulai bersama dengan lima akun.
 2. **Kesamaan perilaku:** untuk urutan candle yang sama, `SPK` menghasilkan entry, SL, dan trailing yang sama dengan kode sekarang selama AIP tidak punya posisi.
 3. Semua test lama lolos. Tidak ada backtest resmi baru, karena aturan masuk dan keluar tidak berubah.
 
@@ -129,7 +143,7 @@ Setting baru `spike_enabled` ("Akun Lonjakan aktif"), bawaan **mati**. Saklar AI
 - **Tidak ada lagi yang menghentikan rugi jangka panjang secara otomatis.** Daily Brake mulai dari nol setiap hari, jadi beberapa hari buruk bisa terus menumpuk sampai pemilik mematikannya. Di data lama, drawdown lonjakan dan tembus volume mencapai 18,7R dengan biaya simulasi dan 40,3R dengan fee API. Batas total perlu dibahas lagi sebelum uang asli.
 - **Lonjakan belum layak untuk uang asli.** Sejak 2024 hasilnya sekitar impas dengan fee API MEXC (−0,02R).
 - **Lebih banyak skenario belum tentu lebih untung.** Versi 1 AIP berakhir negatif, dan skenario yang dulu terhalang belum pernah diukur.
-- Dua posisi searah bisa rugi bersamaan, paling banyak sekitar 1,5R sebelum biaya dan slippage.
+- Dua posisi searah bisa rugi bersamaan, paling banyak sebesar Risiko gabungan maks (bawaan 1,5% saldo) sebelum biaya dan slippage.
 - Panggilan AI bertambah selama posisi lonjakan terbuka, karena AIP tidak lagi diam.
 - Perubahannya menyentuh jalur masuk dan tutup posisi, jadi kesalahan bisa memengaruhi kedua akun.
 
