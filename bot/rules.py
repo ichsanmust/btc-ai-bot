@@ -273,7 +273,7 @@ RULES: tuple[Rule, ...] = (
           f"Hanya untuk halaman Performa, tidak memengaruhi trading. Skenario yang dibuang dinilai seolah tetap berlaku, dan "
           f"dibandingkan dengan aturan tanpa AI di support dan resistance terdekat. Rally dan crash dinilai "
           f"{_num(decision_report.MOVE_WAIT_S / 3600)} jam setelah terdeteksi. Disimpulkan setelah "
-          f"{decision_report.MIN_RESULTS} hasil per kelompok."),
+          f"{decision_report.MIN_RESULTS} hasil per kelompok. Dihitung per versi AI Perencana: skenario ikut versi yang menulisnya."),
     _code("plan_target_rr", PLAN, "Target R:R untuk AI", lambda: f"Min R:R ditambah {_num(planner.TARGET_RR_MARGIN)}",
           "AI diminta menulis TP sedikit lebih jauh dari batas, karena harga masuk bisa bergeser dari harga konfirmasi.",
           covers=("planner.TARGET_RR_MARGIN",)),

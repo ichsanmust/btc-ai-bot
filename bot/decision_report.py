@@ -487,8 +487,25 @@ def _one_at_a_time(rows: list[ReportTrade]) -> list[ReportTrade]:
     return out
 
 
-def summary(session) -> dict:
+def by_version(session) -> list[dict]:
+    """One report per AI Perencana version, newest first. A scenario belongs to the version that wrote it."""
+    starts = planner_versions.starts(session)
+    scenarios = session.query(PlanScenario.id, PlanScenario.ts, PlanScenario.state).all()
+    written = {i: ts for i, ts, _ in scenarios}
     rows = session.query(ReportTrade).all()
+    moves = session.query(ReportMove).order_by(ReportMove.ts.desc(), ReportMove.id.desc()).all()
+    r_of = dict(session.query(Trade.id, Trade.r_multiple).filter(Trade.id.in_([m.trade_id for m in moves if m.trade_id])))
+
+    def of(ts: int) -> int:
+        return planner_versions.start_at(starts, ts)
+    return [{"version": n, "since": start or None}
+            | _summary([r for r in rows if of(written.get(r.scenario_id, r.ts)) == start],
+                       sum(state not in LIVE and of(ts) == start for _, ts, state in scenarios),
+                       [m for m in moves if of(m.ts) == start], r_of)
+            for n, start in reversed(list(enumerate(starts, 1)))]
+
+
+def _summary(rows: list[ReportTrade], ended: int, moves: list[ReportMove], r_of: dict) -> dict:
     groups = {}
     done = {k: [r for r in rows if r.source == k and r.r is not None] for k in (ENTERED, SKIPPED, BASELINE)}
     # ditulis ulang AI lalu versi barunya masuk: gerak yang sama, sudah dihitung di ENTERED
@@ -498,14 +515,11 @@ def summary(session) -> dict:
         mine = done[source]
         st = compute_stats([r.r for r in (_one_at_a_time(mine) if source == SKIPPED else mine)])
         groups[source] = {"trades": st.trades, "win_rate": st.win_rate, "avg_r": st.avg_r if st.trades else None}
-    ended = session.query(PlanScenario.id).filter(PlanScenario.state.notin_(LIVE)).count()
     ai, base = groups[ENTERED], groups[BASELINE]
     few = min(ai["trades"], base["trades"]) < MIN_RESULTS
-    moves = session.query(ReportMove).order_by(ReportMove.ts.desc(), ReportMove.id.desc()).all()
     slow = [m for m in moves if m.kind == SLOW]
     moves = [m for m in moves if m.kind == SLOW or not any(  # awal dari gerak panjang yang sama
         x.side == m.side and x.start_ts <= m.ts <= x.ts for x in slow)]
-    r_of = dict(session.query(Trade.id, Trade.r_multiple).filter(Trade.id.in_([m.trade_id for m in moves if m.trade_id])))
     return {
         "verdict": "few" if few else "better" if ai["avg_r"] > base["avg_r"] else "worse",
         "min_results": MIN_RESULTS, "groups": groups,
