@@ -8,7 +8,7 @@ Entry adalah titik lemah AI Perencana (AIP): per 1 Jan 2027 hasilnya −6,83R da
 
 **Berhasil bila:** tembus bervolume kuat diikuti tanpa menunggu AI, tembus bervolume lemah tidak lagi dimasuki, dan hasil setiap jenis entry bisa dinilai terpisah.
 
-**Tidak termasuk:** perubahan pada akun AI (prompt, data, dan aturannya tetap), T1 dan T1-LONG, trailing dan SL aturan lonjakan, serta Setting risiko. CVD dan DSS tidak menjadi aturan kode.
+**Tidak termasuk:** perubahan data dan aturan akun AI (prompt-nya hanya berubah di §4.4 dan §4.5), T1 dan T1-LONG, trailing dan SL aturan lonjakan, serta Setting risiko. CVD dan DSS tidak menjadi aturan kode.
 
 ## 2. Pilihan yang dipertimbangkan
 
@@ -74,7 +74,20 @@ Perubahan prompt:
 - **Rencana:** arti setiap nilai; delta dan DSS adalah latar, bukan sinyal arah; tembus bervolume kuat dimasuki kode sendiri dan tembus bervolume lemah ditolak kode, jadi skenario AI sebaiknya menunggu di dalam rentang. Contoh bentuk Breakout dan kalimat "Breakout tetap boleh" disesuaikan supaya tidak bertentangan.
 - **Position Manager AIP:** arti setiap nilai, dan satu nilai saja bukan alasan menutup posisi.
 
-Prompt Entry Agent dan Position Manager akun AI tidak berubah, dijaga test.
+Prompt Entry Agent dan Position Manager akun AI tidak menerima `flow`, dijaga test.
+
+### 4.4 Kalimat pembuka semua prompt (permintaan pemilik, 1 Jan 2027)
+
+Keempat prompt, termasuk milik akun AI, dibuka dengan peran trader atau analis trading profesional berpengalaman yang disiplin menjaga risiko. Kata "paper" dihapus. Aturan dan format jawaban tidak berubah. Dikerjakan lebih dulu sebagai commit terpisah, tanpa replay.
+
+### 4.5 Aturan akurasi di semua prompt (disetujui pemilik, 1 Jan 2027)
+
+Dua instruksi ditambahkan ke bagian bersama keempat prompt, termasuk milik akun AI:
+
+1. Angka yang disebut di `reason` dikutip persis dari data yang dikirim. Angka yang tidak ada di data tidak ditebak.
+2. Sebelum menjawab, AI mengecek ulang arah dan jarak setiap SL, TP, dan level skenario yang ditulisnya terhadap harga sekarang atau harga masuknya.
+
+Kewajiban menyebut level dasar SL tidak dimasukkan, karena gagal di replay 24 Des 2026 (−0,32R dan −0,37R per trade). Pengaruh dua instruksi ini belum diukur. Salah baca angka dipantau di paper.
 
 ## 5. Mulai bersama
 
@@ -116,7 +129,7 @@ Tombol **Mulai periode baru** di Setting diperluas. Konfirmasinya menampilkan se
 
 ## 7. Pengujian
 
-1. **Test otomatis (TDD)** untuk setiap aturan, termasuk data kosong, candle berlubang, jeda bersama lonjakan, prompt akun AI yang tetap, dan transaksi mulai bersama yang gagal di tengah.
+1. **Test otomatis (TDD)** untuk setiap aturan, termasuk data kosong, candle berlubang, jeda bersama lonjakan, prompt akun AI yang tidak memuat `flow`, dan transaksi mulai bersama yang gagal di tengah.
 2. **Uji resmi `bot.backtest`** untuk aturan 4.1 di data Binance 2020–2025 dengan ambang 3x. Ditulis PF dan R per trade IS dan OOS, dengan biaya simulasi dan biaya API. Lolos bila R per trade di atas 0 di IS dan OOS dengan biaya simulasi. Datanya sudah pernah dilihat, jadi uji ini memeriksa kebenaran kode, bukan bukti baru. Bila tidak lolos, pekerjaan berhenti dan pemilik diberi tahu.
 3. **Paper:** aturan 4.2 dan ringkasan langsung diuji di paper, tanpa replay AI.
 4. **Akses Binance dari VPS** dicek setelah pemilik memberi izin. Bila tidak bisa, delta kosong dan bagian lain tetap dipakai.
@@ -129,6 +142,7 @@ Tombol **Mulai periode baru** di Setting diperluas. Konfirmasinya menampilkan se
 - Sinyal hanya naik dari sekitar 8 menjadi 10 per bulan, jadi 20 trade `VOLUME` bisa butuh lebih dari setengah tahun.
 - Volume MEXC baru dibandingkan selama 400 hari. Di data itu volume MEXC ≥ 2x menghasilkan −0,02R dan ≥ 3x +0,25R (64 trade, galat 0,25).
 - Selama posisi `SPIKE` atau `VOLUME` terbuka, AIP tidak menulis rencana.
+- Kalimat pembuka dan aturan akurasi di prompt akun AI ikut berubah tanpa replay. Pengaruhnya belum diukur, dan AI bisa menjadi lebih percaya diri untuk masuk posisi.
 - Dua aturan dan ringkasan aktif bersamaan, jadi perubahan hasil skenario AI tidak bisa dikaitkan ke satu penyebab saja.
 
 ## 9. Rollback
