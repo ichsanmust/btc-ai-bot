@@ -1,6 +1,6 @@
 # AI Perencana: ikut tembus dengan volume kuat, ringkasan volume, CVD, dan DSS, serta mulai bersama
 
-Status: Selesai 2027-01-01 (`ec51b18`..`ae72cf3`); belum di-deploy
+Status: Selesai 2027-01-01 (`ec51b18`..`ae72cf3`); di VPS sejak 1 Jan 12:05
 
 ## 1. Kenapa
 
@@ -134,7 +134,7 @@ Tombol **Mulai periode baru** di Setting diperluas. Konfirmasinya menampilkan se
 2. **Uji resmi `bot.backtest`** untuk aturan 4.1 di data Binance 2020–2025 dengan ambang 3x. Ditulis PF dan R per trade IS dan OOS, dengan biaya simulasi dan biaya API. Lolos bila R per trade di atas 0 di IS dan OOS dengan biaya simulasi. Datanya sudah pernah dilihat, jadi uji ini memeriksa kebenaran kode, bukan bukti baru. Bila tidak lolos, pekerjaan berhenti dan pemilik diberi tahu.
    Hasil 2027-01-01: **lolos**. IS 384 trade, PF 1,49, +0,278R; OOS 229 trade, PF 1,36, +0,199R. Dengan fee API MEXC OOS PF 1,16, +0,097R, drawdown 17,3R.
 3. **Paper:** aturan 4.2 dan ringkasan langsung diuji di paper, tanpa replay AI.
-4. **Akses Binance dari VPS** dicek setelah pemilik memberi izin. Bila tidak bisa, delta kosong dan bagian lain tetap dipakai.
+4. **Akses Binance dari VPS** dicek setelah pemilik memberi izin. Bila tidak bisa, delta kosong dan bagian lain tetap dipakai. Hasil 2027-01-01: bisa dibuka, 96 candle 15 menit terbaca.
 
 **Penilaian di paper:** skenario AI dinilai setelah 30 trade tertutup seperti sekarang. `VOLUME` dinilai setelah 20 trade tertutup: dilanjutkan bila R per trade dengan biaya API di atas 0. Batas berhenti total −10R menghitung semuanya.
 

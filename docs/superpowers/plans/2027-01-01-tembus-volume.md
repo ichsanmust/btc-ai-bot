@@ -1,6 +1,6 @@
 # Tembus volume, ringkasan flow, dan mulai bersama: rencana pengerjaan
 
-Status: Selesai 2027-01-01 (`ec51b18`..`ae72cf3`); belum di-deploy
+Status: Selesai 2027-01-01 (`ec51b18`..`ae72cf3`); di VPS sejak 1 Jan 12:05
 
 > **Untuk pelaksana:** dikerjakan langsung di sesi utama (superpowers:executing-plans), karena semua task sulit berlabel opus dan sesi utama memakai Opus. Review terpisah (opus) di akhir.
 
