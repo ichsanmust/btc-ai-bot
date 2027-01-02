@@ -36,6 +36,7 @@ Pesan Telegram dari VPS: putus 07.14, pulih 07.14, putus 07.14, pulih 07.16.
 - CPU seluruh VPS naik dari 14,7% ke 29,1% dari dua inti dibanding 10 menit sebelumnya. Tambahannya sekitar 170 detik kerja satu inti, setara satu inti penuh selama hampir 3 menit. Bot memproses harga di satu inti saja.
 - Perkiraan kasar: bot rata-rata memakai 24% satu inti pada sekitar 5 transaksi per detik, jadi batasnya kira-kira 20 transaksi per detik. Laju 5 per detik diukur dari laptop, dan CPU bot juga mencakup pekerjaan lain.
 - Simulasi dengan biaya dari laptop: kalau VPS 6x lebih lambat, hasilnya putus 07.14.50 dan pulih 07.16.05.
+- Pengamatan pemilik: setiap pasar ramai dengan lonjakan volume besar, notifikasi putus-nyambung muncul dan halaman web ikut lambat. Halaman web berjalan di proses yang sama dengan pemrosesan harga (B11).
 
 **Yang belum bisa dipisahkan:** MEXC bisa saja ikut telat mengirim transaksi. Log tidak mencatat selisih jam transaksi dan jam terima. Untuk memastikannya lain kali, catat selisih itu (bagian dari L20).
 
