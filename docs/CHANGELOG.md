@@ -29,6 +29,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Perbaikan bug
 
+- `a530517`, `b140840` Bot tidak lagi ketinggalan harga saat pasar ramai: posisi aktif disimpan di memori, jadi database tidak dibaca di setiap transaksi MEXC. Harga yang telat lebih dari 15 detik dikenali: keputusan menunggu, SL dan TP tetap diperiksa. Telegram membedakan telat dan putus, tanpa bolak-balik. Detail: [harga-telat-saat-ramai](superpowers/fixes/2027-01-02-harga-telat-saat-ramai.md). Deploy: belum
 - `778b910` SL yang berakhir untung ditulis "SL untung" pada data trade terakhir untuk AI, tidak lagi "SL" saja. AI Perencana pernah mengira trade #42 (+1,47R) rugi lalu menghapus skenario SHORT. Berlaku untuk akun AI dan AI Perencana, tanpa replay; aturan dan instruksi prompt tidak berubah. Detail: [label-sl-untung](superpowers/fixes/2027-01-02-label-sl-untung.md). Deploy: VPS sejak 2027-01-02 05:06 WIB
 
 ### Fitur
@@ -41,7 +42,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Dokumen
 
-- Pemeriksaan bug kedua dicatat di [`bug.md`](../bug.md): 10 temuan logika dan 7 temuan backend, termasuk pesan "data harga putus" 2 Jan 07.14. Belum ada yang diperbaiki.
+- Pemeriksaan bug kedua dicatat di [`bug.md`](../bug.md): 10 temuan logika dan 7 temuan backend, termasuk pesan "data harga putus" 2 Jan 07.14.
 - Rancangan akun Lonjakan terpisah dari AI Perencana, disetujui 2 Jan 2027. Detail: [design](superpowers/specs/2027-01-02-akun-lonjakan-design.md)
 
 ## 2027-01-01

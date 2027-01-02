@@ -211,8 +211,8 @@ RULES: tuple[Rule, ...] = (
           "harga selama putus itu diperiksa dulu, lalu AI ditanya ulang dengan data baru.", reasons=("price_gap",)),
     _code("late_price", GUARD, "Harga telat", lambda: f"keputusan ditahan di atas {feed.FEED_LATE_S} detik",
           "Saat transaksi MEXC terlalu ramai, harga bisa sampai terlambat. Entry, perubahan SL, dan tombol manual menunggu "
-          "sampai harga terkini. SL dan TP tetap diperiksa berurutan. Bila telatnya lebih dari 1 menit, jawaban AI yang "
-          "sedang ditunggu dibatalkan seperti saat harga putus.", covers=("feed.FEED_LATE_S",)),
+          "sampai harga terkini. SL dan TP tetap diperiksa berurutan. AI tidak ditanya dari harga yang telat. Bila telatnya "
+          "lebih dari 1 menit atau berlangsung lebih dari 1 menit, jawaban AI yang tertahan dibatalkan.", covers=("feed.FEED_LATE_S",)),
     _code("valid_data", GUARD, "Angka harus lengkap", lambda: "harga dan ATR tersedia",
           "Order atau perubahan SL ditolak bila angkanya tidak valid atau ATR 1 jam belum tersedia.",
           reasons=("invalid_number", "atr_unavailable")),
