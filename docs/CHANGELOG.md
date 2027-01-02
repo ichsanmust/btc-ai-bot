@@ -29,7 +29,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Perbaikan bug
 
-- `a530517`, `b140840` Bot tidak lagi ketinggalan harga saat pasar ramai: posisi aktif disimpan di memori, jadi database tidak dibaca di setiap transaksi MEXC. Harga yang telat lebih dari 15 detik dikenali: keputusan menunggu, SL dan TP tetap diperiksa. Telegram membedakan telat dan putus, tanpa bolak-balik. Detail: [harga-telat-saat-ramai](superpowers/fixes/2027-01-02-harga-telat-saat-ramai.md). Deploy: belum
+- `a530517`, `b140840` Bot tidak lagi ketinggalan harga saat pasar ramai: posisi aktif disimpan di memori, jadi database tidak dibaca di setiap transaksi MEXC. Harga yang telat lebih dari 15 detik dikenali: keputusan menunggu, SL dan TP tetap diperiksa. Telegram membedakan telat dan putus, tanpa bolak-balik. Detail: [harga-telat-saat-ramai](superpowers/fixes/2027-01-02-harga-telat-saat-ramai.md). Deploy: VPS sejak 2027-01-02 07:38 WIB
 - `778b910` SL yang berakhir untung ditulis "SL untung" pada data trade terakhir untuk AI, tidak lagi "SL" saja. AI Perencana pernah mengira trade #42 (+1,47R) rugi lalu menghapus skenario SHORT. Berlaku untuk akun AI dan AI Perencana, tanpa replay; aturan dan instruksi prompt tidak berubah. Detail: [label-sl-untung](superpowers/fixes/2027-01-02-label-sl-untung.md). Deploy: VPS sejak 2027-01-02 05:06 WIB
 
 ### Fitur

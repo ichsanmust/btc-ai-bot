@@ -1,6 +1,6 @@
 # Temuan bug dan rencana peningkatan
 
-Status: dari pemeriksaan kedua (2 Jan 2027), L19 dan L20 sudah diperbaiki di `main`, belum di-deploy. Yang lain baru dicatat. Temuan pertama (28 Des 2026) aktif di VPS, kecuali tiga yang sengaja belum dikerjakan.
+Status: dari pemeriksaan kedua (2 Jan 2027), L19 dan L20 aktif di VPS sejak 2 Jan 07:38, 15 temuan lain belum dikerjakan. Temuan pertama (28 Des 2026) aktif di VPS, kecuali tiga yang sengaja belum dikerjakan.
 
 Tanda bukti di setiap temuan:
 
@@ -9,9 +9,42 @@ Tanda bukti di setiap temuan:
 
 # Pemeriksaan kedua, 2 Jan 2027
 
-Diperiksa di commit `d1ed5d3`. Seluruh 1.498 test lolos, jadi temuan di bawah belum tertangkap test. Kode bot tidak diubah. Di VPS hanya log dan beban CPU 07.10-07.20 yang dibaca; database asli tidak dibuka.
+Diperiksa di commit `d1ed5d3`. Seluruh 1.498 test lolos, jadi temuan di bawah belum tertangkap test. Pemeriksaannya tidak mengubah kode bot. Di VPS hanya log dan beban CPU 07.10-07.20 yang dibaca; database asli tidak dibuka.
 
-## Kerjakan dulu
+## Resume per 2 Jan 2027, 07:45 WIB
+
+**Sudah diperbaiki (2)**, aktif di VPS sejak 2 Jan 07:38
+
+| ID | Isi | Hasil |
+|---|---|---|
+| L19 | Proses tiap transaksi MEXC berat | CPU bot di VPS turun dari rata-rata 27% ke 1,1% satu inti, pada sekitar 5 transaksi per detik |
+| L20 | Harga yang telat dianggap segar | Di atas 15 detik keputusan menunggu, SL dan TP tetap jalan. Telegram membedakan telat dan putus |
+
+Belum teruji di VPS saat volume melonjak. Detail: [harga-telat-saat-ramai](docs/superpowers/fixes/2027-01-02-harga-telat-saat-ramai.md).
+
+**Belum diperbaiki (15)**, menunggu keputusan pemilik
+
+| Urutan saran | ID | Isi | Kenapa di urutan ini |
+|---|---|---|---|
+| 1 | L21 | SL atau TP terlewat saat database gagal sebentar | Menyangkut uang, tanpa kabar |
+| 2 | B10 | Pesan Telegram yang gagal dibuang | Sudah terjadi di VPS 2 Jan 07.14.04 |
+| 3 | L22 | T1 masuk lagi setelah restart | Mengotori pembanding setiap kali deploy |
+| 4 | L23, L24 | "R jika ditahan" terlalu bagus atau gagal tersimpan | Hanya rapor, trading tidak terpengaruh |
+| 5 | B11, B12 | Halaman web menahan proses harga, indeks database kurang | Makin terasa saat data bertambah. B12 mengubah database |
+| 6 | L25, L26, L27, L28 | Pesan ukuran 0, pemulihan terlalu optimistis, lonjakan tanpa coba ulang, status Jadwal | Jarang atau dampaknya kecil |
+| 7 | B13, B14, B15, B16 | Query dan permintaan berulang, kode tidak terpakai, test lambat | Kerapian dan kecepatan |
+
+**Sengaja tidak dikerjakan**
+
+Dari pemeriksaan kedua belum ada yang diputuskan untuk dilewati. Yang masih berlaku dari pemeriksaan pertama:
+
+| ID | Isi | Alasan |
+|---|---|---|
+| L15 | Limit yang tidak terisi tetap memakai kuota entry harian | Setting sudah menuliskannya, dan melonggarkannya melemahkan aturan risiko |
+| B7, masa simpan prompt | Prompt AI disimpan selamanya | Menghapus data permanen, perlu keputusan pemilik |
+| Syarat uang asli | Biaya masuk hitungan risiko, batas penurunan total, batas margin | Tercatat di `docs/ringkasan-bot.md` §8, dikerjakan sebelum uang asli |
+
+## Urutan saat ditemukan
 
 | Urutan | ID | Masalah | Akibat |
 |---|---|---|---|

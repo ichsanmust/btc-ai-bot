@@ -1,6 +1,6 @@
 # Bot ketinggalan harga saat pasar ramai
 
-Status: Selesai, di-merge ke `main` 2 Jan 2027 (`a530517`, `b140840`), belum di-deploy
+Status: Aktif di VPS sejak 2027-01-02 07:38 WIB (`a530517`, `b140840`)
 
 ## Gejala
 
@@ -37,7 +37,8 @@ Porsi MEXC yang mungkin ikut telat mengirim data tidak bisa dipisahkan dari log 
 - Review terpisah menemukan 2 masalah penting dan 3 kecil di bagian harga telat, semuanya diperbaiki di `b140840`. Uji acak 150 trade: hasil exit sama persis dengan cara lama yang selalu membaca database.
 - Semua test: 1.527 lolos.
 - Biaya per transaksi setelah perbaikan: 0,06 ms saat sepi, 0,015 ms pada 80 transaksi per detik, dengan lima posisi terbuka (laptop, SQLite).
-- Belum diukur di VPS.
+- Di VPS setelah deploy: CPU bot 1,1% satu inti selama 50 detik, pada sekitar 5 transaksi per detik. Sebelumnya rata-rata 27% selama 82 menit. Log tanpa error.
+- Belum teruji di VPS saat volume melonjak.
 
 ## Batas
 
