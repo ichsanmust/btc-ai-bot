@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from anyio import to_thread
 from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -12,6 +13,7 @@ from starlette.datastructures import MutableHeaders
 from bot.auth import LoginLimiter, require_user
 from bot.web import api, ws
 
+WEB_THREADS = 5  # endpoint `def` yang jalan bersamaan
 STATIC = Path(__file__).resolve().parent / "static"
 PAGES = {"/": "index", "/audit": "audit", "/performance": "performance", "/settings": "settings", "/process": "process"}
 
@@ -68,6 +70,8 @@ def _page_route(name: str):
 def create_app(session_factory, runner, hub, feed, env) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # halaman web tidak boleh memakai semua koneksi database (15): pemrosesan harga akan ikut menunggu
+        to_thread.current_default_thread_limiter().total_tokens = WEB_THREADS
         if runner is not None:
             await runner.start()
         try:

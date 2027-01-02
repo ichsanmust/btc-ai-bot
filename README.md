@@ -56,7 +56,8 @@ Backup, file perubahan database, dan cara menjalankannya: [`database/README.md`]
 ## Tes
 
 ```bash
-.venv/bin/pytest -q
+.venv/bin/python scripts/test.py   # semua test, beberapa file sekaligus (sekitar 1 menit)
+.venv/bin/pytest -q                # semua test berurutan (sekitar 5 menit)
 ```
 
 Uji paritas T1 butuh `data/binance/`; tanpa data itu tes memberi pesan jelas.

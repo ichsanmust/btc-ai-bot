@@ -7,6 +7,8 @@ from __future__ import annotations
 import logging
 from dataclasses import asdict, dataclass
 
+from sqlalchemy import func
+
 from bot.broker import BrokerEvent, PaperBroker
 from bot.engine.ai_runner import _TRADE_FIELDS
 from bot.events import EventHub, activity
@@ -71,9 +73,12 @@ class T1Baseline:
         with session_factory() as s:
             raw = get_state(s, self.state_key)
             seen = get_state(s, self.seen_key)
+            last = s.query(func.max(Trade.created_ts)).filter(Trade.account == self.account).scalar()
         self._arm: Arm | None = Arm(**raw) if raw else None
         # candle 4 jam terakhir yang levelnya sudah dipasang atau dilepas: start ulang tidak memasangnya lagi
         self._seen: int | None = seen if seen is not None else self._arm.sig_ts if self._arm else None
+        if self._arm is not None and last is not None and last >= self._arm.sig_ts + STEP["Hour4"]:
+            self._arm = None  # bot mati tepat setelah order dari level ini tersimpan
 
     def armed(self) -> Arm | None:
         return self._arm

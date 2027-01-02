@@ -1131,3 +1131,17 @@ def test_kept_plans_reads_only_the_plans_it_needs(rig, sf):
         assert [p[0] for p in _plans_behind(s, [late, first_keep])] == [last.id, newer.id]
         assert set(kept_plans(s, [late, first_keep])) == {first_keep.id}
         assert kept_plans(s, []) == {}
+
+
+def test_web_reads_cannot_take_every_database_connection(rig):
+    """15 koneksi dipakai bersama pemrosesan harga, jadi halaman web hanya boleh memakai sebagian."""
+    from anyio import to_thread
+
+    from bot.web.app import WEB_THREADS
+
+    async def tokens():
+        return to_thread.current_default_thread_limiter().total_tokens
+
+    rig.runner.drain_timeout = 0.05
+    with rig.client as c:
+        assert c.portal.call(tokens) == WEB_THREADS <= 5

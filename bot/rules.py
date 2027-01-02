@@ -213,6 +213,10 @@ RULES: tuple[Rule, ...] = (
           "Saat transaksi MEXC terlalu ramai, harga bisa sampai terlambat. Entry, perubahan SL, dan tombol manual menunggu "
           "sampai harga terkini. SL dan TP tetap diperiksa berurutan. AI tidak ditanya dari harga yang telat. Bila telatnya "
           "lebih dari 1 menit atau berlangsung lebih dari 1 menit, jawaban AI yang tertahan dibatalkan.", covers=("feed.FEED_LATE_S",)),
+    _code("failed_price", GUARD, "Harga gagal diproses", lambda: f"SL dan order menunggu paling lama {feed.FAILED_HOLD_S} detik",
+          "Bila sebuah akun gagal memproses harga, misalnya database mati sebentar, masa itu diperiksa ulang dari candle "
+          "1 menit dengan SL dan TP yang lama. Perubahan SL otomatis, jawaban AI, entry di candle 15 menit, level T1 akun itu, dan "
+          "periode baru menunggu pemeriksaannya. Akun lain tetap jalan.", covers=("feed.FAILED_HOLD_S",)),
     _code("valid_data", GUARD, "Angka harus lengkap", lambda: "harga dan ATR tersedia",
           "Order atau perubahan SL ditolak bila angkanya tidak valid atau ATR 1 jam belum tersedia.",
           reasons=("invalid_number", "atr_unavailable")),
@@ -403,6 +407,7 @@ RULES: tuple[Rule, ...] = (
                    f"{_num(t1_baseline.T1_PARAMS['tp_r'])}R, maks "
                    f"{_num(t1_baseline.T1_PARAMS['max_hours'] / 24)} hari"),
           "T1 masuk saat harga menembus harga tertinggi atau terendah dari sejumlah candle 4 jam terakhir. "
+          "Setelah posisinya selesai, T1 menunggu candle 4 jam berikutnya, juga bila bot di-restart. "
           "Ini pembanding untuk hasil AI.", covers=("t1_baseline.T1_PARAMS",)),
     _code("t1_risk", T1, "Risiko per trade T1", lambda: f"{_num(t1_baseline.T1_RISK_PCT)}%",
           "T1 dan T1-LONG memakai risiko tetap ini, tidak mengikuti Setting Risiko per trade. Maks leverage, fee, dan "

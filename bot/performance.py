@@ -175,12 +175,13 @@ def _first_position(session: Session, t: Trade) -> tuple[float, float]:
 async def resolve_counterfactuals(session: Session, fetch_1m: Callable[[int, int], Awaitable[list[Candle]]],
                                   fees: FeeConfig, now: int,
                                   fetch_funding: Callable[[int, int], Awaitable[list[tuple[int, float]]]] | None = None,
-                                  ) -> int:
+                                  give_up_s: int | None = HOLD_GIVE_UP_S) -> int:
     """Each trade is saved by itself and no database connection is held while MEXC is asked. A failure is raised after the
-    other trades had their turn. Trades whose candles never came are left alone after HOLD_GIVE_UP_S."""
+    other trades had their turn. Trades whose candles never came are left alone after `give_up_s`
+    (None: never, for a replay that judges everything once at the end)."""
     rows = (session.query(Counterfactual, Trade).join(Trade, Trade.id == Counterfactual.trade_id)
             .filter(Counterfactual.resolved.is_(False), Trade.status == "CLOSED", Trade.fill_price.isnot(None),
-                    Trade.deadline_ts > now - HOLD_GIVE_UP_S).all())
+                    Trade.deadline_ts > (0 if give_up_s is None else now - give_up_s)).all())
     done, failed = 0, None
     for cf, t in rows:
         session.commit()

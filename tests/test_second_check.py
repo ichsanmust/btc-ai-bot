@@ -11,10 +11,10 @@ from bot.broker import PaperBroker
 from bot.engine import runner as runner_mod
 from bot.market.feed import StaleCandles
 from bot.market.types import Candle
-from bot.models import Counterfactual
+from bot.models import Counterfactual, Trade
 from bot.notifier import QueuedNotifier, fmt_filled
 from bot.performance import resolve_counterfactuals, simulate_hold
-from bot.settings_store import get_state
+from bot.settings_store import PeriodBlocked, get_state
 from tests.conftest import NOW
 from tests.test_price_gap import M, gap  # noqa: F401  (fixture)
 from tests.test_runner import FEES, PRICE, T0, FakeFeed, flat, make_runner, order, reload, wait_synced
@@ -71,6 +71,136 @@ async def test_an_account_that_keeps_failing_does_not_flood_mexc(gap):  # noqa: 
     assert 1 <= len(gap.feed.requests) <= 10  # bukan satu permintaan per harga
 
 
+def fail_once(gap, price, t):
+    """Satu harga gagal diproses akun AI karena database mati."""
+    async def run():
+        good = gap.broker.session_factory
+        gap.broker.session_factory = lambda: (_ for _ in ()).throw(RuntimeError("database mati"))
+        await gap.price(price, t)
+        gap.broker.session_factory = good
+    return run()
+
+
+SL_HIT = [Candle(M, PRICE, PRICE, PRICE, PRICE, 1.0), Candle(M + 60, PRICE, PRICE, 98_900, PRICE, 1.0)]
+
+
+@pytest.mark.parametrize("step", ["trail", "answer"])
+async def test_sl_is_not_moved_before_the_failed_price_is_checked(gap, step):  # noqa: F811
+    """SL yang digeser lebih dulu membuat candle 1 menitnya tidak bisa membuktikan SL lama tersentuh."""
+    t = gap.open()
+    await gap.price(PRICE, M + 60)
+    await fail_once(gap, 99_000.0, M + 61)
+    gap.feed.candles["Min1"] = SL_HIT
+
+    async def move(*a):
+        if gap.broker.active_trade() is not None:
+            gap.broker.set_sl(t.id, t.sl_current + 10, gap.t, actor="Trailing Stop")
+
+    async def answer():
+        await gap.r.ai.wait_price()
+        await move()
+
+    async def atr(now):
+        pass
+
+    gap.r.ai.on_hour_close, gap.r.market.refresh_atr = move, atr
+    task = asyncio.create_task(gap.r._hour_close(M + 62) if step == "trail" else answer())
+    for i in range(62, 80):
+        for _ in range(10):
+            await asyncio.sleep(0)
+        await gap.price(PRICE, M + i)
+        await wait_synced(gap.r)
+    await asyncio.wait_for(task, 1)
+    assert reload(gap.sf, t.id).exit_reason == "SL"
+
+
+async def test_t1_level_waits_for_the_failed_price(gap):  # noqa: F811
+    c = c4h(M // H4 * H4 - 60 * H4)
+    gap.feed.candles["Hour4"] = c
+    await gap.price(PRICE, M + 60)
+    armed = []
+    gap.r.t1.on_4h_close = lambda *a: armed.append(gap.r._unchecked("T1"))
+
+    async def broken(price, now):
+        raise RuntimeError("gagal")
+
+    good, gap.r.t1.on_tick = gap.r.t1.on_tick, broken
+    await gap.price(PRICE, M + 61)
+    gap.r.t1.on_tick = good
+    gap.feed.candles["Min1"] = flat("Min1", M, M + 200)
+    task = asyncio.create_task(gap.r._four_hour_step(M + 61))
+    for i in range(62, 80):
+        for _ in range(10):
+            await asyncio.sleep(0)
+        await gap.price(PRICE, M + i)
+        await wait_synced(gap.r)
+    await asyncio.wait_for(task, 1)
+    assert armed == [False]
+
+
+async def test_one_failing_account_does_not_hold_the_others(gap, monkeypatch):  # noqa: F811
+    """T1 gagal terus selama 1 jam: trailing Lonjakan tetap jalan, dan periode baru hanya ditolak di awal."""
+    trailed, blocked = [], 0
+
+    async def trail(now):
+        trailed.append(now)
+
+    async def quiet(price, now):
+        pass
+
+    async def broken(price, now):
+        raise RuntimeError("gagal terus")
+
+    eng = SimpleNamespace(on_5m_trail=trail, on_tick=quiet, account="SPK", gaps=0, label="Lonjakan")
+    monkeypatch.setattr(gap.r, "_pair", lambda: [(eng, gap.broker)])
+    gap.r.t1.on_tick = broken
+    gap.feed.candles["Min1"] = flat("Min1", M, M + 4000)
+    for i in range(3600):
+        await gap.price(PRICE, M + 60 + i)
+        await wait_synced(gap.r)
+        if i % 300 == 5:
+            await gap.r._five_min_step(M + 60 + i)
+            try:
+                gap.r.start_period(M + 60 + i, PRICE)
+            except PeriodBlocked:
+                blocked += 1
+    assert len(trailed) == 12 and blocked == 1
+
+
+async def test_own_steps_of_a_failing_account_are_not_held_forever(gap):  # noqa: F811
+    async def broken(price, now):
+        raise RuntimeError("gagal terus")
+
+    gap.r.ai.on_tick = broken
+    gap.feed.candles["Min1"] = flat("Min1", M, M + 600)
+    await gap.price(PRICE, M + 60)
+    task = asyncio.create_task(gap.r.ai.wait_price())
+    for i in range(61, 61 + runner_mod.FAILED_HOLD_S + 5):
+        await asyncio.sleep(0)
+        await gap.price(PRICE, M + i)
+        await wait_synced(gap.r)
+    await asyncio.wait_for(task, 1)
+
+
+async def test_failed_recovery_of_one_account_is_told_once(gap, monkeypatch):  # noqa: F811
+    async def broken(price, now):
+        raise RuntimeError("gagal terus")
+
+    def bad(*a, **kw):
+        raise RuntimeError("gagal terus")
+
+    other = SimpleNamespace(changed_ts=lambda: 0, replay_candle=bad)
+    eng = SimpleNamespace(on_tick=broken, account="AIP", gaps=0, label="AI Perencana", publish_position=lambda: None)
+    monkeypatch.setattr(gap.r, "_pair", lambda: [(eng, other)])
+    gap.r.t1.on_tick = broken
+    gap.feed.candles["Min1"] = flat("Min1", M, M + 900)
+    for i in range(600):
+        await gap.price(PRICE, M + 60 + i)
+        await wait_synced(gap.r)
+    assert len(gap.feed.requests) > 3
+    assert len([m for m in gap.notifier.sent if "pemulihan akun AI Perencana gagal" in m]) == 1
+
+
 # ---- L22: level T1 yang sudah terpakai tidak dipasang lagi ---------------------------------------
 def c4h(start, n=60):
     return [Candle(start + i * H4, PRICE, PRICE + 100, PRICE - 100, PRICE, 1.0) for i in range(n)]
@@ -108,6 +238,25 @@ async def test_t1_level_dropped_during_a_position_stays_dropped(t1, session_fact
     again = restart(t1, session_factory)
     again.on_4h_close(later, T0 + H4 + 60)
     assert again.armed() is None
+
+
+async def test_t1_level_is_used_even_when_the_bot_died_right_after_the_order(t1, session_factory):
+    c = c4h(T0 - 60 * H4)
+    t1.on_4h_close(c, T0)
+    hi = t1.armed().hi
+
+    def died(arm):
+        raise KeyboardInterrupt
+
+    t1._set_arm = died
+    with pytest.raises(KeyboardInterrupt):
+        await t1.on_tick(hi + 1, T0 + 10)
+    again = restart(t1, session_factory)
+    again.on_4h_close(c, T0 + 60)
+    await again.on_tick(hi - 10_000, T0 + 70)  # kena SL
+    await again.on_tick(hi + 1, T0 + 80)
+    with session_factory() as s:
+        assert s.query(Trade).count() == 1
 
 
 def test_unused_t1_level_survives_a_restart(t1, session_factory):
@@ -164,6 +313,17 @@ async def test_one_failed_fetch_keeps_the_others(session_factory, two_closed):
         await resolve_counterfactuals(s, fetch, FEES, NOW + 9000)
     with session_factory() as s:
         assert [s.get(Counterfactual, i).resolved for i in two_closed] == [False, True]
+
+
+async def test_replay_judges_old_trades_too(session_factory, two_closed):
+    """Replay menilai semuanya sekali di akhir jendela, jadi trade awal sudah berumur lebih dari 14 hari."""
+    async def fetch(a, b):
+        return flat("Min1", a // 60 * 60, b)
+
+    with session_factory() as s:
+        late = NOW + 40 * 86400
+        assert await resolve_counterfactuals(s, fetch, FEES, late) == 0
+        assert await resolve_counterfactuals(s, fetch, FEES, late, give_up_s=None) == 2
 
 
 async def test_no_connection_is_held_while_waiting_for_mexc(session_factory, two_closed):

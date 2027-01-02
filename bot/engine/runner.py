@@ -7,6 +7,7 @@ import logging
 import math
 import time
 from dataclasses import asdict, dataclass
+from functools import partial
 
 from sqlalchemy import text
 
@@ -27,7 +28,7 @@ from bot.market.context import (
     N_EMA, PLAN_15M, RANGE_15M, VOLUME_AVG_BARS, build_market_context, flow_summary, range_24h, with_15m,
 )
 from bot.market.feed import (
-    CLOCK_SLACK_S, FEED_LATE_S, STEP, TF, FeedStream, MarketFeed, check_fresh, closed_only, has_holes)
+    CLOCK_SLACK_S, FAILED_HOLD_S, FEED_LATE_S, STEP, TF, FeedStream, MarketFeed, check_fresh, closed_only, has_holes)
 from bot.market.flow import BinanceFlow
 from bot.market.indicators import atr_simple
 from bot.market.types import Candle, Funding
@@ -355,14 +356,18 @@ class BotRunner:
         self._blind_from: int | None = None  # sejak ini aliran transaksi putus dan candle 1 menitnya belum diperiksa
         self._blind_to = 0
         self._blind_next = 0  # percobaan berikutnya paling cepat (jam server)
+        self._failed_from: dict[str, int] = {}  # per akun: harga gagal diproses sejak ini dan candle-nya belum diperiksa
+        self._failing: set[str] = set()  # akun yang harga terakhirnya gagal diproses
+        self._hold_until: dict[str, int] = {}  # sampai kapan (jam server) langkah akun itu menunggu pemeriksaannya
+        self._broken_told: set[str] = set()  # akun yang gagal dipulihkan dan sudah dikabarkan
         self._tick_fails = 0  # pemeriksaan yang dijadwalkan sejak harga gagal diproses sebuah akun
         self._blind_fails = self._blind_holes = 0
         self._blind_since: int | None = None  # gagal sejak
         self._blind_told = self._blind_run = False
         self._held: list[tuple[float, int]] = []  # harga yang datang selama itu
-        self._waiters: list[asyncio.Future] = []  # langkah yang menunggu harga live berikutnya
-        for eng in self.ai_engines().values():
-            eng.wait_price, eng.price_late = self.wait_price, self._late
+        self._waiters: list[tuple[str | None, asyncio.Future]] = []  # langkah yang menunggu harga live berikutnya
+        for account, eng in self.ai_engines().items():
+            eng.wait_price, eng.price_late = partial(self.wait_price, account), self._late
         self._pub_ts = 0
         self._stopping = False
         self._stop_in_gap = False
@@ -530,7 +535,7 @@ class BotRunner:
         start a new paper period, and a new version of AI Perencana and of Lonjakan when the running one has
         trades. One transaction and no
         await, so no price or entry comes in between. PeriodBlocked: nothing changed."""
-        if self._blind_from is not None:
+        if self._blind_from is not None or any(map(self._unchecked, self._failed_from)):
             raise PeriodBlocked("harga yang terlewat masih diperiksa, coba lagi sebentar")
         ended, versions = [], {}
         with self.session_factory() as s:
@@ -585,8 +590,8 @@ class BotRunner:
         self._note_lag(now)
         if self._gap_task is None and self._price_ts and now - self._price_ts > FEED_STALE_S:
             self._start_gap(self._price_ts, GAP)
-        elif self._gap_task is None and self._blind_from is not None and _now() >= self._blind_next:
-            self._start_gap(self._blind_from, GAP, blind=True)
+        elif self._gap_task is None and (since := self._unchecked_since()) is not None and _now() >= self._blind_next:
+            self._start_gap(since, GAP, blind=True)
         if self._gap_task is not None:  # broker menunggu sampai celahnya diperiksa
             self._held.append((price, now))
         else:
@@ -606,6 +611,15 @@ class BotRunner:
         self._blind_from = last if self._blind_from is None else min(self._blind_from, last)
         self._blind_to = max(self._blind_to, now)
 
+    def _unchecked_since(self) -> int | None:
+        """Start of the earliest stretch whose 1m candles still have to be checked."""
+        return min((t for t in (self._blind_from, *self._failed_from.values()) if t is not None), default=None)
+
+    def _unchecked(self, account: str | None) -> bool:
+        """This account missed prices: a new SL or order now would hide that an old one was hit. Ends after
+        FAILED_HOLD_S, so an account that keeps failing does not stop its own steps or a new period for good."""
+        return account in self._failed_from and _now() < self._hold_until[account]
+
     async def _blind_failed(self, e: Exception) -> None:
         log.warning("blind stretch check failed: %s: %s", type(e).__name__, e)
         now = _now()
@@ -620,21 +634,26 @@ class BotRunner:
 
     def _blind_done(self, now: int) -> None:
         self._blind_from = None if now >= self._blind_to else now - CLOCK_SLACK_S
+        self._failed_from.clear()  # selama pemeriksaan tidak ada harga yang diproses
         self._blind_next = self._blind_fails = self._blind_holes = 0
         self._blind_since, self._blind_told = None, False
 
     async def _process_price(self, price: float, now: int) -> None:
         self._price_ts = max(self._price_ts, now)
         self._price_at = _now()
-        failed = False
+        failed = []
         for name, handler in (*((k, eng.on_tick) for k, eng in self.ai_engines().items()), *self._t1_ticks()):
             try:
                 await handler(price, now)
             except Exception:
                 log.exception("%s on_tick failed", name)
-                failed = True
+                failed.append(name)
+            else:
+                if name in self._failing:
+                    self._failing.discard(name)
+                    self._hold_until[name] = _now() + FAILED_HOLD_S
         if failed:
-            await self._price_failed(now)
+            self._price_failed(failed, now)
         elif self._tick_fails:  # sudah bisa lagi: periksa segera, tetapi tetap berjarak
             self._tick_fails = 0
             self._blind_next = min(self._blind_next, _now() + BLIND_RETRY_S[0])
@@ -642,15 +661,20 @@ class BotRunner:
             self._state_ts = now
             try:
                 with self.session_factory() as s:
-                    checked = now if self._blind_from is None else min(now, self._blind_from)
+                    checked = min(now, self._unchecked_since() or now)
                     set_state(s, "last_tick_ts", checked)  # restart: masa yang belum diperiksa ikut diputar ulang
             except Exception:
                 log.exception("last_tick_ts write failed")
 
-    async def _price_failed(self, now: int) -> None:
-        """An account could not process this price (the database was down, for example). Its 1m candle is checked later,
-        like a stretch the deal stream missed; ever later while prices keep failing, so MEXC is not asked at every price."""
-        await self.on_blind(now, now)
+    def _price_failed(self, accounts: list[str], now: int) -> None:
+        """These accounts could not process this price (the database was down, for example). Its 1m candle is checked
+        later, like a stretch the deal stream missed; ever later while prices keep failing, so MEXC is not asked at every
+        price. Until then their SL, orders and levels stay as they are, the other accounts go on."""
+        for name in accounts:
+            self._failed_from.setdefault(name, now - CLOCK_SLACK_S)
+            if name not in self._failing:
+                self._failing.add(name)
+                self._hold_until[name] = _now() + FAILED_HOLD_S
         if self._blind_next <= _now():
             self._blind_next = _now() + BLIND_RETRY_S[min(self._tick_fails, len(BLIND_RETRY_S) - 1)]
             self._tick_fails += 1
@@ -692,17 +716,22 @@ class BotRunner:
         for eng in self.ai_engines().values():
             eng.gaps, eng.gap_reason = eng.gaps + 1, "price_gap"
 
-    async def wait_price(self) -> bool:
-        """Wait for the next current price with every gap checked. Whatever changes an order, an SL or a T1 level
+    async def _checked(self, account: str) -> None:
+        """Right before a step that may change an SL, an order or a level: first the prices this account missed."""
+        if self._unchecked(account):
+            await self.wait_price(account)
+
+    async def wait_price(self, account: str | None = None) -> bool:
+        """Wait for the next current price with every gap checked, also what `account` failed to process. Whatever changes an order, an SL or a T1 level
         right after it can only be touched by later prices. False: no feed is running yet, nothing to wait for."""
         if self._stopping:
-            if self._may_apply():
+            if self._may_apply() and not self._unchecked(account):
                 return False
             raise asyncio.CancelledError  # shutdown mid-outage: the next start replays the gap first
         if self._gap_task is None and not self._price_at:
             return False
         fut = asyncio.get_running_loop().create_future()
-        self._waiters.append(fut)
+        self._waiters.append((account, fut))
         await fut
         return True
 
@@ -710,14 +739,22 @@ class BotRunner:
         return not self._stop_in_gap and self.synced()
 
     def _release(self, cancel: bool = False) -> None:
+        """Let the waiting steps go on, except those of an account with unchecked prices: they wait on, and are cancelled
+        at shutdown."""
         waiters, self._waiters = self._waiters, []
-        for fut in waiters:
-            if not fut.done():
-                fut.cancel() if cancel else fut.set_result(None)
+        for account, fut in waiters:
+            if fut.done():
+                continue
+            if cancel or (self._stopping and self._unchecked(account)):
+                fut.cancel()
+            elif self._unchecked(account):
+                self._waiters.append((account, fut))
+            else:
+                fut.set_result(None)
 
     def _start_gap(self, last: int | None, note: str, blind: bool = False) -> None:
-        if last is not None and self._blind_from is not None:
-            last = min(last, self._blind_from)
+        if last is not None:
+            last = min(last, self._unchecked_since() or last)
         self._blind_run = blind
         if not blind:  # harga REST tetap datang: jawaban AI yang sedang ditunggu masih berlaku
             self._void_answers()
@@ -836,7 +873,10 @@ class BotRunner:
                 self.hub.publish("activity", activity(actor, text_, ts, trade_id=trade_id, account=account))
                 trace_call(self.trace, "event", "order", text_.split("\n")[0], ts, account)
             for eng, _ in self._pair():
-                if eng.account in broken:
+                if eng.account not in broken:
+                    self._broken_told.discard(eng.account)
+                elif eng.account not in self._broken_told:  # sekali per gangguan
+                    self._broken_told.add(eng.account)
                     await self.notifier.send(fmt_error(f"pemulihan akun {eng.label} gagal, SL dan TP di jeda itu mungkin "
                                                        "terlewat"))
 
@@ -940,12 +980,15 @@ class BotRunner:
         boundary = now // H * H
         if self.planner is not None:
             try:  # sebelum akun AI, yang bisa menunggu jawaban lama
+                await self._checked(self.planner.account)
+                now = max(now, _now())
                 await self.planner.on_hour_trail(now)
             except Exception:
                 log.exception("AI Perencana trailing failed")
         t = self.ai_broker.active_trade() if only is not None else None
         if t is None or t.filled_ts is None or t.filled_ts < only:  # posisi dari jam ini belum waktunya dinilai
-            await self.ai.on_hour_close(now, self.price)
+            await self._checked(self.ai_broker.account)
+            await self.ai.on_hour_close(max(now, _now()), self.price)
         with self.session_factory() as s:  # terakhir: cek yang terputus oleh restart diulang
             if (get_state(s, HOUR_CHECKED) or 0) < boundary:
                 set_state(s, HOUR_CHECKED, boundary)
@@ -970,6 +1013,8 @@ class BotRunner:
         ok = True
         for eng in self._t1_engines():
             try:  # satu mesin gagal tidak boleh menahan arm mesin lain
+                if wait:
+                    await self._checked(eng.account)
                 eng.on_4h_close(c4h, now)
             except Exception:
                 log.exception("%s 4h close failed", eng.account)
@@ -986,6 +1031,8 @@ class BotRunner:
             await self.wait_price()  # pemeriksaan singkat atau harga telat, bukan harga yang putus
             now = max(now, _now())
         for eng, _ in self._pair() if self._blind_from is None else ():  # harga yang terlewat dicek dulu dengan SL lama
+            if self._unchecked(eng.account):
+                continue
             try:
                 await eng.on_5m_trail(now)
             except Exception:
@@ -1053,13 +1100,15 @@ class BotRunner:
         failed, accounts = None, set()
         if self.follow in due:
             try:
-                await self.follow.on_15m_close(now, self.price)
+                await self._checked(self.follow.account)
+                await self.follow.on_15m_close(max(now, _now()), self.price)
             except Exception as e:
                 failed = e
                 accounts.add(self.follow.account)
         if self.planner in due:
             try:
-                await self.planner.on_15m_close(c15, now, self.price)
+                await self._checked(self.planner.account)
+                await self.planner.on_15m_close(c15, max(now, _now()), self.price)
             except Exception:
                 self.failed_15m = accounts | {self.planner.account}
                 if failed is not None:
