@@ -1,6 +1,6 @@
 # SL terlewat saat database gagal, dan temuan lain pemeriksaan kedua
 
-Status: Diperbaiki di branch `fix/temuan-bug-2`, menunggu persetujuan merge; belum di-deploy (`67f7d91`, `8beb00c`, `3a7e73a`, `0baa5e9`)
+Status: Aktif di VPS sejak 2027-01-02 08:27 WIB (`67f7d91`, `8beb00c`, `3a7e73a`, `0baa5e9`)
 
 ## Gejala
 
@@ -39,7 +39,8 @@ Kegagalan dicatat di log, tetapi langkahnya dianggap selesai: harga ditandai sud
 - Setiap perbaikan perilaku punya test di `tests/test_second_check.py`.
 - Review terpisah menemukan 2 masalah penting, 1 sedang, dan 3 kecil pada perbaikan pertama, antara lain SL yang digeser sebelum pemeriksaan ulang menutupi SL lama yang tersentuh. Semuanya diperbaiki di `3a7e73a`. Review kedua menemukan 2 masalah sedang dan 4 kecil, antara lain pemulihan AI Perencana yang gagal dianggap selesai, dan Lonjakan menutup posisi AI Perencana sebelum SL-nya diperiksa. Semuanya diperbaiki di `0baa5e9`, dengan test, tanpa review ketiga.
 - Semua test: 1.579 lolos.
-- Belum teruji di VPS atau dengan MySQL yang benar-benar mati.
+- VPS setelah deploy: migrasi 0009 dan empat indeks terpasang, log tanpa error, langkah 15 menit pertama lewat, posisi T1 yang terbuka dilanjutkan, app lain tetap sehat.
+- Belum teruji dengan MySQL yang benar-benar mati.
 
 ## Batas
 

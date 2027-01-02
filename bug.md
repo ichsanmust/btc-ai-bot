@@ -11,7 +11,7 @@ Tanda bukti di setiap temuan:
 
 Diperiksa di commit `d1ed5d3`. Seluruh 1.498 test lolos, jadi temuan di bawah belum tertangkap test. Pemeriksaannya tidak mengubah kode bot. Di VPS hanya log dan beban CPU 07.10-07.20 yang dibaca; database asli tidak dibuka.
 
-## Resume per 2 Jan 2027, 08:15 WIB
+## Resume per 2 Jan 2027, 08:35 WIB
 
 **Aktif di VPS sejak 2 Jan 07:38 (2)**
 
@@ -22,7 +22,7 @@ Diperiksa di commit `d1ed5d3`. Seluruh 1.498 test lolos, jadi temuan di bawah be
 
 Belum teruji di VPS saat volume melonjak. Detail: [harga-telat-saat-ramai](docs/superpowers/fixes/2027-01-02-harga-telat-saat-ramai.md).
 
-**Diperbaiki di branch `fix/temuan-bug-2`, belum di-deploy (15 dan halaman Proses)**
+**Aktif di VPS sejak 2 Jan 08:27 (15 dan halaman Proses)**
 
 | ID | Isi | Hasil |
 |---|---|---|
