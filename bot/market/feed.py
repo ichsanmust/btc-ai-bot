@@ -27,6 +27,7 @@ WS_SILENT_S = 15  # no WS tick for this long -> REST poll even while "connected"
 DEAL_SILENT_S = 5  # no deal for this long -> the ticker's lastPrice counts as the price again
 BLIND_AFTER_S = 15  # tickers without any deal for this long: the deal channel is down, not a quiet market
 BLIND_EVERY_S = 5  # how often that is reported
+FEED_LATE_S = 15  # a price older than this is late: decisions wait, and an outage is not over yet
 CLOCK_SLACK_S = 5  # REST prices carry the server clock, deals the MEXC clock
 
 

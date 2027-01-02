@@ -19,7 +19,7 @@ from bot.engine.planner import PlannerRunner
 from bot.engine.scenario import CANDLE_S
 from bot.engine.breakout import Breakout, breakout
 from bot.engine.spike import BLOCK_S, COOLDOWN_S, N_15M, RecentSpike, recent_spike, spike_signal
-from bot.engine.trigger_watcher import HOUR_CATCH_UP_S
+from bot.engine.trigger_watcher import HOUR_CATCH_UP_S, PriceWindow
 from bot.engine.t1_baseline import T1Baseline
 from bot.events import EventHub, activity
 from bot.exits import CLOSE_KINDS
@@ -27,7 +27,7 @@ from bot.market.context import (
     N_EMA, PLAN_15M, RANGE_15M, VOLUME_AVG_BARS, build_market_context, flow_summary, range_24h, with_15m,
 )
 from bot.market.feed import (
-    CLOCK_SLACK_S, STEP, TF, FeedStream, MarketFeed, check_fresh, closed_only, has_holes)
+    CLOCK_SLACK_S, FEED_LATE_S, STEP, TF, FeedStream, MarketFeed, check_fresh, closed_only, has_holes)
 from bot.market.flow import BinanceFlow
 from bot.market.indicators import atr_simple
 from bot.market.types import Candle, Funding
@@ -56,6 +56,14 @@ N_ATR = 30  # ATR14(1h) needs 15 closed 1h candles
 OI_EVERY = 300
 OI_WINDOW = 4 * H
 FEED_STALE_S = 60
+LATE, STOPPED = "late", "stopped"
+FEED_TEXT = {
+    LATE: fmt_error("harga yang diproses bot telat lebih dari 1 menit\nSL dan TP tetap diperiksa berurutan, keputusan "
+                    "baru menunggu harga terkini"),
+    STOPPED: fmt_error("data harga putus lebih dari 1 menit"),
+    None: "Data harga pulih",
+}
+CLOCK_WINDOW_S = H  # selisih jam dinilai dari harga selama ini
 TICK_STATE_EVERY = 10
 DOWN = "Terjadi saat bot mati"
 GAP = "Terjadi saat data harga putus"
@@ -295,7 +303,11 @@ class BotRunner:
         self._loops: list[asyncio.Task] = []
         self._tasks: set[asyncio.Task] = set()  # background AI decisions (hour / 5m close)
         self._funding: Funding | None = None
-        self._feed_down = False
+        self._feed: str | None = None  # gangguan yang sudah dikabarkan: LATE atau STOPPED
+        self._cpu = (time.monotonic(), time.process_time())
+        self._lag = 0  # umur harga terakhir saat tiba, detik, di luar selisih jam
+        self._lags = PriceWindow(CLOCK_WINDOW_S)  # umur harga saat tiba; yang terkecil = selisih jam server dan MEXC
+        self._lag_told = False  # jawaban AI yang ditunggu sudah dibatalkan karena telatnya
         self._state_ts = 0
         self._price_ts = 0  # harga terakhir yang sudah diproses broker
         self._price_at = 0  # jam server saat harga itu diproses (jam MEXC bisa berbeda)
@@ -528,6 +540,7 @@ class BotRunner:
     # ---- market data -----------------------------------------------------
     async def on_price(self, price: float, now: int) -> None:
         self.price = price
+        self._note_lag(now)
         if self._gap_task is None and self._price_ts and now - self._price_ts > FEED_STALE_S:
             self._start_gap(self._price_ts, GAP)
         elif self._gap_task is None and self._blind_from is not None and _now() >= self._blind_next:
@@ -536,7 +549,8 @@ class BotRunner:
             self._held.append((price, now))
         else:
             await self._process_price(price, now)
-            self._release()
+            if self.synced():
+                self._release()
         if now >= self._pub_ts + 1:
             self._pub_ts = now
             self.hub.publish("tick", {"price": price, "ts": now})
@@ -589,11 +603,32 @@ class BotRunner:
 
     # ---- recovery --------------------------------------------------------
     def synced(self) -> bool:
-        """Prices are flowing and every gap has been checked: safe to arm levels and to ask the AI."""
-        return self._gap_task is None and (not self._price_at or _now() - self._price_at <= FEED_STALE_S)
+        """Current prices are flowing and every gap has been checked: safe to arm levels and to ask the AI."""
+        return self._gap_task is None and not self._late() and (not self._price_at or _now() - self._price_at <= FEED_STALE_S)
+
+    def _late(self) -> bool:
+        """Prices arrive, but old ones: more trades than the bot can process, or MEXC sends them late."""
+        return self._lag > FEED_LATE_S
+
+    def _clock_skew(self) -> int:
+        """How far the server clock runs ahead of MEXC: even the freshest price looks this old."""
+        lags = self._lags.extremes(0)
+        return int(max(0, lags[1][1])) if lags else 0
+
+    def _note_lag(self, ts: int) -> None:
+        at = _now()
+        self._lags.add(at, at - ts)
+        self._lag = at - ts - self._clock_skew()
+        if self._lag > FEED_STALE_S and not self._lag_told:  # sama lamanya dengan harga putus: jawaban AI sudah basi
+            self._void_answers()
+        self._lag_told = self._lag > (FEED_LATE_S if self._lag_told else FEED_STALE_S)
+
+    def _void_answers(self) -> None:
+        for eng in self.ai_engines().values():
+            eng.gaps, eng.gap_reason = eng.gaps + 1, "price_gap"
 
     async def wait_price(self) -> bool:
-        """Wait for the next live price with every gap checked. Whatever changes an order, an SL or a T1 level
+        """Wait for the next current price with every gap checked. Whatever changes an order, an SL or a T1 level
         right after it can only be touched by later prices. False: no feed is running yet, nothing to wait for."""
         if self._stopping:
             if self._may_apply():
@@ -620,8 +655,7 @@ class BotRunner:
             last = min(last, self._blind_from)
         self._blind_run = blind
         if not blind:  # harga REST tetap datang: jawaban AI yang sedang ditunggu masih berlaku
-            for eng in self.ai_engines().values():
-                eng.gaps, eng.gap_reason = eng.gaps + 1, "price_gap"
+            self._void_answers()
         self._gap_task = asyncio.create_task(self._fill_gap(last, note, blind))
 
     async def _fill_gap(self, last: int | None, note: str, blind: bool = False) -> None:
@@ -660,7 +694,7 @@ class BotRunner:
             self._price_ts = max(self._price_ts, now)
             self._price_at = _now()
             self._gap_task = None
-            if live:
+            if live and self.synced():
                 self._release()
         except Exception:
             log.exception("price gap handling failed")
@@ -881,9 +915,9 @@ class BotRunner:
         if self.price is None:
             return False
         if not self.synced():
-            if self._gap_task is None or not self._blind_run:
+            if not (self._blind_run if self._gap_task is not None else self._late()):
                 return False
-            await self.wait_price()  # pemeriksaan singkat, bukan harga yang putus
+            await self.wait_price()  # pemeriksaan singkat atau harga telat, bukan harga yang putus
             now = max(now, _now())
         for eng, _ in self._pair() if self._blind_from is None else ():  # harga yang terlewat dicek dulu dengan SL lama
             try:
@@ -1032,13 +1066,22 @@ class BotRunner:
                 log.info("funding %.6f applied at %d", f.rate, f.next_settle_ts)
 
     async def _feed_step(self, now: int) -> None:
-        last = max(self.stream.last_tick_ts, self.started_at or 0)
-        stale = now - last > FEED_STALE_S
-        if stale == self._feed_down:
+        age = now - max(self.stream.last_tick_ts, self.started_at or 0)
+        then, self._cpu = self._cpu, (time.monotonic(), time.process_time())
+        was = self._feed
+        if age > FEED_STALE_S:  # transaksi masih masuk tetapi jamnya lama: telat, bukan putus
+            state = LATE if now - self.stream.ws_tick_at <= FEED_LATE_S else STOPPED
+            if was == STOPPED:
+                state = STOPPED  # mengejar setelah putus: satu gangguan yang sama
+        else:  # belum pulih sebelum harganya benar-benar terkini, supaya pesannya tidak bolak-balik
+            state = was if age - self._clock_skew() > FEED_LATE_S else None
+        if state == was:
             return
-        self._feed_down = stale
-        msg = fmt_error("data harga putus lebih dari 1 menit") if stale else "Data harga pulih"
-        log.warning("Market Feed: %s", msg)
+        self._feed = state
+        msg = FEED_TEXT[state]
+        # CPU mendekati 100% berarti bot yang kalah cepat; rendah berarti MEXC atau jaringan yang telat
+        log.warning("Market Feed: %s (umur harga %d detik, CPU bot %.0f%%)", msg.split("\n")[0], age,
+                    100 * (self._cpu[1] - then[1]) / max(self._cpu[0] - then[0], 0.001))
         trace_call(self.trace, "event", "job", msg.split("\n")[0], now)
         self.hub.publish("status", self.health())
         await self.notifier.send(msg)
@@ -1097,4 +1140,4 @@ class BotRunner:
         age = _now() - last if last else None
         ok = db and self.loops_ok and age is not None and age <= FEED_STALE_S
         return {"status": "ok" if ok else "degraded", "db": db, "feed_connected": self.stream.connected,
-                "last_tick_age_s": age, "loops_ok": self.loops_ok}
+                "last_tick_age_s": age, "feed_late": self._feed == LATE, "loops_ok": self.loops_ok}

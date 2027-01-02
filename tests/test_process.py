@@ -9,6 +9,7 @@ from bot.broker import FeeConfig, PaperBroker
 from bot.config import Env
 from bot.engine.runner import JOBS
 from bot.engine.scenario import Scenario
+from bot.engine.trigger_watcher import ADVERSE_WINDOW_S, PriceWindow
 from bot.models import AIDecision, Trade
 from bot.process_log import ProcessLog, stages_of
 from bot.settings_store import save_settings, set_state
@@ -44,7 +45,9 @@ def make(now=T0, *, health=None, atr=500.0, ticks=(), trace=None, **kw):
     r.trace = trace or ProcessLog()
     r.started_at = now - 100
     r.market = SimpleNamespace(atr1h=lambda: atr)
-    r.ai._ticks = list(ticks)
+    r.ai._window = PriceWindow(ADVERSE_WINDOW_S)
+    for ts, p in sorted(ticks):
+        r.ai._window.add(ts, p)
     ok = {"status": "ok", "db": True, "feed_connected": True, "last_tick_age_s": 1, "loops_ok": True}
     r.health = lambda: ok | (health or {})
     return r
@@ -485,7 +488,7 @@ def test_planner_position_triggers_use_the_first_entry(session_factory):
     r, planner, broker = make_aip(session_factory, price=100_700.0)
     t = broker.open(order(), "PLAN", 24, T0 - 600, price=PRICE)
     broker.add(t.id, 100_600.0, 99_900.0, 2, 50_400.0, T0 - 300)
-    planner._ticks = [(T0 - 10, 101_000.0)]
+    planner._window.add(T0 - 10, 101_000.0)
     p = aip(session_factory, r)["position"]
     assert p["entry"] > t.fill_price == p["base_price"] and p["added_ts"] == T0 - 300
     assert [x["name"] for x in p["triggers"]] == ["Dekat stop loss", "Harga berbalik cepat"]

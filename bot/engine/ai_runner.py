@@ -13,7 +13,7 @@ from bot.daily_brake import brakes_block, load_day_state
 from bot.engine.trigger_watcher import (
     ADVERSE_WINDOW_S,
     EMERGENCY_MOVE, EMERGENCY_NEAR_SL, EMERGENCY_VOLUME, HOUR_CLOSE, STOP_HUNT,
-    adverse_move, emergency_allowed, near_sl, stop_hunt, volume_against, volume_spike,
+    PriceWindow, adverse_move, emergency_allowed, near_sl, stop_hunt, volume_against, volume_spike,
 )
 from bot.events import EventHub, activity
 from bot.exits import CLOSE_KINDS
@@ -106,7 +106,8 @@ class AIRunner:
         self.market = market
         self.env = env
         self.trace = trace if trace is not None else ProcessLog()
-        self._ticks: list[tuple[int, float]] = []
+        self._window = PriceWindow(ADVERSE_WINDOW_S)
+        self._reentry_minutes: tuple[int, int] | None = None  # (ts, setting), dibaca paling sering sekali per detik
         self._last_tick: tuple[int, float] | None = None  # (ts, price)
         self._last_emergency: tuple[int, int] | None = None  # (trade_id, ts)
         self._busy = asyncio.Lock()  # one agent decision at a time
@@ -149,21 +150,22 @@ class AIRunner:
         events = self.broker.on_tick(price, now)
         if events:
             await self._handle_events(events)
-        self._ticks.append((now, price))
-        self._ticks = [(ts, p) for ts, p in self._ticks if ts >= now - ADVERSE_WINDOW_S]
+        self._window.add(now, price)
         if self._busy.locked():
             return
         t = self.broker.active_trade()
         if t is not None and t.status == "OPEN":
-            recent = [x for x in self._ticks if x[0] >= t.filled_ts]  # harga sebelum posisi ada tidak dihitung
+            recent = self._window.extremes(t.filled_ts)  # harga sebelum posisi ada tidak dihitung
             if adverse_move(t.side, recent, price, self.market.atr1h()):
                 self._dispatch_emergency(t, EMERGENCY_MOVE, price, now)
             elif near_sl(t.side, entry_ref(t), t.sl_current, price):
                 self._dispatch_emergency(t, EMERGENCY_NEAR_SL, price, now)
         elif t is None and self._pending is not None and not self._pending["used"]:
             pr = self._pending
-            with self.session_factory() as s:
-                window = self._settings(s).reentry_window_minutes
+            if self._reentry_minutes is None or self._reentry_minutes[0] != now:
+                with self.session_factory() as s:
+                    self._reentry_minutes = (now, self._settings(s).reentry_window_minutes)
+            window = self._reentry_minutes[1]
             if stop_hunt(pr["side"], pr["sl_price"], pr["ts"], price, now, window):
                 self._set_pending(pr | {"used": True})
                 self._spawn(self._locked(self._try_entry("REENTRY", STOP_HUNT, price, now, sl_event=pr)))

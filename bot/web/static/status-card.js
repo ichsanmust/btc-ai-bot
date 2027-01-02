@@ -61,6 +61,7 @@ function problems(d, age) {
   if (view.error) bad.push(`Status gagal dimuat (${view.error})`);
   if (view.health && view.health.loops_ok === false) bad.push("Proses bot bermasalah, cek log");
   if (age == null) bad.push("Belum ada harga masuk");
+  else if (view.health && view.health.feed_late) bad.push(`Harga telat ${fmtCountdown(age)}, keputusan baru menunggu harga terkini`);
   else if (age > TICK_STALE_S) bad.push(`Data harga berhenti sejak ${fmtWib(nowS() - age)} WIB (${fmtCountdown(age)} lalu)`);
   else if (!d.feed.connected) bad.push("Feed WebSocket putus, harga diambil lewat REST");
   for (const [agent, last] of Object.entries(d.last)) {

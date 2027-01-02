@@ -303,7 +303,7 @@ async def test_health_degraded_when_feed_stale(session_factory, monkeypatch):
     r.stream.connected = True
     r.stream.last_tick_ts = T0 - 5
     assert r.health() == {"status": "ok", "db": True, "feed_connected": True, "last_tick_age_s": 5,
-                          "loops_ok": True}
+                          "feed_late": False, "loops_ok": True}
     r.stream.last_tick_ts = T0 - 90
     h = r.health()
     assert h["status"] == "degraded" and h["last_tick_age_s"] == 90

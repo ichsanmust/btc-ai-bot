@@ -449,6 +449,7 @@ async def test_wick_from_before_the_sl_moved_does_not_count(gap):
 async def test_blind_check_does_not_drop_an_entry_in_progress(gap):
     await gap.price(PRICE, T0)
     task = await answer_mid_gap(gap, gap.ea, long_entry())
+    gap.t = T0 + 20  # jam kembali ke waktu harganya: harga ini tidak telat
     gap.feed.candles["Min1"] = flat("Min1", M, T0 + 60)
     await gap.r.on_blind(T0, T0 + 20)
     await gap.price(PRICE, T0 + 20)

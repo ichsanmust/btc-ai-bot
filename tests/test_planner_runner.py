@@ -53,7 +53,7 @@ class Rig:
         for _ in range(20):
             await asyncio.sleep(0)
         if not task.done():
-            await self.price(price or self.r.price, t + 1)
+            await self.price(price or self.r.price, max(self.t, t + 1))  # jam bisa sudah maju oleh percobaan ulang
         out = await asyncio.wait_for(task, 1)
         for _ in range(20):
             await asyncio.sleep(0)

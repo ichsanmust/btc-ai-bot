@@ -38,7 +38,7 @@ async def probe(http: httpx.AsyncClient, url: str) -> str | None:
         return "database tidak bisa dibaca"
     if not h.get("loops_ok"):
         return "salah satu tugas berkalanya berhenti"
-    return "data harga berhenti masuk"
+    return "data harga telat" if h.get("feed_late") else "data harga berhenti masuk"
 
 
 class Watch:

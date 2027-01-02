@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
-from sqlalchemy import func
+from sqlalchemy import event, func
 from sqlalchemy.orm import Session
 
 from bot.market.types import Candle
@@ -16,6 +16,28 @@ LIMIT_TTL = 4 * 3600
 PARTIAL_FRACTION = 0.5  # bagian posisi yang ditutup PARTIAL_CLOSE
 ADD_FRACTION = 0.5  # ukuran tambahan ADD, dari ukuran awal
 ACTIVE = ("PENDING", "OPEN")
+
+
+_trades_version = 0  # naik setiap kali perubahan trade tersimpan, dari sesi mana pun di proses ini
+
+
+@event.listens_for(Session, "after_flush")
+def _trade_flushed(s: Session, _ctx) -> None:
+    if any(isinstance(x, Trade) for group in (s.new, s.dirty, s.deleted) for x in group):
+        s.info["trades_changed"] = True
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _bulk_write(state) -> None:
+    if not state.is_select:  # update massal tidak lewat objek Trade
+        state.session.info["trades_changed"] = True
+
+
+@event.listens_for(Session, "after_commit")
+def _trades_committed(s: Session) -> None:
+    global _trades_version
+    if s.info.pop("trades_changed", False):
+        _trades_version += 1
 
 
 @dataclass
@@ -48,6 +70,7 @@ class PaperBroker:
         self.account = account
         self.session_factory = session_factory
         self.fees = fees
+        self._seen: tuple[int, Trade | None] | None = None  # (_trades_version, trade aktif saat itu)
 
     # ---- helpers -------------------------------------------------------
     def _slip(self, trade: Trade, price: float) -> float:
@@ -148,10 +171,27 @@ class PaperBroker:
             return t
 
     def active_trade(self) -> Trade | None:
-        with self.session_factory() as s:
-            return self.active(s)
+        """Read only: a snapshot kept in memory until a trade changes, because every MEXC trade asks for it. A change
+        gives a new object; one handed out earlier stays as it was. Rows edited by another process are not seen."""
+        version = _trades_version  # sebelum membaca: perubahan selama membaca berarti baca ulang
+        if self._seen is None or self._seen[0] != version:
+            with self.session_factory() as s:
+                self._seen = (version, self.active(s))
+        return self._seen[1]
+
+    def _touches(self, t: Trade, price: float, now: int) -> bool:
+        """Whether this price changes anything on the trade. Same conditions as on_tick below."""
+        d = _dir(t)
+        if t.status == "PENDING":
+            return now >= t.expires_ts or d * (price - t.entry_price) <= 0
+        return (d * (price - t.sl_current) <= 0 or d * (price - t.liq_price) <= 0
+                or (t.tp is not None and d * (price - t.tp) >= 0) or now >= t.deadline_ts
+                or (t.trail_active and (t.trail_best is None or d * (price - t.trail_best) > 0)))
 
     def on_tick(self, price: float, now: int) -> list[BrokerEvent]:
+        seen = self.active_trade()
+        if seen is None or not self._touches(seen, price, now):
+            return []
         with self.session_factory() as s:
             t = self.active(s)
             if t is None:

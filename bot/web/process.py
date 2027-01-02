@@ -96,6 +96,9 @@ def _health_headline(health: dict) -> dict | None:
     age = health["last_tick_age_s"]
     if not health["loops_ok"]:
         return _headline("problem", "Ada masalah", "Jadwal bot berhenti. Cek log server, lalu restart bot.")
+    if age is not None and health.get("feed_late"):
+        return _headline("problem", "Harga telat", f"Harga yang diproses berumur {age} detik. SL dan TP tetap diperiksa "
+                         "berurutan, keputusan baru menunggu harga terkini.")
     if age is None or age > FEED_STALE_S:
         detail = "Belum ada harga sejak bot start." if age is None else f"Tidak ada harga baru selama {age} detik."
         return _headline("problem", "Data harga berhenti", detail)
@@ -219,7 +222,8 @@ def _triggers(engine, market, trade, price: float | None, now: int, volume: bool
         out.append({"name": "Dekat stop loss", "price": round(near, 1),
                     "text": f"Harga tinggal {_num(tw.NEAR_SL_FRACTION * 100)}% jarak ke SL."})
     atr = _finite(market.atr1h()) if market is not None else None
-    ticks = [p for ts, p in list(getattr(engine, "_ticks", ())) if ts >= now - tw.ADVERSE_WINDOW_S]
+    window = getattr(engine, "_window", None)
+    ticks = [] if window is None else [p for _, p in window.extremes(now - tw.ADVERSE_WINDOW_S)]
     move = None
     if atr is not None and atr > 0 and price is not None and ticks:
         step = tw.ADVERSE_MOVE_ATR * atr

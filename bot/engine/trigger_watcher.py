@@ -1,4 +1,6 @@
 """Trigger Watcher: pure rules deciding when the AI agents are called (spec 6.2)."""
+from collections import deque
+
 from bot.market.types import Candle
 
 HOUR_CLOSE = "HOUR_CLOSE"
@@ -17,9 +19,37 @@ VOLUME_MULT = 3.0
 VOLUME_LOOKBACK = 20
 
 
+class PriceWindow:
+    """Highest and lowest price of the last `seconds`. Only prices that can still become an extreme are kept, so a
+    busy market costs no more per trade than a quiet one."""
+
+    def __init__(self, seconds: int):
+        self.seconds = seconds
+        self._highs: deque[tuple[int, float]] = deque()  # harga turun dari kiri ke kanan
+        self._lows: deque[tuple[int, float]] = deque()
+
+    def __len__(self) -> int:
+        return len(self._highs) + len(self._lows)
+
+    def add(self, ts: int, price: float) -> None:
+        while self._highs and self._highs[-1][1] <= price:
+            self._highs.pop()
+        while self._lows and self._lows[-1][1] >= price:
+            self._lows.pop()
+        for side in (self._highs, self._lows):
+            side.append((ts, price))
+            while side[0][0] < ts - self.seconds:
+                side.popleft()
+
+    def extremes(self, since: int) -> list[tuple[int, float]]:
+        """[(ts, highest), (ts, lowest)] from `since` on, empty without prices."""
+        out = [next((x for x in side if x[0] >= since), None) for side in (self._highs, self._lows)]
+        return [x for x in out if x is not None]
+
+
 def adverse_move(side: str, recent: list[tuple[int, float]], price: float, atr1h: float) -> bool:
     """True if price moved against the position by more than 1x ATR from the
-    15-minute extreme. `recent` holds (ts, price) ticks of the last 15 minutes."""
+    15-minute extreme. `recent` holds (ts, price) of the last 15 minutes, at least both extremes."""
     if not recent or atr1h <= 0:
         return False
     if side == "LONG":
