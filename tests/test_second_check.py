@@ -1,0 +1,368 @@
+"""Temuan "Pemeriksaan kedua, 2 Jan 2027" di bug.md (L21 sampai L28, B10, B14)."""
+import asyncio
+from types import SimpleNamespace
+from urllib.parse import parse_qs
+
+import httpx
+import pytest
+
+from bot import notifier as notifier_mod
+from bot.broker import PaperBroker
+from bot.engine import runner as runner_mod
+from bot.market.feed import StaleCandles
+from bot.market.types import Candle
+from bot.models import Counterfactual
+from bot.notifier import QueuedNotifier, fmt_filled
+from bot.performance import resolve_counterfactuals, simulate_hold
+from bot.settings_store import get_state
+from tests.conftest import NOW
+from tests.test_price_gap import M, gap  # noqa: F401  (fixture)
+from tests.test_runner import FEES, PRICE, T0, FakeFeed, flat, make_runner, order, reload, wait_synced
+
+H4 = 14400
+
+
+# ---- L21: harga yang gagal diproses diperiksa ulang ----------------------------------------------
+async def test_prices_that_failed_to_process_are_replayed(gap):  # noqa: F811
+    """Database mati 30 detik saat harga menembus SL, lalu harga kembali: dulu posisi tetap terbuka."""
+    t = gap.open()
+    await gap.price(PRICE, M + 60)
+    good = gap.broker.session_factory
+
+    def down():
+        raise RuntimeError("database mati")
+
+    gap.broker.session_factory = gap.r.session_factory = down
+    for i in range(1, 31):
+        await gap.price(99_000.0, M + 60 + i)
+    gap.broker.session_factory = gap.r.session_factory = good
+    assert reload(gap.sf, t.id).status == "OPEN"
+    gap.feed.candles["Min1"] = [Candle(M, PRICE, PRICE, PRICE, PRICE, 1.0), Candle(M + 60, PRICE, PRICE, 98_900, PRICE, 1.0)]
+    await gap.price(PRICE, M + 101)
+    await wait_synced(gap.r)
+    got = reload(gap.sf, t.id)
+    assert got.status == "CLOSED" and got.exit_reason == "SL"
+
+
+async def test_restart_replays_prices_that_failed_to_process(gap):  # noqa: F811
+    gap.open()
+    await gap.price(PRICE, M + 60)
+
+    async def broken(price, now):
+        raise RuntimeError("gagal")
+
+    gap.r.ai.on_tick = broken
+    gap.feed.klines = broken  # pemeriksaan ulangnya juga belum bisa
+    for i in range(1, 40):
+        await gap.price(PRICE, M + 60 + i)
+    with gap.sf() as s:
+        assert get_state(s, "last_tick_ts") <= M + 61
+
+
+async def test_an_account_that_keeps_failing_does_not_flood_mexc(gap):  # noqa: F811
+    async def broken(price, now):
+        raise RuntimeError("gagal terus")
+
+    gap.r.ai.on_tick = broken
+    gap.feed.candles["Min1"] = flat("Min1", M, M + 600)
+    for i in range(300):
+        await gap.price(PRICE, M + 60 + i)
+        await wait_synced(gap.r)
+    assert 1 <= len(gap.feed.requests) <= 10  # bukan satu permintaan per harga
+
+
+# ---- L22: level T1 yang sudah terpakai tidak dipasang lagi ---------------------------------------
+def c4h(start, n=60):
+    return [Candle(start + i * H4, PRICE, PRICE + 100, PRICE - 100, PRICE, 1.0) for i in range(n)]
+
+
+@pytest.fixture
+def t1(session_factory):
+    return make_runner(session_factory)[0].t1
+
+
+def restart(t1, sf):
+    return type(t1)(sf, t1.broker, t1.notifier, t1.hub, t1.mmr_getter, t1.env)
+
+
+async def test_used_t1_level_is_not_armed_again_by_a_restart(t1, session_factory):
+    c = c4h(T0 - 60 * H4)
+    t1.on_4h_close(c, T0)
+    hi = t1.armed().hi
+    await t1.on_tick(hi + 1, T0 + 10)
+    await t1.on_tick(hi - 10_000, T0 + 20)  # kena SL
+    again = restart(t1, session_factory)
+    again.on_4h_close(c, T0 + 60)  # dijalankan setiap start
+    assert again.armed() is None
+    again.on_4h_close(c4h(T0 - 59 * H4), T0 + H4)
+    assert again.armed() is not None
+
+
+async def test_t1_level_dropped_during_a_position_stays_dropped(t1, session_factory):
+    t1.on_4h_close(c4h(T0 - 60 * H4), T0)
+    hi = t1.armed().hi
+    await t1.on_tick(hi + 1, T0 + 10)
+    later = c4h(T0 - 59 * H4)
+    t1.on_4h_close(later, T0 + H4)
+    await t1.on_tick(hi - 10_000, T0 + H4 + 20)
+    again = restart(t1, session_factory)
+    again.on_4h_close(later, T0 + H4 + 60)
+    assert again.armed() is None
+
+
+def test_unused_t1_level_survives_a_restart(t1, session_factory):
+    c = c4h(T0 - 60 * H4)
+    t1.on_4h_close(c, T0)
+    again = restart(t1, session_factory)
+    again.on_4h_close(c, T0 + 60)
+    assert again.armed() == t1.armed() and again.armed() is not None
+
+
+# ---- L23: "andai ditahan" keluar di harga pembukaan bila melompati SL ----------------------------
+@pytest.mark.parametrize("side", ["LONG", "SHORT"])
+def test_hold_exit_past_the_sl_uses_the_open(side):
+    d = 1 if side == "LONG" else -1
+
+    def hold(candles, start):
+        return simulate_hold(side, PRICE, 0.02, 10.0, PRICE - d * 500, PRICE + d * 1000, start, NOW + 3600, candles, FEES, "MARKET")
+
+    def bar(t, *p):
+        o, far, near, c = (PRICE + d * x for x in p)
+        return Candle(t, o, max(far, near), min(far, near), c, 1.0)
+
+    at_sl = hold([bar(NOW, 0, -600, 10, -100)], NOW)
+    jumped = hold([bar(NOW, -2000, -2100, -1900, -2000)], NOW)
+    assert at_sl == pytest.approx(-1.0, abs=0.15) and jumped == pytest.approx(-4.0, abs=0.15)
+    # candle yang sudah berjalan saat aksi: pembukaannya dari sebelum aksi, jadi tidak dipakai
+    assert hold([bar(NOW, -2000, -2100, 10, -100)], NOW + 30) == at_sl
+
+
+# ---- L24: penilaian "andai ditahan" ---------------------------------------------------------------
+@pytest.fixture
+def two_closed(session_factory):
+    b = PaperBroker("AI", session_factory, FEES)
+    ids = []
+    with session_factory() as s:
+        for i in range(2):
+            t = b.open(order(), "FIRST", 1, NOW + i * 10, price=PRICE)
+            b.close(t.id, PRICE, NOW + i * 10 + 5)
+            s.add(Counterfactual(trade_id=t.id, first_action="CLOSE_NOW", first_action_ts=NOW + i * 10 + 1))
+            ids.append(t.id)
+        s.commit()
+    return ids
+
+
+async def test_one_failed_fetch_keeps_the_others(session_factory, two_closed):
+    async def fetch(a, b):
+        fetch.n += 1
+        if fetch.n == 1:
+            raise RuntimeError("MEXC 500")
+        return flat("Min1", a, b)
+
+    fetch.n = 0
+    with session_factory() as s, pytest.raises(RuntimeError):  # tetap dilaporkan gagal di Jadwal
+        await resolve_counterfactuals(s, fetch, FEES, NOW + 9000)
+    with session_factory() as s:
+        assert [s.get(Counterfactual, i).resolved for i in two_closed] == [False, True]
+
+
+async def test_no_connection_is_held_while_waiting_for_mexc(session_factory, two_closed):
+    with session_factory() as s:
+        async def fetch(a, b):
+            assert not s.in_transaction()
+            return flat("Min1", a, b)
+
+        assert await resolve_counterfactuals(s, fetch, FEES, NOW + 9000) == 2
+
+
+async def test_candles_that_never_come_are_not_asked_forever(session_factory, two_closed):
+    async def gone(a, b):
+        gone.n += 1
+        return []
+
+    gone.n = 0
+    with session_factory() as s:
+        await resolve_counterfactuals(s, gone, FEES, NOW + 86400)
+        assert gone.n == 2
+        await resolve_counterfactuals(s, gone, FEES, NOW + 90 * 86400)
+    assert gone.n == 2
+
+
+# ---- L25, L26 --------------------------------------------------------------------------------------
+def test_filled_message_of_a_trade_already_closed_shows_its_size(session_factory):
+    b = PaperBroker("AI", session_factory, FEES)
+    t = b.open(order(order_type="LIMIT"), "FIRST", 24, NOW, price=101_200)
+    assert [e.kind for e in b.on_tick(99_400, NOW + 5)] == ["FILLED", "SL"]
+    text = fmt_filled(reload(session_factory, t.id))
+    assert "Ukuran: 0.0200 BTC" in text and "Margin: 1,000.00 USDT (2x)" in text
+
+
+@pytest.mark.parametrize("side", ["LONG", "SHORT"])
+@pytest.mark.parametrize("open_, close, kinds", [
+    (1200, 50, ["FILLED"]),          # TP tersentuh sebelum harga turun ke limit
+    (1200, 1100, ["FILLED", "TP"]),  # ditutup di atas TP: pasti tersentuh sesudah terisi
+    (-10, 50, ["FILLED", "TP"]),     # terisi sejak pembukaan: seluruh candle berlaku
+])
+def test_tp_in_the_candle_that_fills_the_limit(session_factory, side, open_, close, kinds):
+    d = 1 if side == "LONG" else -1
+    b = PaperBroker("AI", session_factory, FEES)
+    b.open(order(side, "LIMIT", sl=PRICE - d * 500, tp=PRICE + d * 1000), "FIRST", 24, NOW, price=PRICE + d * 1200)
+    hi, lo = PRICE + d * 1250, PRICE - d * 20
+    events = b.replay_candle(Candle(NOW + 60, PRICE + d * open_, max(hi, lo), min(hi, lo), PRICE + d * close, 1.0))
+    assert [e.kind for e in events] == kinds
+
+
+# ---- L27, L28 --------------------------------------------------------------------------------------
+@pytest.fixture
+def fast(monkeypatch):
+    async def sleep(s):
+        pass
+    monkeypatch.setattr(runner_mod, "_sleep", sleep)
+
+
+async def test_spike_notice_waits_for_the_newest_candle(session_factory, fast, monkeypatch):
+    r, feed, *_ = make_runner(session_factory)
+    now = T0 // 900 * 900 + 10
+    seen, plain = [], feed.klines
+    monkeypatch.setattr(runner_mod, "spike_signal", lambda c15, c1h, n: seen.append((c15[-1].time, c1h[-1].time)))
+
+    async def late(interval, start, end):  # candle terbaru baru ada di jawaban kedua
+        late.n[interval] = late.n.get(interval, 0) + 1
+        got = await plain(interval, start, end)
+        return got if late.n[interval] > 1 else [c for c in got if c.time + 2 * tf[interval] <= now]
+
+    late.n, tf = {}, {"Min15": 900, "Min60": 3600}
+    for k, step in tf.items():
+        feed.candles[k] = flat(k, now // step * step - 120 * step, now)
+    feed.klines = late
+    await r._spike_step(now)
+    assert seen == [(now // 900 * 900 - 900, now // 3600 * 3600 - 3600)]
+
+
+async def test_atr_refresh_asks_again_for_the_newest_hour(session_factory, fast):
+    r, feed, *_ = make_runner(session_factory)
+    now = T0 // 3600 * 3600 + 5
+    hours = flat("Min60", now // 3600 * 3600 - 40 * 3600, now)
+    feed.candles["Min60"] = hours[:-2]  # candle terakhir belum ada, juga setelah diminta ulang
+    await r.market.refresh_atr(now)  # baru mulai: ATR sedikit lama lebih baik daripada tidak ada
+    assert r.market.atr1h() == pytest.approx(20.0)
+    with pytest.raises(StaleCandles):
+        await r.market.refresh_atr(now)
+    assert r.market.atr1h() == pytest.approx(20.0)
+
+
+async def test_background_step_that_reports_failure_is_shown_as_failed(session_factory):
+    r = make_runner(session_factory)[0]
+
+    async def failed():
+        return False
+
+    r._spawn(failed(), "4h")
+    await asyncio.gather(*r._tasks)
+    await asyncio.sleep(0)
+    assert r.trace.snapshot()["jobs"]["4h"]["ok"] is False
+
+
+# ---- B10: pesan Telegram yang gagal dicoba lagi --------------------------------------------------
+class Telegram:
+    def __init__(self, *answers):
+        self.answers, self.got = list(answers), []
+
+    def __call__(self, request):
+        answer = self.answers.pop(0) if self.answers else 200
+        if isinstance(answer, Exception):
+            raise answer
+        code, body = answer if isinstance(answer, tuple) else (answer, {})
+        if code == 200:
+            self.got.append(parse_qs(request.content.decode())["text"][0].split("\n")[1])
+        return httpx.Response(code, json=body)
+
+
+async def send_all(tg, *texts, **kw):
+    async with httpx.AsyncClient(transport=httpx.MockTransport(tg)) as http:
+        n = QueuedNotifier("t", "1", http=http, **kw)
+        for text in texts:
+            await n.send(text)
+        await asyncio.wait_for(n._task, 2)
+    return tg.got
+
+
+@pytest.fixture
+def waits(monkeypatch):
+    out = []
+
+    async def wait(self, seconds):
+        out.append(seconds)
+        await asyncio.sleep(0)
+    monkeypatch.setattr(QueuedNotifier, "_wait", wait)
+    return out
+
+
+async def test_failed_message_is_sent_again_in_order(waits):
+    tg = Telegram(500, httpx.ConnectError("putus"), (429, {"parameters": {"retry_after": 37}}))
+    assert await send_all(tg, "kena SL", "pesan kedua") == ["kena SL", "pesan kedua"]
+    assert waits == [*notifier_mod.RETRY_WAIT_S[:2], 37]
+
+
+async def test_message_telegram_refuses_is_not_sent_again(waits):
+    assert await send_all(Telegram(400, 403), "a", "b", "c") == ["c"] and waits == []
+
+
+async def test_old_message_is_given_up(waits, monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(notifier_mod, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    async def wait(self, seconds):
+        clock[0] += notifier_mod.GIVE_UP_S / 2 + 1
+    monkeypatch.setattr(QueuedNotifier, "_wait", wait)
+    assert await send_all(Telegram(500, 500, 500), "lama", "baru") == ["baru"]
+
+
+async def test_close_does_not_wait_for_the_next_try():
+    async with httpx.AsyncClient(transport=httpx.MockTransport(Telegram(500, 200))) as http:
+        n = QueuedNotifier("t", "1", http=http, close_timeout=1)
+        await n.send("x")
+        await asyncio.sleep(0.05)  # gagal sekali, sekarang menunggu percobaan berikutnya
+        await asyncio.wait_for(n.close(), 0.5)
+        assert n._task.done()
+
+
+# ---- B14: candle yang sama tidak diminta berulang ------------------------------------------------
+@pytest.fixture
+def kept(monkeypatch):
+    feed = FakeFeed()
+    feed.closed_cache = {}
+    clock = [T0]
+    monkeypatch.setattr(runner_mod, "_now", lambda: clock[0])
+    feed.candles["Min15"] = flat("Min15", T0 // 900 * 900 - 200 * 900, T0 + 3600)
+    return feed, clock
+
+
+async def test_closed_candles_are_kept_for_a_moment(kept, fast):
+    feed, clock = kept
+    want = await runner_mod.fetch_closed(feed, "Min15", 100, T0, 1)
+    got = await runner_mod.fetch_closed(feed, "Min15", 20, T0 + 5, 1)
+    assert got == want[-20:] and len(feed.requests) == 1
+    await runner_mod.fetch_closed(feed, "Min15", 150, T0 + 5, 1)  # lebih panjang: diminta
+    assert len(feed.requests) == 2
+    clock[0] = T0 + 120  # MEXC bisa merevisi candle yang baru tutup, jadi tidak disimpan lama
+    await runner_mod.fetch_closed(feed, "Min15", 20, T0 + 120, 1)
+    assert len(feed.requests) == 3
+
+
+async def test_kept_candles_are_never_from_before_the_newest_close(kept, fast):
+    feed, clock = kept
+    edge = T0 // 900 * 900 + 900
+    clock[0] = edge - 1
+    await runner_mod.fetch_closed(feed, "Min15", 20, edge - 1, 1)
+    clock[0] = edge + 5
+    got = await runner_mod.fetch_closed(feed, "Min15", 20, edge + 5, 1)
+    assert got[-1].time == edge - 900 and len(feed.requests) == 2
+
+
+async def test_incomplete_candles_are_not_kept(kept, fast):
+    feed, _ = kept
+    del feed.candles["Min15"][195]
+    await runner_mod.fetch_closed(feed, "Min15", 100, T0, 1)
+    await runner_mod.fetch_closed(feed, "Min15", 100, T0, 1)
+    assert len(feed.requests) == 2

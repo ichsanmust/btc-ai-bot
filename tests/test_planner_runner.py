@@ -40,6 +40,7 @@ class Rig:
                                    planner=self.planner)
         self.r, self.feed, *_ = make_runner(sf, ai=ai, planner=self.planner, planner_broker=self.broker, follow=self.follow,
                                             follow_broker=self.spk)
+        self.feed.candles["Min60"] = flat("Min60", T0 - 40 * 3600, T0 + 24 * 3600)
         self.planner.trace = self.follow.trace = self.r.trace
 
     async def price(self, price, t):

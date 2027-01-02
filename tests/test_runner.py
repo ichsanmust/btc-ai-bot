@@ -33,6 +33,12 @@ def flat(interval, start, end, price=PRICE, vol=1.0):
     return [Candle(t, price, price + 10, price - 10, price, vol) for t in range(start, end, step)]
 
 
+@pytest.fixture
+def no_wait(monkeypatch):
+    """Candle yang diminta ulang tidak ditunggu sungguhan."""
+    monkeypatch.setattr(runner_mod, "RETRY_S", 0)
+
+
 class FakeFeed:
     """MarketFeed stand-in: no network."""
 
@@ -369,7 +375,8 @@ async def test_slow_hour_close_does_not_block_ticks(session_factory):
     pm = FakePM()
     env = Env(_env_file=None, liq_buffer_pct=0.2)
     ai = AIRunner(session_factory, ai_broker, FakeAgent(), pm, RecNotifier(), RecHub(), FakeMarket(), env)
-    r, *_ = make_runner(session_factory, ai=ai, ai_broker=ai_broker)
+    r, feed, *_ = make_runner(session_factory, ai=ai, ai_broker=ai_broker)
+    hour_candles(feed, T0 + 5)
     t = ai_broker.open(order(), "FIRST", 24, T0)
     pm.gate = asyncio.Event()  # the Position Manager's LLM call hangs
     r.price = PRICE
@@ -398,6 +405,7 @@ async def test_start_warms_atr_before_loops(session_factory, monkeypatch):
         await asyncio.Event().wait()
 
     r.stream.run = no_stream
+    r.drain_timeout = 0.05  # cek jam yang menunggu harga pertama tidak ditunggu
     await r.start()
     try:
         assert r.market.atr1h() == pytest.approx(atr_simple(closed, 14)[-1])
@@ -406,7 +414,7 @@ async def test_start_warms_atr_before_loops(session_factory, monkeypatch):
         await r.stop()
 
 
-async def test_hour_step_refreshes_atr_before_hour_close(session_factory):
+async def test_hour_step_refreshes_atr_before_hour_close(session_factory, no_wait):
     r, feed, *_ = make_runner(session_factory)
     seen = []
 
@@ -472,7 +480,7 @@ def spike_feed(feed, at, close):
                              for t in range(at - 30 * 3600, at, 3600)]
 
 
-async def test_market_view_remembers_the_spike_for_four_hours(session_factory):
+async def test_market_view_remembers_the_spike_for_four_hours(session_factory, no_wait):
     feed = FakeFeed()
     view, at = LiveMarketView(feed, session_factory), T0 // 3600 * 3600
     assert view.spike(at) is None
@@ -487,7 +495,7 @@ async def test_market_view_remembers_the_spike_for_four_hours(session_factory):
     assert view.spike(at + 4 * 3600 - 1) is not None and view.spike(at + 4 * 3600) is None
 
 
-async def test_market_view_knows_the_breakout_of_the_last_close_only(session_factory):
+async def test_market_view_knows_the_breakout_of_the_last_close_only(session_factory, no_wait):
     feed = FakeFeed()
     view, at = LiveMarketView(feed, session_factory), T0 // 3600 * 3600
     spike_feed(feed, at, PRICE + 250)  # di luar rentang, tetapi bukan lonjakan
@@ -609,7 +617,8 @@ async def test_hour_job_recorded_when_decision_ends(session_factory, monkeypatch
                 raise RuntimeError("x")
 
     ai = SlowAI()
-    r, *_ = make_runner(session_factory, ai=ai)
+    r, feed, *_ = make_runner(session_factory, ai=ai)
+    hour_candles(feed, T0 + 3605)
     r.price = PRICE
     clock = {"t": T0}
     sleeps = []
@@ -817,6 +826,7 @@ async def test_timed_steps_wait_while_price_is_stale(session_factory, monkeypatc
     feed.candles["Hour4"] = [Candle(NOW - (60 - i) * 14400, PRICE, PRICE + 100, PRICE - 100, PRICE, 1)
                              for i in range(60)]
     feed.candles["Min1"] = flat("Min1", T0 // 60 * 60, T0 + 900)
+    hour_candles(feed, T0 + 900)
     step = asyncio.create_task(r._four_hour_step(T0 + 900))
     hour = asyncio.create_task(r._hour_step(T0 + 900))
     for _ in range(5):
@@ -998,6 +1008,7 @@ async def test_start_loads_the_funding_schedule_first(session_factory, monkeypat
 
     monkeypatch.setattr(r, "recover", recover)
     monkeypatch.setattr(r.stream, "run", lambda: asyncio.sleep(0))
+    r.drain_timeout = 0.05
     await r.start()
     await r.stop()
     assert seen == [feed.fund]

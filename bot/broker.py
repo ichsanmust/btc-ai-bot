@@ -346,12 +346,16 @@ class PaperBroker:
             if t is None:
                 return []
             events: list[BrokerEvent] = []
+            d = _dir(t)
+            best = c.high if d == 1 else c.low
             if t.status == "PENDING":
                 if end <= t.created_ts:  # candle ended before the order existed
                     return []
                 touched = c.low <= t.entry_price if t.side == "LONG" else c.high >= t.entry_price
                 if touched and c.time < t.expires_ts:
                     events.append(self._fill(s, t, t.entry_price, self.fees.maker_pct, c.time))
+                    if d * (c.open - t.entry_price) > 0:  # terisi di tengah candle: puncaknya bisa dari sebelum itu
+                        best = c.close
                 elif end >= t.expires_ts:
                     t.status = "EXPIRED"
                     t.closed_ts = end
@@ -360,8 +364,7 @@ class PaperBroker:
                     return events
                 else:
                     return []
-            d = _dir(t)
-            worst, best = (c.low, c.high) if d == 1 else (c.high, c.low)
+            worst = c.low if d == 1 else c.high
             if t.trail_active:
                 t.trail_best = best if t.trail_best is None else (
                     max(t.trail_best, best) if d == 1 else min(t.trail_best, best))

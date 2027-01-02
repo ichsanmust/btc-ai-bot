@@ -68,6 +68,7 @@ TICK_STATE_EVERY = 10
 DOWN = "Terjadi saat bot mati"
 GAP = "Terjadi saat data harga putus"
 RETRY_S = 5  # jeda antar percobaan mengambil candle
+KEEP_CANDLES_S = 60  # candle tutup yang baru diambil dipakai bersama selama ini; tidak lama, MEXC bisa merevisinya
 CONTEXT_TRIES = 3  # candle untuk AI
 ARM_TRIES = 20  # candle 4 jam untuk level T1
 GAP_WAIT_S = 300  # harga live paling lama ditahan segini untuk memeriksa celah, lalu diproses lagi
@@ -142,11 +143,37 @@ def _replayable(broker: PaperBroker, c: Candle) -> Candle | None:
     return Candle(c.time, c.close, c.close, c.close, c.close, c.volume) if c.time < changed else c
 
 
+def _kept(feed: MarketFeed, interval: str, n: int, now: int) -> list[Candle] | None:
+    """At least n closed candles asked moments ago, when they still end with the newest one. At the turn of an hour
+    several jobs want the same candles within seconds."""
+    hit = getattr(feed, "closed_cache", {}).get(interval)
+    if hit is None:
+        return None
+    at, had, closed = hit
+    step = STEP[interval]
+    if had < n or not 0 <= _now() - at < KEEP_CANDLES_S or closed[-1].time != now // step * step - step:
+        return None
+    return closed[-n:]
+
+
+def _keep(feed: MarketFeed, interval: str, n: int, closed: list[Candle]) -> None:
+    """Only complete answers. A longer one is not replaced by a shorter one that ends at the same candle."""
+    cache = getattr(feed, "closed_cache", None)
+    if cache is None:
+        return
+    hit = cache.get(interval)
+    if hit is None or n >= hit[1] or closed[-1].time != hit[2][-1].time or _now() - hit[0] >= KEEP_CANDLES_S:
+        cache[interval] = (_now(), n, closed)
+
+
 async def fetch_closed(feed: MarketFeed, interval: str, n: int, now: int, tries: int,
                        holes_ok: bool = False) -> list[Candle]:
     """The last n closed candles, asked again while MEXC fails or the newest one is missing. A hole further
     back is asked again too (not with `holes_ok`), but accepted on the last try: MEXC may simply not have that candle."""
     step = STEP[interval]
+    got = _kept(feed, interval, n, now)
+    if got is not None:
+        return got
     for left in range(tries - 1, -1, -1):
         try:
             closed = closed_only(await feed.klines(interval, now - n * step, now), step, now)
@@ -155,7 +182,10 @@ async def fetch_closed(feed: MarketFeed, interval: str, n: int, now: int, tries:
             if left == 0:
                 raise
         else:
-            if holes_ok or not has_holes(closed[-HOLE_WINDOW:], step):  # lubang yang lebih tua nyaris tidak menggeser EMA
+            holes = has_holes(closed[-HOLE_WINDOW:], step)  # lubang yang lebih tua nyaris tidak menggeser EMA
+            if not holes:
+                _keep(feed, interval, n, closed)
+            if holes_ok or not holes:
                 return closed
             if left == 0:
                 log.warning("%s candles have holes", interval)
@@ -180,7 +210,8 @@ class LiveMarketView:
 
     async def _closed(self, interval: str, n: int, now: int) -> list[Candle]:
         step = STEP[interval]
-        return closed_only(await self.feed.klines(interval, now - n * step, now), step, now)
+        got = _kept(self.feed, interval, n, now)
+        return closed_only(await self.feed.klines(interval, now - n * step, now), step, now) if got is None else got
 
     def _cache_atr(self, c1h: list[Candle]) -> None:
         """Two accounts fetch at the same time: an answer from before the hour turned must not undo a newer ATR."""
@@ -190,9 +221,16 @@ class LiveMarketView:
         atr = atr_simple(c1h, 14)
         self._atr = atr[-1] if atr and atr[-1] is not None else math.nan
 
-    async def refresh_atr(self, now: int) -> None:
-        """Refresh the cached ATR14(1h) from closed 1h candles (no full context fetch)."""
-        self._cache_atr(await self._closed("Min60", N_ATR, now))
+    async def refresh_atr(self, now: int, tries: int = CONTEXT_TRIES) -> None:
+        """Refresh the cached ATR14(1h) from closed 1h candles (no full context fetch). Without the newest candle the
+        ATR known so far stays; with none known yet, the older candles will do."""
+        try:
+            c1h = await fetch_closed(self.feed, "Min60", N_ATR, now, tries)
+        except Exception:
+            if not math.isnan(self._atr):
+                raise
+            c1h = await self._closed("Min60", N_ATR, now)
+        self._cache_atr(c1h)
 
     async def context(self, now: int) -> dict:
         return (await self._context(now))[0]
@@ -317,6 +355,7 @@ class BotRunner:
         self._blind_from: int | None = None  # sejak ini aliran transaksi putus dan candle 1 menitnya belum diperiksa
         self._blind_to = 0
         self._blind_next = 0  # percobaan berikutnya paling cepat (jam server)
+        self._tick_fails = 0  # pemeriksaan yang dijadwalkan sejak harga gagal diproses sebuah akun
         self._blind_fails = self._blind_holes = 0
         self._blind_since: int | None = None  # gagal sejak
         self._blind_told = self._blind_run = False
@@ -347,7 +386,7 @@ class BotRunner:
         except Exception as e:
             log.warning("MMR unavailable, fallback %.4f: %s", self.env.mmr_fallback, e)
         try:
-            await self.market.refresh_atr(now)
+            await self.market.refresh_atr(now, tries=1)
         except Exception:
             log.exception("ATR warm-up failed")
         try:  # sebelum pemulihan, supaya funding yang jatuh sesaat setelah start tidak terlewat
@@ -446,7 +485,8 @@ class BotRunner:
             return
         if task.exception() is not None:
             log.error("%s failed", task.get_name(), exc_info=task.exception())
-        self._job_done(_TASK_JOB.get(task.get_name(), task.get_name()), task.exception() is None)
+        self._job_done(_TASK_JOB.get(task.get_name(), task.get_name()),
+                       task.exception() is None and task.result() is not False)
 
     async def _every(self, name: str, step: int, fn, delay: int = 5) -> None:
         """Run fn at each step boundary (+delay). Exceptions are logged; the loop never dies.
@@ -586,6 +626,18 @@ class BotRunner:
     async def _process_price(self, price: float, now: int) -> None:
         self._price_ts = max(self._price_ts, now)
         self._price_at = _now()
+        failed = False
+        for name, handler in (*((k, eng.on_tick) for k, eng in self.ai_engines().items()), *self._t1_ticks()):
+            try:
+                await handler(price, now)
+            except Exception:
+                log.exception("%s on_tick failed", name)
+                failed = True
+        if failed:
+            await self._price_failed(now)
+        elif self._tick_fails:  # sudah bisa lagi: periksa segera, tetapi tetap berjarak
+            self._tick_fails = 0
+            self._blind_next = min(self._blind_next, _now() + BLIND_RETRY_S[0])
         if now - self._state_ts >= TICK_STATE_EVERY:
             self._state_ts = now
             try:
@@ -594,11 +646,14 @@ class BotRunner:
                     set_state(s, "last_tick_ts", checked)  # restart: masa yang belum diperiksa ikut diputar ulang
             except Exception:
                 log.exception("last_tick_ts write failed")
-        for name, handler in (*((k, eng.on_tick) for k, eng in self.ai_engines().items()), *self._t1_ticks()):
-            try:
-                await handler(price, now)
-            except Exception:
-                log.exception("%s on_tick failed", name)
+
+    async def _price_failed(self, now: int) -> None:
+        """An account could not process this price (the database was down, for example). Its 1m candle is checked later,
+        like a stretch the deal stream missed; ever later while prices keep failing, so MEXC is not asked at every price."""
+        await self.on_blind(now, now)
+        if self._blind_next <= _now():
+            self._blind_next = _now() + BLIND_RETRY_S[min(self._tick_fails, len(BLIND_RETRY_S) - 1)]
+            self._tick_fails += 1
 
     async def on_kline(self, interval: str, candle: Candle) -> None:
         self.hub.publish("kline", {"tf": _TF_NAME.get(interval, interval), "candle": asdict(candle)})
@@ -1028,8 +1083,8 @@ class BotRunner:
 
     async def _spike_step(self, now: int) -> None:
         """Notifikasi lonjakan harga di candle 15m tutup, maksimal satu per arah tiap COOLDOWN_S. Tidak ada order."""
-        c15 = closed_only(await self.feed.klines("Min15", now - (N_15M + 2) * 900, now), 900, now)
-        c1h = closed_only(await self.feed.klines("Min60", now - N_ATR * H, now), H, now)
+        c15 = await fetch_closed(self.feed, "Min15", N_15M + 2, now, CONTEXT_TRIES)
+        c1h = await fetch_closed(self.feed, "Min60", N_ATR, now, CONTEXT_TRIES)
         spike = spike_signal(c15, c1h, now)
         if spike is None:
             return
@@ -1125,7 +1180,7 @@ class BotRunner:
         async def fetch_funding(start: int, end: int) -> list[tuple[int, float]]:
             return [(f.next_settle_ts, f.rate) for f in await self.feed.funding_history(start, end)]
 
-        with self.session_factory() as s:
+        with self.session_factory() as s:  # dilepas selama menunggu MEXC
             await resolve_counterfactuals(s, fetch_1m, self.ai_broker.fees, now, fetch_funding)
 
     async def _report_step(self, now: int) -> None:

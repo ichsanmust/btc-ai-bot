@@ -144,7 +144,7 @@ async def test_start_syncs_rules_and_emits_events(session_factory):
     with session_factory() as s:
         sync_rules(s, r.env, NOW)
         save_settings(s, {"risk_per_trade_pct": 2})
-    r.stream.run = _no_stream
+    r.stream.run, r.drain_timeout = _no_stream, 0.05
     await r.start()
     try:
         texts = [e["text"] for e in r.trace.snapshot()["events"] if e["kind"] == "setting"]
@@ -171,7 +171,7 @@ def _boom(*a, **k):
 async def test_broken_sync_does_not_stop_start(session_factory, monkeypatch):
     monkeypatch.setattr(rules, "sync_rules", _boom)
     r, _, _, _ = make_runner(session_factory)
-    r.stream.run = _no_stream
+    r.stream.run, r.drain_timeout = _no_stream, 0.05
     await r.start()
     try:
         assert r.loops_ok

@@ -68,6 +68,7 @@ class MarketFeed:
     def __init__(self, base_url: str, http: httpx.AsyncClient | None = None):
         self._base = base_url.rstrip("/")
         self._http = http or httpx.AsyncClient(timeout=10)
+        self.closed_cache: dict[str, tuple] = {}  # diisi runner.fetch_closed
 
     async def _get(self, path: str, params: dict | None = None) -> dict:
         last: Exception | None = None
