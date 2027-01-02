@@ -9,7 +9,7 @@ Tanda bukti di setiap temuan:
 
 # Pemeriksaan kedua, 2 Jan 2027
 
-Diperiksa di commit `d1ed5d3`. Seluruh 1.498 test lolos, jadi temuan di bawah belum tertangkap test. Kode bot tidak diubah. VPS, database asli, dan log produksi tidak dibuka.
+Diperiksa di commit `d1ed5d3`. Seluruh 1.498 test lolos, jadi temuan di bawah belum tertangkap test. Kode bot tidak diubah. Di VPS hanya log dan beban CPU 07.10-07.20 yang dibaca; database asli tidak dibuka.
 
 ## Kerjakan dulu
 
@@ -30,15 +30,20 @@ Pesan Telegram dari VPS: putus 07.14, pulih 07.14, putus 07.14, pulih 07.16.
 - Koneksi yang benar-benar putus dua kali menghasilkan pesan berjarak minimal 60 detik. Tiga pesan dalam satu menit cocok dengan harga yang tetap mengalir tetapi telat sekitar 60 detik, naik turun di batas itu. Pola pesannya berhasil ditiru dengan data telat 55-66 detik (Terbukti).
 - Volume MEXC menit 07.13 adalah 6,8 juta kontrak, biasanya 0,3-0,7 juta. Rentang harganya 375 USDT. Volume kembali normal 07.15.
 
-**Dugaan utama, belum dibuktikan di VPS:** bot kalah cepat dari banjir transaksi (L19). Simulasi dengan biaya per transaksi yang diukur di laptop: kalau VPS 6x lebih lambat, hasilnya putus 07.14.50 dan pulih 07.16.05. Sampai 4x lebih lambat, pesan tidak muncul. Jumlah transaksi per detik di simulasi adalah perkiraan dari volume.
+**Penyebab: bot kalah cepat dari banjir transaksi (L19).** Log dan beban CPU VPS 07.10-07.20 dibaca 2 Jan dengan izin pemilik:
+- Urutan di log: putus 07.14.15, pulih 07.14.20, putus 07.14.26, pulih 07.16.15.
+- Tidak ada catatan WebSocket MEXC terputus. Bila 30 detik tidak ada data, bot pasti mencatatnya dan menyambung ulang. Jadi koneksinya tetap hidup.
+- CPU seluruh VPS naik dari 14,7% ke 29,1% dari dua inti dibanding 10 menit sebelumnya. Tambahannya sekitar 170 detik kerja satu inti, setara satu inti penuh selama hampir 3 menit. Bot memproses harga di satu inti saja.
+- Perkiraan kasar: bot rata-rata memakai 24% satu inti pada sekitar 5 transaksi per detik, jadi batasnya kira-kira 20 transaksi per detik. Laju 5 per detik diukur dari laptop, dan CPU bot juga mencakup pekerjaan lain.
+- Simulasi dengan biaya dari laptop: kalau VPS 6x lebih lambat, hasilnya putus 07.14.50 dan pulih 07.16.05.
 
-**Kemungkinan lain:** MEXC sendiri telat mengirim transaksi, atau jaringan VPS ke MEXC tersendat.
+**Yang belum bisa dipisahkan:** MEXC bisa saja ikut telat mengirim transaksi. Log tidak mencatat selisih jam transaksi dan jam terima. Untuk memastikannya lain kali, catat selisih itu (bagian dari L20).
 
-**Cara memastikan:** baca log dan beban CPU VPS 07.10-07.20, dan ukur lama proses satu transaksi di VPS. Kalau CPU penuh, penyebabnya bot.
+**Ikut ditemukan:** pukul 07.14.04 satu pesan Telegram gagal terkirim (`ConnectTimeout`) dan hilang, sesuai B10. Log tidak menyimpan isinya.
 
 ## Logika trading
 
-**L19. Proses tiap transaksi berat, makin ramai makin lambat** (Terbukti di laptop) Prioritas tinggi
+**L19. Proses tiap transaksi berat, makin ramai makin lambat** (Terbukti di laptop, didukung log dan CPU VPS) Prioritas tinggi
 - Di mana: `bot/engine/ai_runner.py:147-153`, `bot/broker.py:150-154`, `bot/engine/runner.py:568`
 - Salahnya: tiap transaksi MEXC membuka 10 sesi database (10 query) untuk lima akun, walau tidak ada posisi. Tiga akun juga menyusun ulang daftar harga 15 menit setiap kali; Lonjakan tidak memakainya.
 - Bukti: 2,4 ms per transaksi bila 15 menit terakhir berisi 1 transaksi per detik, 8,7 ms bila 10, dan 21,7 ms bila 30. Diukur di SQLite di memori; MySQL di VPS belum diukur. Pada 20 ms per transaksi, arus 80 transaksi per detik membuat harga telat 73 detik setelah dua menit.
@@ -82,7 +87,7 @@ Pesan Telegram dari VPS: putus 07.14, pulih 07.14, putus 07.14, pulih 07.16.
 
 | ID | Prioritas | Temuan | Di mana | Sebaiknya | Bukti |
 |---|---|---|---|---|---|
-| B10 | Tinggi | Pesan Telegram yang gagal, misalnya 429, langsung dibuang. Dua pesan dikirim dan yang pertama ditolak: hanya pesan kedua sampai | `bot/notifier.py:96` | Coba ulang dengan jeda, ikuti `retry_after` | Terbukti |
+| B10 | Tinggi | Pesan Telegram yang gagal, misalnya 429, langsung dibuang. Dua pesan dikirim dan yang pertama ditolak: hanya pesan kedua sampai. Terjadi juga di VPS 2 Jan 07.14.04 | `bot/notifier.py:96` | Coba ulang dengan jeda, ikuti `retry_after` | Terbukti |
 | B11 | Sedang | Halaman web membaca database di jalur yang sama dengan pemrosesan harga. Performa menahan harga 39 ms pada 3.000 keputusan dan 125 ms pada 10.000, di SQLite di memori | `bot/web/api.py` | Jalankan query berat di thread terpisah | Terbukti, MySQL belum diukur |
 | B12 | Sedang | Tidak ada indeks untuk `ai_decisions.trade_id`, `ai_decisions.account`, `trade_events.ts`, dan `plan_scenarios.state`, jadi tabel dibaca penuh | `bot/models.py` | Tambah indeks lewat migrasi Alembic dan file `database/update/` | Terbukti di SQLite |
 | B13 | Rendah | Halaman Audit memuat semua rencana AI yang diterima sebelum baris terakhir, tanpa batas | `bot/web/api.py:114` | Ambil rencana terakhir yang diperlukan saja | Dari kode |
