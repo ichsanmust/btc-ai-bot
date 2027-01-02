@@ -11,9 +11,9 @@ Tanda bukti di setiap temuan:
 
 Diperiksa di commit `d1ed5d3`. Seluruh 1.498 test lolos, jadi temuan di bawah belum tertangkap test. Pemeriksaannya tidak mengubah kode bot. Di VPS hanya log dan beban CPU 07.10-07.20 yang dibaca; database asli tidak dibuka.
 
-## Resume per 2 Jan 2027, 07:45 WIB
+## Resume per 2 Jan 2027, 08:15 WIB
 
-**Sudah diperbaiki (2)**, aktif di VPS sejak 2 Jan 07:38
+**Aktif di VPS sejak 2 Jan 07:38 (2)**
 
 | ID | Isi | Hasil |
 |---|---|---|
@@ -22,21 +22,26 @@ Diperiksa di commit `d1ed5d3`. Seluruh 1.498 test lolos, jadi temuan di bawah be
 
 Belum teruji di VPS saat volume melonjak. Detail: [harga-telat-saat-ramai](docs/superpowers/fixes/2027-01-02-harga-telat-saat-ramai.md).
 
-**Belum diperbaiki (15)**, menunggu keputusan pemilik
+**Diperbaiki di branch `fix/temuan-bug-2`, belum di-deploy (15 dan halaman Proses)**
 
-| Urutan saran | ID | Isi | Kenapa di urutan ini |
-|---|---|---|---|
-| 1 | L21 | SL atau TP terlewat saat database gagal sebentar | Menyangkut uang, tanpa kabar |
-| 2 | B10 | Pesan Telegram yang gagal dibuang | Sudah terjadi di VPS 2 Jan 07.14.04 |
-| 3 | L22 | T1 masuk lagi setelah restart | Mengotori pembanding setiap kali deploy |
-| 4 | L23, L24 | "R jika ditahan" terlalu bagus atau gagal tersimpan | Hanya rapor, trading tidak terpengaruh |
-| 5 | B11, B12 | Halaman web menahan proses harga, indeks database kurang | Makin terasa saat data bertambah. B12 mengubah database |
-| 6 | L25, L26, L27, L28 | Pesan ukuran 0, pemulihan terlalu optimistis, lonjakan tanpa coba ulang, status Jadwal | Jarang atau dampaknya kecil |
-| 7 | B13, B14, B15, B16 | Query dan permintaan berulang, kode tidak terpakai, test lambat | Kerapian dan kecepatan |
+| ID | Isi | Hasil |
+|---|---|---|
+| L21 | SL atau TP terlewat saat database gagal sebentar | Diperiksa ulang dari candle 1 menit. SL akun itu tidak digeser sebelum pemeriksaannya selesai, paling lama 2 menit |
+| L22 | T1 masuk lagi setelah restart | Candle 4 jam yang sudah dipakai diingat |
+| L23, L24 | "R jika ditahan" terlalu bagus atau gagal tersimpan | Keluar di harga pembukaan bila melompati SL, disimpan per trade, berhenti meminta setelah 14 hari |
+| L25, L26, L27, L28 | Ukuran 0, pemulihan terlalu optimistis, lonjakan tanpa coba ulang, status Jadwal | Diperbaiki |
+| B10 | Pesan Telegram yang gagal dibuang | Dicoba lagi sampai 24 jam |
+| B11 | Halaman web menahan proses harga | Query besar di thread lain, paling banyak 5 bersamaan |
+| B12 | Indeks database kurang | Empat indeks lewat migrasi 0009. Data contoh: query Proses 8,0 menjadi 4,6 ms, Performa 43,8 menjadi 30,7 ms |
+| B13, B14, B15 | Query dan permintaan berulang, kode tidak terpakai | Hanya rencana yang diperlukan dibaca, candle dipakai bersama 60 detik, `/api/markers` dihapus |
+| B16 | Test lambat | `scripts/test.py`: 53 detik, dulu sekitar 5 menit |
+| Baru | Halaman Proses lambat saat pertama dibuka | Tiga permintaan hampir kembar jadi satu, gambar 3D diunduh bersamaan. Simulasi laptop: 588 menjadi 423 ms. Belum diukur di VPS |
+
+Detail dan batasnya: [harga-gagal-diproses](docs/superpowers/fixes/2027-01-02-harga-gagal-diproses.md). Nomor baris di rincian bawah adalah posisi saat ditemukan.
 
 **Sengaja tidak dikerjakan**
 
-Dari pemeriksaan kedua belum ada yang diputuskan untuk dilewati. Yang masih berlaku dari pemeriksaan pertama:
+Dari pemeriksaan kedua tidak ada yang dilewati. Yang masih berlaku dari pemeriksaan pertama:
 
 | ID | Isi | Alasan |
 |---|---|---|

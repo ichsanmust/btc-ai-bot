@@ -29,6 +29,10 @@ git log --oneline -- bot/risk_guard.py
 
 ### Perbaikan bug
 
+- `67f7d91`, `3a7e73a`, `0baa5e9` SL dan TP yang tersentuh saat database gagal diperiksa ulang dari candle 1 menit. T1 dan T1-LONG tidak masuk lagi di level yang sama setelah restart. "R jika ditahan" keluar di harga pembukaan bila melompati SL, dan disimpan per trade. Cek lonjakan meminta ulang candle yang terlambat. Detail: [harga-gagal-diproses](superpowers/fixes/2027-01-02-harga-gagal-diproses.md). Deploy: belum
+- `67f7d91` Pesan Telegram yang gagal terkirim dicoba lagi sampai 24 jam, tidak langsung dibuang. Setelah koneksi habis waktu, pesan bisa sampai dua kali. Detail: [harga-gagal-diproses](superpowers/fixes/2027-01-02-harga-gagal-diproses.md). Deploy: belum
+- `00ea261` Halaman Proses lebih cepat saat pertama dibuka: satu permintaan, bukan tiga, dan gambar 3D diunduh bersamaan dengan data. Di simulasi laptop, isi tampil dalam 423 ms (dulu 588 ms). Deploy: belum
+- `8beb00c`, `3a7e73a` Query besar halaman web jalan di thread lain, paling banyak 5 bersamaan, jadi tidak menahan pemrosesan harga. Database mendapat empat indeks (migrasi 0009, `database/update/2027-01-02_0802_indeks_web.sql`). `/api/markers` yang tidak dipakai dihapus. Semua test bisa dijalankan sekitar 1 menit dengan `scripts/test.py`, juga di CI. Deploy: belum
 - `a530517`, `b140840` Bot tidak lagi ketinggalan harga saat pasar ramai: posisi aktif disimpan di memori, jadi database tidak dibaca di setiap transaksi MEXC. Harga yang telat lebih dari 15 detik dikenali: keputusan menunggu, SL dan TP tetap diperiksa. Telegram membedakan telat dan putus, tanpa bolak-balik. Detail: [harga-telat-saat-ramai](superpowers/fixes/2027-01-02-harga-telat-saat-ramai.md). Deploy: VPS sejak 2027-01-02 07:38 WIB
 - `778b910` SL yang berakhir untung ditulis "SL untung" pada data trade terakhir untuk AI, tidak lagi "SL" saja. AI Perencana pernah mengira trade #42 (+1,47R) rugi lalu menghapus skenario SHORT. Berlaku untuk akun AI dan AI Perencana, tanpa replay; aturan dan instruksi prompt tidak berubah. Detail: [label-sl-untung](superpowers/fixes/2027-01-02-label-sl-untung.md). Deploy: VPS sejak 2027-01-02 05:06 WIB
 
