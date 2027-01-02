@@ -25,4 +25,4 @@ jobs:
             requirements*.txt
             constraints.txt
       - run: pip install -r requirements-dev.txt
-      - run: pytest -q
+      - run: python scripts/test.py

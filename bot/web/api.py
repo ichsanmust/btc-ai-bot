@@ -21,7 +21,6 @@ from bot.auth import LoginFailed, LoginLocked, check_origin, require_user
 from bot.broker import ACTIVE
 from bot.daily_brake import AI_ACCOUNTS, load_day_state, reset_brakes
 from bot.guard_text import GUARD_REASON_ID, explain_guard_reason, format_number
-from bot.exits import CLOSE_KINDS
 from bot.events import activity
 from bot.ai.agents import TREND_FILTER_MODEL
 from bot.engine import scenario
@@ -32,7 +31,7 @@ from bot.market.feed import STEP, TF
 from bot.models import (FOLLOW_CATEGORIES, Account, AIDecision, Counterfactual, EquitySnapshot, PaperPeriod, PlanScenario, Trade,
                         TradeEvent)
 from bot.performance import account_flows, performance_summary, period_bounds
-from bot.settings_store import (PeriodBlocked, current_period, get_state, load_settings, save_settings)
+from bot.settings_store import (PeriodBlocked, current_period, get_state, load_settings, read_once, save_settings)
 from bot.timeutil import fmt_wib, wib_day_start
 from bot.web.process import build_process
 from bot.web.status import NO_AI_TEXT, build_status, planner_day, planner_info, spike_day, spike_info, version_info
@@ -47,6 +46,9 @@ EQUITY_POINTS = 1000  # per akun di grafik saldo
 TEST_COOLDOWN_S = 5
 _TRADE_COLUMNS = [c.name for c in Trade.__table__.columns]
 
+# Endpoint yang hanya membaca database ditulis `def`, bukan `async def`: FastAPI menjalankannya di thread lain, jadi
+# query yang lama tidak menahan pemrosesan harga. Yang memakai objek bot yang berjalan (state, status, process) tetap
+# `async def`, karena objek itu hanya boleh dibaca dari event loop.
 router = APIRouter(prefix="/api")
 authed = [Depends(require_user)]
 mutating = [Depends(require_user), Depends(check_origin)]
@@ -111,15 +113,24 @@ def plan_outcomes(s, ids: list[int]) -> dict[int, dict]:
     return {k: {f: scenario_dict(row)[f] for f in ("state", "end_text", "trade_id")} for k, row in best.items()}
 
 
+def _plans_behind(s, keeps: list[AIDecision]) -> list:
+    """(id, ts, newest renewal) of the accepted plans the oldest KEEP and later ones may be about, oldest first."""
+    ids = [d.id for d in keeps]
+    accepted = (s.query(AIDecision.id).join(PlanScenario, PlanScenario.decision_id == AIDecision.id)
+                .filter(AIDecision.status == "ACCEPTED"))
+    first = accepted.filter(AIDecision.id < min(ids)).order_by(AIDecision.id.desc()).limit(1).scalar()
+    return (s.query(AIDecision.id, AIDecision.ts, func.max(PlanScenario.renewed_ts))
+            .join(PlanScenario, PlanScenario.decision_id == AIDecision.id)
+            .filter(AIDecision.id >= (first or 0), AIDecision.id < max(ids), AIDecision.status == "ACCEPTED")
+            .group_by(AIDecision.id, AIDecision.ts).order_by(AIDecision.id).all())
+
+
 def kept_plans(s, keeps: list[AIDecision]) -> dict[int, dict]:
     """KEEP yang meneruskan rencana: jam rencana itu ditulis. Tanpa isi bila skenarionya sudah berakhir saat AI
     menjawab, jadi tidak ada yang diteruskan."""
     if not keeps:
         return {}
-    plans = (s.query(AIDecision.id, AIDecision.ts, func.max(PlanScenario.renewed_ts))
-             .join(PlanScenario, PlanScenario.decision_id == AIDecision.id)
-             .filter(AIDecision.id < max(d.id for d in keeps), AIDecision.status == "ACCEPTED")
-             .group_by(AIDecision.id, AIDecision.ts).order_by(AIDecision.id).all())
+    plans = _plans_behind(s, keeps)
     out = {}
     for d in keeps:
         plan = next((p for p in reversed(plans) if p[0] < d.id), None)
@@ -310,7 +321,7 @@ async def get_state_(request: Request):
     runner = st.runner
     price = getattr(runner, "price", None)
     now = _now()
-    with st.session_factory() as s:
+    with st.session_factory() as s, read_once(s):
         settings = load_settings(s)
         period = current_period(s)
         return {
@@ -372,24 +383,8 @@ async def get_candles(request: Request, tf: Literal["1m", "5m", "15m", "1h", "4h
     return out
 
 
-def _marker_kind(kind: str) -> str:
-    if kind == "FILLED":
-        return "ENTRY"
-    return "EXIT" if kind in CLOSE_KINDS else "ACTION"
-
-
-@router.get("/markers", dependencies=authed)
-async def get_markers(request: Request, start: int, end: int, account: Literal["AI", "AIP", "SPK", "T1", "T1L"] = "AI"):
-    with request.app.state.session_factory() as s:
-        rows = (s.query(TradeEvent, Trade).join(Trade, Trade.id == TradeEvent.trade_id)
-                .filter(Trade.account == account, TradeEvent.ts >= start, TradeEvent.ts <= end)
-                .order_by(TradeEvent.ts, TradeEvent.id).all())
-        return [{"time": e.ts, "kind": _marker_kind(e.kind), "side": t.side, "text": f"{e.actor}: {_event_text(e)}",
-                 "trade_id": t.id, "price": e.price} for e, t in rows]
-
-
 @router.get("/activity", dependencies=authed)
-async def get_activity(request: Request, limit: int = Query(50, ge=1, le=200)):
+def get_activity(request: Request, limit: int = Query(50, ge=1, le=200)):
     with request.app.state.session_factory() as s:
         # rencana yang diteruskan (KEEP) hanya tampil di Aktivitas live
         decisions = (s.query(AIDecision).options(*NO_AI_TEXT).filter(~((AIDecision.role == "PLAN") & (AIDecision.action == "KEEP")))
@@ -413,7 +408,7 @@ async def get_activity(request: Request, limit: int = Query(50, ge=1, le=200)):
 
 # ---- audit -------------------------------------------------------------------
 @router.get("/trades", dependencies=authed)
-async def get_trades(request: Request, account: Literal["AI", "AIP", "SPK", "T1", "T1L"] | None = None,
+def get_trades(request: Request, account: Literal["AI", "AIP", "SPK", "T1", "T1L"] | None = None,
                      category: str | None = None,
                      outcome: Literal["win", "loss"] | None = None, start: int | None = None,
                      end: int | None = None, period: int | None = None, before: int | None = None,
@@ -444,7 +439,7 @@ async def get_trades(request: Request, account: Literal["AI", "AIP", "SPK", "T1"
 
 
 @router.get("/trades/{trade_id}", dependencies=authed)
-async def get_trade(request: Request, trade_id: int):
+def get_trade(request: Request, trade_id: int):
     with request.app.state.session_factory() as s:
         t = s.get(Trade, trade_id)
         if t is None:
@@ -466,7 +461,7 @@ async def get_trade(request: Request, trade_id: int):
 
 
 @router.get("/decisions", dependencies=authed)
-async def get_decisions(request: Request, agent: str | None = None, status: str | None = None,
+def get_decisions(request: Request, agent: str | None = None, status: str | None = None,
                         role: str | None = None, no_trade: bool = False, skipped: bool = True,
                         before: int | None = None, limit: int = Query(100, ge=1, le=500),
                         account: Literal["AI", "AIP"] | None = None):
@@ -500,7 +495,7 @@ async def get_decisions(request: Request, agent: str | None = None, status: str 
 
 
 @router.get("/decisions/{decision_id}", dependencies=authed)
-async def get_decision(request: Request, decision_id: int):
+def get_decision(request: Request, decision_id: int):
     with request.app.state.session_factory() as s:
         d = s.get(AIDecision, decision_id)
         if d is None:
@@ -527,7 +522,7 @@ def _period_id(s, period: str) -> int | None:
 
 
 @router.get("/performance", dependencies=authed)
-async def get_performance(request: Request, period: str = "current"):
+def get_performance(request: Request, period: str = "current"):
     with request.app.state.session_factory() as s:
         out = performance_summary(s, _period_id(s, period))
         out["planner"]["decisions"] = decision_report.by_version(s)
@@ -536,7 +531,7 @@ async def get_performance(request: Request, period: str = "current"):
 
 
 @router.get("/equity", dependencies=authed)
-async def get_equity(request: Request, period: str = "current"):
+def get_equity(request: Request, period: str = "current"):
     """Hourly paper equity (balance + open PnL) per account as [ts, usdt], thinned to EQUITY_POINTS."""
     with request.app.state.session_factory() as s:
         q = s.query(EquitySnapshot.account, EquitySnapshot.ts, EquitySnapshot.balance, EquitySnapshot.unrealized)
@@ -556,7 +551,7 @@ async def get_equity(request: Request, period: str = "current"):
 
 
 @router.get("/periods", dependencies=authed)
-async def get_periods(request: Request):
+def get_periods(request: Request):
     with request.app.state.session_factory() as s:
         return [{"id": p.id, "started_ts": p.started_ts}
                 for p in s.query(PaperPeriod).order_by(PaperPeriod.id.desc())]
