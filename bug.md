@@ -1,6 +1,6 @@
 # Temuan bug dan rencana peningkatan
 
-Status: dari pemeriksaan kedua (2 Jan 2027), L19 dan L20 sudah diperbaiki di branch `fix/harga-telat-saat-ramai`, belum di-deploy. Yang lain baru dicatat. Temuan pertama (28 Des 2026) aktif di VPS, kecuali tiga yang sengaja belum dikerjakan.
+Status: dari pemeriksaan kedua (2 Jan 2027), L19 dan L20 sudah diperbaiki di `main`, belum di-deploy. Yang lain baru dicatat. Temuan pertama (28 Des 2026) aktif di VPS, kecuali tiga yang sengaja belum dikerjakan.
 
 Tanda bukti di setiap temuan:
 
@@ -44,13 +44,13 @@ Pesan Telegram dari VPS: putus 07.14, pulih 07.14, putus 07.14, pulih 07.16.
 
 ## Logika trading
 
-**L19. Proses tiap transaksi berat, makin ramai makin lambat** (Terbukti di laptop, didukung log dan CPU VPS) Prioritas tinggi. Diperbaiki di branch, detail: [harga-telat-saat-ramai](docs/superpowers/fixes/2027-01-02-harga-telat-saat-ramai.md)
+**L19. Proses tiap transaksi berat, makin ramai makin lambat** (Terbukti di laptop, didukung log dan CPU VPS) Prioritas tinggi. Sudah diperbaiki, detail: [harga-telat-saat-ramai](docs/superpowers/fixes/2027-01-02-harga-telat-saat-ramai.md)
 - Di mana: `bot/engine/ai_runner.py:147-153`, `bot/broker.py:150-154`, `bot/engine/runner.py:568`
 - Salahnya: tiap transaksi MEXC membuka 10 sesi database (10 query) untuk lima akun, walau tidak ada posisi. Tiga akun juga menyusun ulang daftar harga 15 menit setiap kali; Lonjakan tidak memakainya.
 - Bukti: 2,4 ms per transaksi bila 15 menit terakhir berisi 1 transaksi per detik, 8,7 ms bila 10, dan 21,7 ms bila 30. Diukur di SQLite di memori; MySQL di VPS belum diukur. Pada 20 ms per transaksi, arus 80 transaksi per detik membuat harga telat 73 detik setelah dua menit.
 - Sebaiknya: simpan posisi aktif di memori dan baca database hanya saat berubah, pakai `deque` yang membuang dari depan, dan hapus daftar itu di Lonjakan. SL dan TP tetap harus memeriksa setiap transaksi. Di simulasi, menghapus biaya daftar saja sudah menghilangkan telatnya, termasuk pada VPS 8x lebih lambat.
 
-**L20. Bot menganggap harga segar walau sudah telat** (Dari kode) Prioritas tinggi sebelum uang asli. Diperbaiki di branch yang sama
+**L20. Bot menganggap harga segar walau sudah telat** (Dari kode) Prioritas tinggi sebelum uang asli. Sudah diperbaiki bersama L19
 - Di mana: `bot/engine/runner.py:568`, `:591`, `:1034`
 - Salahnya: `synced()` memakai jam saat harga diproses, sehingga harga berumur 60 detik tetap dianggap siap. Keputusan AI bisa dijalankan pada harga lama. Pesannya juga menyebut "putus", padahal datanya telat.
 - Sebaiknya: cek juga umur transaksinya, bedakan pesan "telat" dan "putus", dan beri jarak antara batas putus dan pulih supaya pesannya tidak bolak-balik.

@@ -1,6 +1,6 @@
 # Bot ketinggalan harga saat pasar ramai
 
-Status: Selesai di branch `fix/harga-telat-saat-ramai` (`a530517`, `b140840`), belum di-merge dan belum di-deploy
+Status: Selesai, di-merge ke `main` 2 Jan 2027 (`a530517`, `b140840`), belum di-deploy
 
 ## Gejala
 
