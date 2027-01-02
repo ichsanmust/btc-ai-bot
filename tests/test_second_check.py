@@ -1,5 +1,6 @@
 """Temuan "Pemeriksaan kedua, 2 Jan 2027" di bug.md (L21 sampai L28, B10, B14)."""
 import asyncio
+from dataclasses import replace
 from types import SimpleNamespace
 from urllib.parse import parse_qs
 
@@ -16,8 +17,9 @@ from bot.notifier import QueuedNotifier, fmt_filled
 from bot.performance import resolve_counterfactuals, simulate_hold
 from bot.settings_store import PeriodBlocked, get_state
 from tests.conftest import NOW
+from tests.test_planner_runner import T0 as P0, Rig as PlannerRig, rig  # noqa: F401  (fixture)
 from tests.test_price_gap import M, gap  # noqa: F401  (fixture)
-from tests.test_runner import FEES, PRICE, T0, FakeFeed, flat, make_runner, order, reload, wait_synced
+from tests.test_runner import FEES, PRICE, T0, FakeFeed, flat, make_runner, order, reload, spike_feed, wait_synced
 
 H4 = 14400
 
@@ -201,6 +203,150 @@ async def test_failed_recovery_of_one_account_is_told_once(gap, monkeypatch):  #
     assert len([m for m in gap.notifier.sent if "pemulihan akun AI Perencana gagal" in m]) == 1
 
 
+def down(*a, **kw):
+    raise RuntimeError("database mati")
+
+
+async def spin(n=30):
+    for _ in range(n):
+        await asyncio.sleep(0)
+
+
+async def test_account_whose_recheck_fails_is_checked_again(rig):  # noqa: F811
+    """AI Perencana dan Lonjakan dipulihkan terpisah: gagalnya tidak menggagalkan pemeriksaan, tetapi juga bukan selesai."""
+    t = rig.broker.open(order(), "PLAN", 24, P0 - 600, price=PRICE)
+    await rig.price(PRICE, P0 + 61)
+    good, rig.broker.session_factory = rig.broker.session_factory, down
+    await rig.price(99_000.0, P0 + 62)
+    rig.feed.candles["Min1"] = [Candle(P0 - 60 + 60 * i, PRICE, PRICE, 98_900 if i == 2 else PRICE, PRICE, 1.0) for i in range(8)]
+    for i in range(63, 69):
+        await rig.price(PRICE, P0 + i)
+        await wait_synced(rig.r)
+    assert len(rig.feed.requests) >= 1
+    rig.broker.session_factory = good
+    for i in range(69, 160):
+        await rig.price(PRICE, P0 + i)
+        await wait_synced(rig.r)
+    assert reload(rig.sf, t.id).exit_reason == "SL" and rig.r._failed_from == {}
+
+
+async def test_account_that_cannot_be_recovered_is_given_up(rig, monkeypatch):  # noqa: F811
+    rig.broker.open(order(), "PLAN", 24, P0 - 600, price=PRICE)
+    monkeypatch.setattr(rig.broker, "replay_candle", down)
+    rig.feed.candles["Min1"] = flat("Min1", P0 - 600, P0 + 6000)
+    await rig.price(PRICE, P0 + 1)
+    good, rig.planner.on_tick = rig.planner.on_tick, down
+    await rig.price(PRICE, P0 + 2)
+    rig.planner.on_tick = good
+    for i in range(3, 5000):
+        await rig.price(PRICE, P0 + i)
+        await wait_synced(rig.r)
+    assert rig.r._failed_from == {} and 5 < len([q for q in rig.feed.requests if q[0] == "Min1"]) < 80
+
+
+async def test_spike_does_not_close_a_position_whose_sl_is_unchecked(session_factory, monkeypatch):
+    rig = PlannerRig(session_factory, monkeypatch, spike_on=True)  # noqa: F811
+    rig.planner.market = rig.follow.market = rig.r.market
+    p = PRICE + 1500
+    spike_feed(rig.feed, P0, p)
+    t = rig.broker.open(order("SHORT", sl=p + 300, tp=p - 3000), "PLAN", 24, P0 - 600, price=p)
+    rig.feed.candles["Min1"] = [Candle(P0 - 60, p, p, p, p, 1.0), Candle(P0, p, p + 400, p, p, 1.0)]
+    await rig.price(p, P0 + 1)
+    step = asyncio.create_task(rig.r._planner_step(P0 + 8))
+    rig.t = P0 + 8
+    await spin()
+    good, rig.broker.session_factory = rig.broker.session_factory, down
+    await rig.price(p + 400, P0 + 9)
+    rig.broker.session_factory = good
+    for i in range(10, 30):
+        await rig.price(p, P0 + i)
+        await wait_synced(rig.r)
+        await spin()
+    await step
+    assert reload(rig.sf, t.id).exit_reason == "SL"
+
+
+async def test_hold_has_a_limit_when_failures_come_and_go(gap):  # noqa: F811
+    n = 0
+
+    async def flaky(price, now):
+        nonlocal n
+        n += 1
+        if n % 30 == 1:
+            raise RuntimeError("gagal")
+
+    async def no_candles(*a):
+        raise RuntimeError("MEXC")
+
+    gap.r.t1.on_tick, gap.feed.klines = flaky, no_candles
+    await gap.price(PRICE, M + 60)
+    task = asyncio.create_task(gap.r.wait_price("T1"))
+    for i in range(61, 62 + 2 * runner_mod.FAILED_HOLD_S):
+        await asyncio.sleep(0)
+        await gap.price(PRICE, M + i)
+        await wait_synced(gap.r)
+    await asyncio.wait_for(task, 1)
+
+
+async def test_hourly_check_of_the_ai_does_not_wait_for_ai_perencana(rig):  # noqa: F811
+    done, real = [], rig.feed.klines
+
+    async def hour(now, price):
+        done.append(now - P0)
+
+    async def no_minutes(interval, *a):
+        if interval == "Min1":
+            raise RuntimeError("MEXC")
+        return await real(interval, *a)
+
+    rig.r.ai.on_hour_close, rig.planner.on_tick, rig.feed.klines = hour, down, no_minutes
+    await rig.price(PRICE, P0 + 1)
+    task = asyncio.create_task(rig.r._hour_close(P0 + 5))
+    for i in range(6, 200):
+        await spin(5)
+        await rig.price(PRICE, P0 + i)
+        await wait_synced(rig.r)
+    await asyncio.wait_for(task, 1)
+    assert len(done) == 1 and done[0] < 10
+
+
+async def test_t1_long_level_does_not_wait_for_t1(gap):  # noqa: F811
+    gap.feed.candles["Hour4"] = c4h(M // H4 * H4 - 60 * H4)
+    order_ = []
+    other = SimpleNamespace(account="T1L", on_4h_close=lambda *a: order_.append("T1L"))
+    gap.r.t1.on_4h_close = lambda *a: order_.append("T1")
+    gap.r._t1_engines = lambda: [gap.r.t1, other]
+    gap.t = M + 61
+    gap.r._missed("T1", M)
+    gap.r._hold("T1")
+    gap.r._checked = lambda account: asyncio.sleep(0)
+    assert await gap.r._four_hour_step(M + 61)
+    assert order_ == ["T1L", "T1"]
+
+
+async def test_step_released_just_before_a_failed_price_waits_again(gap):  # noqa: F811
+    """Banyak harga datang tanpa jeda: langkahnya dilepas di harga pertama, lalu harga berikutnya gagal di SL."""
+    gap.open()
+    await gap.price(PRICE, M + 60)
+    seen = []
+
+    async def step():
+        await gap.r.wait_price("AI")
+        seen.append(gap.r._unchecked("AI"))
+
+    task = asyncio.create_task(step())
+    await asyncio.sleep(0)
+    await gap.price(PRICE, M + 61)
+    await fail_once(gap, 99_000.0, M + 61)
+    gap.feed.candles["Min1"] = SL_HIT
+    for i in range(62, 80):
+        await asyncio.sleep(0)
+        await gap.price(PRICE, M + i)
+        await wait_synced(gap.r)
+    await asyncio.wait_for(task, 1)
+    assert seen == [False]
+
+
 # ---- L22: level T1 yang sudah terpakai tidak dipasang lagi ---------------------------------------
 def c4h(start, n=60):
     return [Candle(start + i * H4, PRICE, PRICE + 100, PRICE - 100, PRICE, 1.0) for i in range(n)]
@@ -257,6 +403,20 @@ async def test_t1_level_is_used_even_when_the_bot_died_right_after_the_order(t1,
     await again.on_tick(hi + 1, T0 + 80)
     with session_factory() as s:
         assert s.query(Trade).count() == 1
+
+
+async def test_new_t1_level_survives_when_the_old_one_was_used_after_the_close(t1, session_factory):
+    """Level lama terisi beberapa detik setelah candle 4 jam tutup, sebelum level baru dipasang."""
+    t1.on_4h_close(c4h(T0 - 60 * H4), T0)
+    hi = t1.armed().hi
+    t1._arm = replace(t1.armed(), lo=0.0)  # supaya hanya LONG yang terisi
+    await t1.on_tick(hi + 1, T0 + H4 + 3)
+    await t1.on_tick(hi - 10_000, T0 + H4 + 30)
+    later = c4h(T0 - 59 * H4)
+    t1.on_4h_close(later, T0 + H4 + 60)
+    again = restart(t1, session_factory)
+    again.on_4h_close(later, T0 + H4 + 90)
+    assert again.armed() == t1.armed() and again.armed() is not None
 
 
 def test_unused_t1_level_survives_a_restart(t1, session_factory):

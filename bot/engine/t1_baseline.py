@@ -61,6 +61,7 @@ class T1Baseline:
         self.label = LABELS.get(self.account, self.account)
         self.state_key = STATE_KEY if self.account == ACCOUNT else f"{self.account.lower()}_arm"
         self.seen_key = f"{self.state_key}_ts"
+        self.trade_key = f"{self.state_key}_trade"  # trade terakhir saat level dipasang: ada yang lebih baru = level terpakai
         self.long_only = long_only
         self.category = "T1" if self.account == ACCOUNT else self.account  # kategori trade: T1 / T1L
         self.session_factory = session_factory
@@ -73,19 +74,24 @@ class T1Baseline:
         with session_factory() as s:
             raw = get_state(s, self.state_key)
             seen = get_state(s, self.seen_key)
-            last = s.query(func.max(Trade.created_ts)).filter(Trade.account == self.account).scalar()
+            before = get_state(s, self.trade_key)
+            used = before is not None and self._last_trade(s) != before
         self._arm: Arm | None = Arm(**raw) if raw else None
         # candle 4 jam terakhir yang levelnya sudah dipasang atau dilepas: start ulang tidak memasangnya lagi
         self._seen: int | None = seen if seen is not None else self._arm.sig_ts if self._arm else None
-        if self._arm is not None and last is not None and last >= self._arm.sig_ts + STEP["Hour4"]:
+        if used:
             self._arm = None  # bot mati tepat setelah order dari level ini tersimpan
 
     def armed(self) -> Arm | None:
         return self._arm
 
+    def _last_trade(self, s) -> int:
+        return s.query(func.max(Trade.id)).filter(Trade.account == self.account).scalar() or 0
+
     def _set_arm(self, arm: Arm | None) -> None:
         self._arm = arm
         with self.session_factory() as s:
+            put_state(s, self.trade_key, self._last_trade(s))
             put_state(s, self.seen_key, self._seen)
             set_state(s, self.state_key, None if arm is None else asdict(arm))
 

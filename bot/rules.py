@@ -216,7 +216,8 @@ RULES: tuple[Rule, ...] = (
     _code("failed_price", GUARD, "Harga gagal diproses", lambda: f"SL dan order menunggu paling lama {feed.FAILED_HOLD_S} detik",
           "Bila sebuah akun gagal memproses harga, misalnya database mati sebentar, masa itu diperiksa ulang dari candle "
           "1 menit dengan SL dan TP yang lama. Perubahan SL otomatis, jawaban AI, entry di candle 15 menit, level T1 akun itu, dan "
-          "periode baru menunggu pemeriksaannya. Akun lain tetap jalan.", covers=("feed.FAILED_HOLD_S",)),
+          "periode baru menunggu pemeriksaannya. Akun lain tetap jalan, kecuali Lonjakan dan AI Perencana yang bergantian di "
+          "candle 15 menit.", covers=("feed.FAILED_HOLD_S",)),
     _code("valid_data", GUARD, "Angka harus lengkap", lambda: "harga dan ATR tersedia",
           "Order atau perubahan SL ditolak bila angkanya tidak valid atau ATR 1 jam belum tersedia.",
           reasons=("invalid_number", "atr_unavailable")),
