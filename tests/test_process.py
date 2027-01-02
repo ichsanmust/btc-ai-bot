@@ -553,7 +553,51 @@ def test_api_process_account(rig, sf):  # noqa: F811
     body = rig.client.get("/api/process", params={"account": "AIP"}).json()
     assert body["account"] == "AIP" and set(body["trouble"]) == {"AI", "AIP", "SPK"} and "scenarios" in body["planner"]
     assert rig.client.get("/api/process").json()["account"] == "AI"
+    assert rig.client.get("/api/process", params={"account": "auto"}).json()["account"] == "AI"
     assert rig.client.get("/api/process", params={"account": "T1"}).status_code == 422
+
+
+def test_one_response_carries_the_runs_of_every_account(sf):  # noqa: F811
+    """Halaman Proses cukup satu permintaan: dulu tiga, dan tetap "Memuat" sampai ketiganya selesai."""
+    r, *_ = make_aip(sf)
+    with sf() as s:
+        add_decision(s, account="AI")
+        add_decision(s, account="AIP", agent="AI Perencana", role="PLAN", action="REPLACE", status="ACCEPTED")
+        s.commit()
+        for account in ("AI", "AIP", "SPK"):
+            data = build_process(s, r, T0, account)
+            others = {o["account"]: o for o in data["others"]}
+            assert set(others) == {"AI", "AIP", "SPK"} - {account}
+            for name, other in others.items():
+                alone = build_process(s, r, T0, name)
+                assert other == {"account": name, "run": alone["run"], "headline": {"state": alone["headline"]["state"]}}
+
+
+def test_process_picks_the_account_in_a_position(sf):  # noqa: F811
+    r, *_ = make_aip(sf)
+    with sf() as s:
+        assert build_process(s, r, T0, "auto")["account"] == "AI"
+        r.planner_broker.active_trade = lambda: trade(status="PENDING", category="PLAN")
+        assert build_process(s, r, T0, "auto")["account"] == "AI"  # order menunggu belum posisi
+        r.planner_broker.active_trade = lambda: trade(category="PLAN", realized_pnl_usdt=0.0, qty_open=0.01, fees_usdt=0.0, funding_usdt=0.0, risk_usdt=10.0)
+        assert build_process(s, r, T0, "auto")["account"] == "AIP"
+
+
+def test_process_reads_each_fact_once(sf):  # noqa: F811
+    """Dulu 66 query per permintaan: setting dibaca 11 kali, hitungan hari AIP 4 kali."""
+    from collections import Counter
+
+    from sqlalchemy import event
+    (r, _), seen = make_spk(sf), Counter()
+    with sf() as s:
+        listen = (s.get_bind(), "before_cursor_execute", lambda c, cur, sql, params, *a: seen.update([(sql, str(params))]))
+        event.listen(*listen)
+        try:
+            build_process(s, r, T0, "AIP")
+        finally:
+            event.remove(*listen)
+    assert [k for k, n in seen.items() if n > 1] == []
+    assert sum(seen.values()) <= 36
 
 
 # ---- akun Lonjakan -----------------------------------------------------------------------------

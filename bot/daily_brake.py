@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from bot.models import Account, Trade
-from bot.settings_store import BotSettings, get_state, put_state
+from bot.settings_store import BotSettings, get_state, once, put_state
 from bot.timeutil import wib_day_start
 
 
@@ -40,6 +40,10 @@ def reset_brakes(session: Session, now: int, accounts: tuple[str, ...] = AI_ACCO
 
 
 def load_day_state(session: Session, account: str, now: int) -> DayState:
+    return once(session, ("day", account, now), lambda: _load_day_state(session, account, now))
+
+
+def _load_day_state(session: Session, account: str, now: int) -> DayState:
     reset_ts = get_state(session, _key(RESET_KEY, account))
     day0 = max(wib_day_start(now), reset_ts or 0)
     entries = (

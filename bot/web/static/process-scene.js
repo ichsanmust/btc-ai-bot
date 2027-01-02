@@ -1,5 +1,5 @@
 // Ruang kontrol 3D (Three.js): inti AI dari titik, lima jadwal mengorbit, dan harga masuk sebagai titik kecil.
-import * as THREE from "/static/vendor/three.module.min.js";
+import * as THREE from "/static/vendor/three.module.min.js?v=170";
 import {
   centerAt, CORE_RADIUS, createLabels, createRunner, ELEVATION, fitView, FOV, orbitAngle, orbitsFor, PRICE_DOTS, priceRadius,
   randomDirection, RING_OPACITY, spherePoints,

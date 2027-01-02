@@ -19,9 +19,9 @@ from bot.engine.runner import FEED_STALE_S, JOBS
 from bot.guard_text import format_number, guard_lines
 from bot.models import FOLLOW_CATEGORIES, AIDecision
 from bot.process_log import stages_of
-from bot.settings_store import BotSettings, load_settings
+from bot.settings_store import BotSettings, load_settings, read_once
 from bot.timeutil import fmt_wib, next_boundary
-from bot.web.status import (BRAKE_LABEL, NO_AI_TEXT, build_status, planner_blocked, planner_day, planner_info,
+from bot.web.status import (BRAKE_LABEL, NO_AI_TEXT, build_status, last_decision, planner_blocked, planner_day, planner_info,
                             planner_next_ts, spike_blocked, spike_day, spike_info, spike_trade)
 
 MINOR_JOBS = {"oi", "equity", "counterfactual", "report"}  # gagalnya cukup terlihat di Jadwal
@@ -64,15 +64,12 @@ def _trouble(s: Session, trade, settings: BotSettings, blocked: bool, done: dict
         if not ai_ready(s):
             return "Koneksi AI belum siap", "AI tidak bisa dipanggil. Periksa koneksi AI di Setting."
         name = "Position Manager" if managing else plan.NAME if account == "AIP" else "Entry Agent"
-        q = s.query(AIDecision).options(*NO_AI_TEXT).filter(AIDecision.agent == name, AIDecision.account == account)
-        if managing:
-            q = q.filter(AIDecision.trade_id == trade.id)
-        last = q.order_by(AIDecision.ts.desc(), AIDecision.id.desc()).first()
-        if last is not None and last.status == "FAILED" and (managing or not blocked):
-            if last.model == NO_DATA_MODEL:
-                return "Data pasar gagal diambil", (f"Cek {name} pada {_hm(last.ts)} WIB dilewati. "
+        last = last_decision(s, name, account, trade.id if managing else None)
+        if last is not None and last["status"] == "FAILED" and (managing or not blocked):
+            if last["no_data"]:
+                return "Data pasar gagal diambil", (f"Cek {name} pada {_hm(last['ts'])} WIB dilewati. "
                                                     "Dicoba lagi pada pengecekan berikutnya.")
-            return "AI gagal menjawab", (f"{name} tidak mendapat jawaban yang bisa dipakai pada {_hm(last.ts)} WIB. "
+            return "AI gagal menjawab", (f"{name} tidak mendapat jawaban yang bisa dipakai pada {_hm(last['ts'])} WIB. "
                                          "Dicoba lagi pada pengecekan berikutnya.")
     skip = MINOR_JOBS | OTHER_JOBS[account]
     if account == "AIP" and not active:
@@ -371,6 +368,12 @@ def _updates(s: Session) -> list[dict]:
 
 
 def build_process(s: Session, runner, now: int, account: str = "AI") -> dict:
+    """`account` "auto": akun yang berposisi (AI Perencana, lalu Lonjakan), selain itu AI; sama dengan Dashboard."""
+    with read_once(s):
+        return _build_process(s, runner, now, account)
+
+
+def _build_process(s: Session, runner, now: int, account: str) -> dict:
     status = build_status(s, runner, now)
     settings = load_settings(s)
     planner = getattr(runner, "planner", None)
@@ -392,6 +395,9 @@ def build_process(s: Session, runner, now: int, account: str = "AI") -> dict:
     spk_trade = spike_trade(runner)
     spk_head = _spike_headline(s, runner, spike_info(s, runner), health, spk_trade, _own_jobs(runner, snap["jobs"], "SPK"), now)
     heads = {"AI": ai_head, "AIP": plan_head, "SPK": spk_head}
+    if account == "auto":
+        account = next((k for k, t in (("AIP", plan_trade), ("SPK", spk_trade)) if t is not None and t.status == "OPEN"), "AI")
+    runs = {k: None if k == "SPK" else _run(s, snap["runs"].get(k), k) for k in heads}  # Lonjakan tanpa tahap AI
 
     live = _live_values(s, runner, settings, now)
     if account == "AIP":
@@ -408,7 +414,10 @@ def build_process(s: Session, runner, now: int, account: str = "AI") -> dict:
         "headline": heads[account],
         "trouble": {k: h["state"] == "problem" for k, h in heads.items()},
         "planner": info,
-        "run": None if account == "SPK" else _run(s, snap["runs"].get(account), account),  # Lonjakan tanpa tahap AI
+        "run": runs[account],
+        # linimasa dan ruang kontrol memakai semua akun, jadi halaman tidak perlu meminta tiap akun
+        "others": [{"account": k, "run": run, "headline": {"state": heads[k]["state"]}}
+                   for k, run in runs.items() if k != account],
         "position": _position(runner, trade, now, account),
         "jobs": _jobs(snap["jobs"], now),
         "events": snap["events"],

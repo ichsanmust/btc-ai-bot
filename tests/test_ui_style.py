@@ -148,10 +148,18 @@ def test_three_is_vendored():
     assert "MIT" in (vendor / "three.LICENSE").read_text()
 
 
+def test_three_is_preloaded_with_the_same_versioned_address():
+    """Alamatnya memuat nomor versi karena disimpan lama di browser; alamat yang berbeda membuatnya diunduh dua kali."""
+    version = re.search(r'const t="(\d+)"', (STATIC / "vendor" / "three.module.min.js").read_text())[1]
+    address = f'"/static/vendor/three.module.min.js?v={version}"'
+    for name in ("process-scene.js", "process.js"):
+        assert address in (STATIC / name).read_text(), name
+
+
 def test_three_only_loaded_by_the_scene():
     """Three.js berat: hanya modul ruang kontrol yang memuatnya, dan modul itu dimuat lewat import()."""
     for path in [*STATIC.glob("*.html"), *STATIC.glob("*.js")]:
-        if path.name != "process-scene.js":
+        if path.name not in ("process-scene.js", "process.js"):
             assert "three.module" not in path.read_text(), path.name
     js = (STATIC / "process.js").read_text()
     assert "await import(" in js

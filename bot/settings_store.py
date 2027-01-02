@@ -1,5 +1,6 @@
 import json
-from dataclasses import dataclass, fields
+from contextlib import contextmanager
+from dataclasses import dataclass, fields, replace
 
 from sqlalchemy.orm import Session
 
@@ -90,7 +91,34 @@ def _check_combined(now: BotSettings, clean: dict) -> None:
                          f"Perencana atau Lonjakan ({highest:g}%)")
 
 
+_ONCE = "read_once"
+
+
+@contextmanager
+def read_once(session: Session):
+    """Di dalam blok ini, bacaan lewat `once` dengan kunci yang sama hanya sekali ke database. Khusus halaman yang
+    hanya membaca: perubahan selama blok berjalan tidak terlihat."""
+    session.info[_ONCE] = {}
+    try:
+        yield session
+    finally:
+        session.info.pop(_ONCE, None)
+
+
+def once(session: Session, key, load):
+    seen = session.info.get(_ONCE)
+    if seen is None:
+        return load()
+    if key not in seen:
+        seen[key] = load()
+    return seen[key]
+
+
 def load_settings(session: Session) -> BotSettings:
+    return replace(once(session, "settings", lambda: _load_settings(session)))
+
+
+def _load_settings(session: Session) -> BotSettings:
     s = BotSettings()
     names = {f.name for f in fields(BotSettings)}
     for row in session.query(Setting):
@@ -118,8 +146,8 @@ def save_settings(session: Session, changes: dict) -> BotSettings:
 
 
 def get_state(session: Session, key: str, default=None):
-    row = session.get(BotState, key)
-    return default if row is None else json.loads(row.value)
+    raw = once(session, ("state", key), lambda: getattr(session.get(BotState, key), "value", None))
+    return default if raw is None else json.loads(raw)
 
 
 def put_state(session: Session, key: str, value) -> None:

@@ -336,7 +336,7 @@ async def get_status(request: Request):
 
 
 @router.get("/process", dependencies=authed)
-async def get_process(request: Request, account: Literal["AI", "AIP", "SPK"] = "AI"):
+async def get_process(request: Request, account: Literal["AI", "AIP", "SPK", "auto"] = "AI"):
     st = request.app.state
     with st.session_factory() as s:
         return build_process(s, st.runner, _now(), account)

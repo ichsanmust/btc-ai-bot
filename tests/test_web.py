@@ -737,6 +737,11 @@ def test_static_files_are_revalidated(rig):
     assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
     again = c.get("/static/shell.js", headers={"if-none-match": r.headers["etag"]})
     assert again.status_code == 304 and again.headers["cache-control"] == "no-cache" and again.content == b""
+    three = "/static/vendor/three.module.min.js"
+    assert c.get(three).headers["cache-control"] == "no-cache"
+    assert "immutable" in c.get(three + "?v=170").headers["cache-control"]  # 690 KB: cukup diunduh sekali
+    assert c.get("/static/vendor/tidak-ada.js?v=1").headers.get("cache-control") != "public, max-age=31536000, immutable"
+    assert c.get("/static/shell.js?v=1").headers["cache-control"] == "no-cache"
 
 
 def test_security_headers_on_every_answer(rig):

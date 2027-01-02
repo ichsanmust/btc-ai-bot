@@ -10,7 +10,7 @@ from bot.ai.agents import NO_DATA_MODEL, NOT_LLM
 from bot.engine import follow, scenario
 from bot.engine import planner as plan
 from bot.models import FOLLOW_CATEGORIES, AIDecision, Trade
-from bot.settings_store import BotSettings, load_settings
+from bot.settings_store import BotSettings, load_settings, once
 from bot.timeutil import fmt_wib, next_boundary, wib_day_start
 
 H = 3600
@@ -33,8 +33,15 @@ def _hm(ts: int) -> str:
     return fmt_wib(ts)[11:16]
 
 
-def _last_decision(s: Session, agent: str, account: str = "AI") -> dict | None:
-    d = s.query(AIDecision).options(*NO_AI_TEXT).filter(AIDecision.agent == agent, AIDecision.account == account).order_by(AIDecision.ts.desc(), AIDecision.id.desc()).first()
+def last_decision(s: Session, agent: str, account: str = "AI", trade_id: int | None = None) -> dict | None:
+    return once(s, ("last_decision", agent, account, trade_id), lambda: _read_last_decision(s, agent, account, trade_id))
+
+
+def _read_last_decision(s: Session, agent: str, account: str, trade_id: int | None) -> dict | None:
+    q = s.query(AIDecision).options(*NO_AI_TEXT).filter(AIDecision.agent == agent, AIDecision.account == account)
+    if trade_id is not None:
+        q = q.filter(AIDecision.trade_id == trade_id)
+    d = q.order_by(AIDecision.ts.desc(), AIDecision.id.desc()).first()
     if d is None:
         return None
     return {"ts": d.ts, "action": d.action, "status": d.status, "trigger": d.trigger, "latency_ms": d.latency_ms,
@@ -211,7 +218,7 @@ def build_status(s: Session, runner, now: int) -> dict:
         "watch": watch,
         "t1": t1,
         "t1l": t1l,
-        "last": {agent: _last_decision(s, agent) for agent in AGENTS},
+        "last": {agent: last_decision(s, agent) for agent in AGENTS},
         "llm_today": _llm_today(s, now),
         "planner": _planner_status(s, runner, now),
         "spike": _spike_status(s, runner, now),

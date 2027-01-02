@@ -17,11 +17,13 @@ PAGES = {"/": "index", "/audit": "audit", "/performance": "performance", "/setti
 
 
 class _Static(StaticFiles):
-    """Browser selalu bertanya ulang (304 bila sama), supaya JS lama dan baru tidak tercampur sesudah deploy."""
+    """Browser selalu bertanya ulang (304 bila sama), supaya JS lama dan baru tidak tercampur sesudah deploy. Kecuali
+    pustaka yang alamatnya memuat nomor versi (`vendor/...?v=170`): isinya tidak pernah berubah, jadi disimpan."""
 
     async def get_response(self, path, scope):
         response = await super().get_response(path, scope)
-        response.headers["Cache-Control"] = "no-cache"
+        kept = path.startswith("vendor/") and scope.get("query_string", b"").startswith(b"v=") and response.status_code in (200, 304)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if kept else "no-cache"
         return response
 
 

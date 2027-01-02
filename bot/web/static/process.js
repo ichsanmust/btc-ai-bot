@@ -20,6 +20,7 @@ const MAX_PRICE_MINUTES = 1440;
 const NEW_RULE_S = 7 * 86400;
 // Ruang kontrol, dicoba berurutan: 3D, lalu 2D bila WebGL tidak ada atau Three.js gagal dimuat.
 const SCENE_MODULES = ["/static/process-scene.js", "/static/process-scene-2d.js"];
+const SCENE_PRELOAD = [SCENE_MODULES[0], "/static/vendor/three.module.min.js?v=170"];
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 const HEADLINE_LABEL = { load: "Memuat", problem: "Masalah", ai: "AI menjawab", off: "Nonaktif", blocked: "Ditahan",
@@ -40,7 +41,6 @@ const view = {
   lastData: null,   // jam server saat data terakhir diterima
   // null sampai pemilik pernah memilih atau data pertama datang
   account: ACCOUNTS.includes(localStorage.getItem(ACCOUNT_KEY)) ? localStorage.getItem(ACCOUNT_KEY) : null,
-  both: true,       // pengambilan berikutnya memuat kedua akun
   live: { AI: null, AIP: null, SPK: null },   // {account, kind, trigger, started_ts, ended_ts, stages: [{id, name, state, text, ts}]}
   names: { AI: null, AIP: null, SPK: null },  // urutan dan nama tahap tiap akun, dari API
   busyMsgs: { AI: 0, AIP: 0, SPK: 0 },     // jumlah pesan `process`: jawaban API yang tersusul tidak mengubah busy
@@ -556,10 +556,24 @@ function showSceneOff() {
   $("scene-box").hidden = false;
 }
 
-/** Dimuat setelah isi teks tergambar; requestAnimationFrame menunggu sampai tab terlihat. */
+const sceneOff = () => view.scenePaused && !reduceMotion.matches;  // Three.js tidak diunduh
+
+/** Diunduh bersamaan dengan data (prioritas rendah), dijalankan nanti oleh loadScene. */
+function preloadScene() {
+  if (sceneOff()) return;
+  for (const href of SCENE_PRELOAD) {
+    document.head.append(el("link", { rel: "modulepreload", href, fetchpriority: "low" }));
+  }
+}
+
+/**
+ * Dimuat setelah isi teks tergambar; requestAnimationFrame menunggu sampai tab terlihat. Kotaknya langsung tampil
+ * supaya isi di bawahnya tidak terdorong saat gambarnya jadi.
+ */
 function startScene() {
   renderLegend();
-  if (view.scenePaused && !reduceMotion.matches) return showSceneOff();  // Three.js tidak diunduh
+  if (sceneOff()) return showSceneOff();
+  $("scene-box").hidden = false;
   requestAnimationFrame(() => setTimeout(loadScene, 0));
 }
 
@@ -568,9 +582,7 @@ let seq = 0;
 let soon = 0;
 let fetchedAt = 0;
 let inFlight = 0;
-const traced = messageTracker();
-
-const fetchAccount = (account) => api(`/api/process?account=${account}`);
+const traced = Object.fromEntries(ACCOUNTS.map((a) => [a, messageTracker()]));  // pesan run tiap akun
 
 /** Simpan run dan keadaan sibuk satu akun dari jawaban API. */
 function absorb(data, stale, msgs) {
@@ -587,22 +599,13 @@ function absorb(data, stale, msgs) {
 async function refetch() {
   const mine = ++seq;
   fetchedAt = Date.now();
-  const overtaken = traced.since();
+  const overtaken = Object.fromEntries(ACCOUNTS.map((a) => [a, traced[a].since()]));
   const msgs = { ...view.busyMsgs };
-  const all = view.both || !view.account;
   let data;
-  let others = [];
   inFlight += 1;
   try {
-    if (!all) data = await fetchAccount(view.account);
-    else {
-      const got = await Promise.all(ACCOUNTS.map(fetchAccount));
-      if (mine !== seq) return;
-      // Sama dengan Dashboard: tanpa pilihan tersimpan, akun yang berposisi (AI Perencana, lalu Lonjakan), selain itu AI.
-      view.account ??= ["AIP", "SPK"].find((a) => got[ACCOUNTS.indexOf(a)].position) ?? "AI";
-      data = got[ACCOUNTS.indexOf(view.account)];
-      others = got.filter((x) => x !== data);
-    }
+    // "auto": tanpa pilihan tersimpan, server memilih akun yang berposisi, sama dengan Dashboard
+    data = await api(`/api/process?account=${view.account ?? "auto"}`);
   } catch (e) {
     console.warn("process:", e.message);
     if (!view.data) setText($("now-title"), "Data belum bisa diambil");
@@ -611,15 +614,13 @@ async function refetch() {
     inFlight -= 1;
   }
   if (mine !== seq) return;  // jawaban lama
-  view.both = false;
+  view.account ??= data.account;
   const first = !view.data;
   view.data = data;
   view.offset = data.now - Date.now() / 1000;
   view.lastData = data.now;
-  const stale = overtaken();
-  for (const other of others) absorb(other, stale, msgs);
-  absorb(data, stale, msgs);
-  if (stale) refetchSoon();
+  for (const one of [...data.others, data]) absorb(one, overtaken[one.account](), msgs);
+  if (overtaken[data.account]()) refetchSoon();
   view.events = data.events;
   view.price = data.position?.price ?? view.price;
   renderPicker();
@@ -660,10 +661,7 @@ function onTrace(t) {
   if (t.run) {
     const account = t.run.account;
     const names = view.names[account];
-    if (!names) {  // akun itu belum pernah punya run: urutan tahapnya diambil dulu
-      view.both = true;
-      return refetchSoon();
-    }
+    if (!names) return refetchSoon();  // akun itu belum pernah punya run: urutan tahapnya diambil dulu
     const run = { ...t.run, stages: names.map(({ id, name }) => ({ id, name, ...t.run.stages[id] })) };
     view.live[account] = run;
     rememberRun(view.runs, run, MAX_RUNS);
@@ -697,10 +695,9 @@ function onTrace(t) {
 function onMessage({ type, data }) {
   if (type === "open") {
     view.connected = true;
-    view.both = true;
     view.busy = { AI: null, AIP: null, SPK: null };  // pesan "selesai" bisa terlewat selagi terputus
     renderConnection();
-    const loading = !view.opened && inFlight;  // sambungan pertama: data awal semua akun sedang diambil
+    const loading = !view.opened && inFlight;  // sambungan pertama: data awal sedang diambil
     view.opened = true;
     if (!loading) refetch();
     return;
@@ -712,7 +709,7 @@ function onMessage({ type, data }) {
     return;
   }
   const message = type === "trace" && (data.run || data.stage);
-  if (message && (!view.account || message.account === view.account)) traced.note();
+  if (message) traced[message.account]?.note();
   if (type === "process") {
     view.busyMsgs[data.account] += 1;
     view.busy[data.account] = data.ai;
@@ -797,6 +794,7 @@ setInterval(() => { if (!document.hidden && view.connected) refetch(); }, POLL_M
 
 async function main() {
   initShell();  // menu dan harga menyusul sendiri
+  preloadScene();
   connectWs(onMessage);
   await refetch();
 }
