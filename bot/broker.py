@@ -36,6 +36,8 @@ def _bulk_write(state) -> None:
 @event.listens_for(Session, "after_commit")
 def _trades_committed(s: Session) -> None:
     global _trades_version
+    if s.in_nested_transaction():  # savepoint: belum tersimpan
+        return
     if s.info.pop("trades_changed", False):
         _trades_version += 1
 

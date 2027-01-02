@@ -111,7 +111,7 @@ class PlannerRunner(PairRunner):
         await super().on_tick(price, now)
         for sc in list(self.scenarios):
             self._report(sc, on_price(sc, price, now), now)
-        if self._plan_at is None or self._busy.locked() or self.broker.active_trade() is not None:
+        if self._plan_at is None or self._busy.locked() or self.price_late() or self.broker.active_trade() is not None:
             return
         if any(sc.state == ARMED for sc in self.scenarios):
             return  # menunggu candle konfirmasi: rencana baru di saat ini bisa menghapus entry yang sudah sah

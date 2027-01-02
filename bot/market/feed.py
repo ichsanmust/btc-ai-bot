@@ -175,13 +175,14 @@ class FeedStream:
         self.ws_tick_at = 0.0  # wall-clock time of the last WS price message
         self._deal_at = 0.0  # wall-clock time of the last deal message
         self._last_price: float | None = None
+        self.from_rest = False  # the price being delivered carries the server clock, not MEXC's
         self.seen_ts = 0  # every deal up to here was seen, or its stretch was reported as blind
         self._blind_ts = 0  # end of the last reported stretch
         self._new_session = False  # nothing reported yet since this connection started
         self._resuming = False  # the next deal is the first one after a blind stretch
 
-    async def _price(self, price: float, ts: int) -> None:
-        self.last_tick_ts, self._last_price = ts, price
+    async def _price(self, price: float, ts: int, rest: bool = False) -> None:
+        self.last_tick_ts, self._last_price, self.from_rest = ts, price, rest
         await self._on_price(price, ts)
 
     async def _blind(self, now: int, resumed: bool = False) -> None:
@@ -211,7 +212,7 @@ class FeedStream:
                 try:
                     t = await self._rest.ticker()
                     await self._blind(t.ts)  # before the price: decisions waiting for it must see the wick first
-                    await self._price(t.price, t.ts)
+                    await self._price(t.price, t.ts, rest=True)
                 except Exception as e:
                     log.warning("REST ticker poll failed: %s", e)
             await asyncio.sleep(self._poll)

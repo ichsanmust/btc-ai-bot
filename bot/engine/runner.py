@@ -307,7 +307,9 @@ class BotRunner:
         self._cpu = (time.monotonic(), time.process_time())
         self._lag = 0  # umur harga terakhir saat tiba, detik, di luar selisih jam
         self._lags = PriceWindow(CLOCK_WINDOW_S)  # umur harga saat tiba; yang terkecil = selisih jam server dan MEXC
-        self._lag_told = False  # jawaban AI yang ditunggu sudah dibatalkan karena telatnya
+        self._late_since: int | None = None  # jam server sejak harga telat
+        self._late_worst = 0  # telat terbesar selama itu
+        self._late_shown = False  # telat yang terakhir dikirim ke halaman web
         self._state_ts = 0
         self._price_ts = 0  # harga terakhir yang sudah diproses broker
         self._price_at = 0  # jam server saat harga itu diproses (jam MEXC bisa berbeda)
@@ -321,7 +323,7 @@ class BotRunner:
         self._held: list[tuple[float, int]] = []  # harga yang datang selama itu
         self._waiters: list[asyncio.Future] = []  # langkah yang menunggu harga live berikutnya
         for eng in self.ai_engines().values():
-            eng.wait_price = self.wait_price
+            eng.wait_price, eng.price_late = self.wait_price, self._late
         self._pub_ts = 0
         self._stopping = False
         self._stop_in_gap = False
@@ -617,11 +619,19 @@ class BotRunner:
 
     def _note_lag(self, ts: int) -> None:
         at = _now()
-        self._lags.add(at, at - ts)
-        self._lag = at - ts - self._clock_skew()
-        if self._lag > FEED_STALE_S and not self._lag_told:  # sama lamanya dengan harga putus: jawaban AI sudah basi
-            self._void_answers()
-        self._lag_told = self._lag > (FEED_LATE_S if self._lag_told else FEED_STALE_S)
+        if self.stream.from_rest:  # jam server: selalu terkini, dan tidak berkata apa pun tentang jam MEXC
+            self._lag = 0
+        else:
+            self._lags.add(at, at - ts)
+            self._lag = at - ts - self._clock_skew()
+        if self._late():
+            self._late_since = at if self._late_since is None else self._late_since
+            self._late_worst = max(self._late_worst, self._lag)
+        elif self._late_since is not None:
+            # terkini lagi: jawaban AI yang tertahan atau ditanya selama itu sama basinya dengan saat harga putus
+            if max(self._late_worst, at - self._late_since) > FEED_STALE_S:
+                self._void_answers()
+            self._late_since, self._late_worst = None, 0
 
     def _void_answers(self) -> None:
         for eng in self.ai_engines().values():
@@ -915,7 +925,8 @@ class BotRunner:
         if self.price is None:
             return False
         if not self.synced():
-            if not (self._blind_run if self._gap_task is not None else self._late()):
+            if not (self._blind_run if self._gap_task is not None else
+                    self._late() and _now() - self._price_at <= FEED_STALE_S):
                 return False
             await self.wait_price()  # pemeriksaan singkat atau harga telat, bukan harga yang putus
             now = max(now, _now())
@@ -1069,6 +1080,9 @@ class BotRunner:
         age = now - max(self.stream.last_tick_ts, self.started_at or 0)
         then, self._cpu = self._cpu, (time.monotonic(), time.process_time())
         was = self._feed
+        if self._late() != self._late_shown:
+            self._late_shown = self._late()
+            self.hub.publish("status", self.health())
         if age > FEED_STALE_S:  # transaksi masih masuk tetapi jamnya lama: telat, bukan putus
             state = LATE if now - self.stream.ws_tick_at <= FEED_LATE_S else STOPPED
             if was == STOPPED:
@@ -1140,4 +1154,4 @@ class BotRunner:
         age = _now() - last if last else None
         ok = db and self.loops_ok and age is not None and age <= FEED_STALE_S
         return {"status": "ok" if ok else "degraded", "db": db, "feed_connected": self.stream.connected,
-                "last_tick_age_s": age, "feed_late": self._feed == LATE, "loops_ok": self.loops_ok}
+                "last_tick_age_s": age, "feed_late": self._feed == LATE or self._late(), "loops_ok": self.loops_ok}

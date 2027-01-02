@@ -1,11 +1,13 @@
 """Pasar ramai: setiap transaksi MEXC harus murah diproses, dan harga yang telat harus dikenali (L19, L20)."""
 import asyncio
 import random
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import event
 
 import bot.engine.runner as runner_mod
+import bot.market.feed as feed_mod
 from bot.broker import PaperBroker
 from bot.config import Env
 from bot.engine.ai_runner import AIRunner
@@ -14,9 +16,12 @@ from bot.engine.planner import PlannerRunner
 from bot.engine.t1_baseline import T1Baseline
 from bot.engine.trigger_watcher import ADVERSE_WINDOW_S, PriceWindow
 from bot.events import EventHub
+from bot.market.types import Ticker
 from bot.models import Trade
 from tests.conftest import NOW
-from tests.test_runner import FEES, PRICE, T0, make_runner, order
+from tests.test_ai_runner import long_entry, until
+from tests.test_price_gap import gap  # noqa: F401  (fixture)
+from tests.test_runner import FEES, PRICE, T0, make_runner, order, reload
 
 
 class _Notifier:
@@ -202,14 +207,97 @@ async def test_small_delay_does_not_hold_anything(session_factory, clock):
     assert r.synced()
 
 
-async def test_answer_asked_before_a_minute_of_delay_is_thrown_away_once(session_factory, clock):
-    r, *_ = make_runner(session_factory)
-    r.ai.gaps, r.ai.gap_reason = 0, ""
+async def _late(gap, t, lag, price=PRICE):
+    gap.t = t
+    await gap.r.on_price(price, t - lag)
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
+@pytest.mark.parametrize("lag,seconds,opened", [(50, 300, False), (70, 10, False), (30, 20, True)])
+async def test_answer_held_over_a_minute_is_thrown_away(gap, lag, seconds, opened):
+    """Lama tertahannya yang dinilai: telat 50 detik selama 5 menit sama basinya dengan telat 70 detik."""
+    await gap.price(PRICE, T0)
+    gap.ea.answers.append(long_entry())
+    task = asyncio.create_task(gap.r.ai.on_hour_close(T0, PRICE))
+    await until(lambda: gap.ea.calls)
+    for i in range(lag + 1, lag + seconds + 1, 5):
+        await _late(gap, T0 + i, lag)
+    assert not task.done()
+    await _late(gap, T0 + lag + seconds + 2, 0)
+    await asyncio.wait_for(task, 1)
+    assert (gap.broker.active_trade() is not None) is opened
+
+
+async def test_ai_is_not_asked_about_a_late_price(gap):
+    """Darurat dari harga lama menunggu harga terkini; SL tetap diperiksa di setiap harga."""
+    t = gap.open(sl=99_000.0, tp=103_000.0)
+    await gap.price(PRICE, T0)
+    await _late(gap, T0 + 40, 40, 99_150.0)
+    assert gap.pm.calls == []
+    await _late(gap, T0 + 41, 0, 99_150.0)
+    assert len(gap.pm.calls) == 1
+    await _late(gap, T0 + 90, 40, 98_990.0)
+    assert reload(gap.sf, t.id).exit_reason == "SL"
+    await gap.r.ai.cancel()
+
+
+async def test_rest_price_says_nothing_about_the_mexc_clock(gap, monkeypatch):
+    """REST memakai jam server. Umurnya yang selalu 0 tidak boleh membuat transaksi berikutnya tampak telat."""
+    monkeypatch.setattr(feed_mod.time, "time", lambda: float(gap.t))
+    stream = gap.r.stream
+    skew = 20
+
+    async def ticker():
+        return Ticker(PRICE, PRICE, 0.0, 0.0, gap.t)
+    stream._rest = SimpleNamespace(ticker=ticker)
+    poll = asyncio.create_task(stream._poll_loop())
+    for _ in range(5):
+        await asyncio.sleep(0)
+    poll.cancel()
+    assert gap.r.price == PRICE and gap.r.synced()
+    gap.t, stream._resuming = T0 + 30, False
+    await stream._deals([(PRICE + 1, T0 + 30 - skew)])
+    assert gap.r.synced()
+
+
+async def test_held_decisions_are_visible_before_a_minute(session_factory, clock):
+    r, _, notifier, hub = make_runner(session_factory)
+    r.started_at = T0
     await r.on_price(PRICE, T0)
-    for i in range(3):
-        clock["t"] = T0 + 62 + i
-        await r.on_price(PRICE, T0 + 1 + i)
-    assert (r.ai.gaps, r.ai.gap_reason) == (1, "price_gap")
+    clock["t"] = T0 + 40
+    await r.on_price(PRICE, T0 + 10)
+    r.stream.last_tick_ts = T0 + 10
+    hub.msgs.clear()
+    await r._feed_step(T0 + 40)
+    await r._feed_step(T0 + 45)
+    assert [d["feed_late"] for ty, d in hub.msgs if ty == "status"] == [True]
+    assert notifier.sent == []  # Telegram baru di atas 1 menit
+
+
+async def test_five_minute_check_does_not_wait_for_a_stopped_feed(session_factory, clock):
+    r, *_ = make_runner(session_factory)
+    await r.on_price(PRICE, T0)
+    clock["t"] = T0 + 40
+    await r.on_price(PRICE, T0 + 10)
+    clock["t"] = T0 + 300
+    assert await asyncio.wait_for(r._five_min_step(T0 + 300), 1) is False
+
+
+def test_savepoint_does_not_hide_a_change(session_factory, tmp_path):
+    from bot.db import init_db, make_engine, make_session_factory
+    eng = make_engine(f"sqlite:///{tmp_path}/a.db")  # dua koneksi sungguhan
+    init_db(eng, NOW)
+    b = PaperBroker("AI", make_session_factory(eng), FEES)
+    t = b.open(order(), "FIRST", 24, NOW, price=PRICE)
+    with b.session_factory() as s:
+        s.get(Trade, t.id).ai_reason = "x"
+        s.flush()  # SQLite baru membuka transaksi saat menulis
+        with s.begin_nested():
+            s.get(Trade, t.id).sl_current = 99_900.0
+        assert b.active_trade().sl_current == 99_500.0  # belum tersimpan
+        s.commit()
+    assert b.active_trade().sl_current == 99_900.0
 
 
 async def test_five_minute_check_waits_for_late_prices(session_factory, clock):

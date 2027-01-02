@@ -30,7 +30,7 @@ class Rig:
         self.broker, self.ea, self.pm = PaperBroker("AI", sf, FEES), FakeAgent(), FakePM()
         self.r, self.feed, self.notifier, _ = make_runner(sf, ai_broker=self.broker)
         self.r.ai = AIRunner(sf, self.broker, self.ea, self.pm, self.notifier, self.r.hub, FakeMarket(), self.r.env)
-        self.r.ai.wait_price = self.r.wait_price
+        self.r.ai.wait_price, self.r.ai.price_late = self.r.wait_price, self.r._late
 
     def open(self, **kw):
         return self.broker.open(order(**kw), "FIRST", 24, T0 - 600)

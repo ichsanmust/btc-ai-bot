@@ -117,6 +117,7 @@ class AIRunner:
         self._no_data = False  # kegagalan data pasar sudah dikabarkan
         self.gaps = 0  # naik setiap kali jawaban AI yang sedang ditunggu harus dibuang, misalnya celah harga (BotRunner)
         self.gap_reason = "price_gap"  # kenapa terakhir kali naik
+        self.price_late = lambda: False  # BotRunner memasang yang asli: harga yang datang sudah lama
         self.wait_price = _no_wait  # BotRunner memasang yang asli: tunggu harga live berikutnya
         self._trend_skip_state: tuple[str, str] | None = None  # last (trend_4h, trend_1d) skipped, for activity
         with session_factory() as s:
@@ -151,7 +152,7 @@ class AIRunner:
         if events:
             await self._handle_events(events)
         self._window.add(now, price)
-        if self._busy.locked():
+        if self._busy.locked() or self.price_late():  # AI tidak ditanya dari harga lama
             return
         t = self.broker.active_trade()
         if t is not None and t.status == "OPEN":
