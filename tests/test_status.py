@@ -135,7 +135,7 @@ def test_status_reentry_watch_and_sl_cooldown(session_factory):
     assert not [w for w in st["watch"] if "re-entry" in w.lower()]
 
 
-def test_status_last_decisions_and_llm_today(session_factory):
+def test_statuslast_decisions_and_llm_today(session_factory):
     now = T0 + 6 * H  # 06:40 WIB: all three same-day rows fit after midnight
     with session_factory() as s:
         decision(s, now - 2 * 86400, "Entry Agent", "LONG", "ACCEPTED", 9000)  # another WIB day: not counted
@@ -169,7 +169,7 @@ def test_status_brake_blocks_next_entry(session_factory):
 def test_planner_decisions_are_not_the_ai_accounts_last_ones(session_factory):
     from bot.models import AIDecision
     from bot.web.process import _run
-    from bot.web.status import _last_decision
+    from bot.web.status import last_decision
 
     def row(ts, account, action):
         return AIDecision(ts=ts, role="MANAGE", agent="Position Manager", trigger="HOUR_CLOSE", model="m", prompt="",
@@ -178,8 +178,8 @@ def test_planner_decisions_are_not_the_ai_accounts_last_ones(session_factory):
     with session_factory() as s:
         s.add_all([row(T0, "AI", "HOLD"), row(T0 + 60, "AIP", "CLOSE_NOW")])
         s.commit()
-        assert _last_decision(s, "Position Manager")["action"] == "HOLD"
-        assert _last_decision(s, "Position Manager", "AIP")["action"] == "CLOSE_NOW"
+        assert last_decision(s, "Position Manager")["action"] == "HOLD"
+        assert last_decision(s, "Position Manager", "AIP")["action"] == "CLOSE_NOW"
         assert _run(s, None)["started_ts"] == T0
 
 

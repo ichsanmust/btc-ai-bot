@@ -11,6 +11,8 @@ def test_migration_matches_models(tmp_path):
     assert set(Base.metadata.tables) <= set(insp.get_table_names())
     for name, table in Base.metadata.tables.items():
         assert {c["name"] for c in insp.get_columns(name)} == {c.name for c in table.columns}
+        assert ({(i["name"], *i["column_names"]) for i in insp.get_indexes(name)}
+                == {(i.name, *(c.name for c in i.columns)) for i in table.indexes}), name
     run_migrations(url, now=1_797_000_001)  # idempotent
 
 

@@ -28,6 +28,7 @@ DEAL_SILENT_S = 5  # no deal for this long -> the ticker's lastPrice counts as t
 BLIND_AFTER_S = 15  # tickers without any deal for this long: the deal channel is down, not a quiet market
 BLIND_EVERY_S = 5  # how often that is reported
 FEED_LATE_S = 15  # a price older than this is late: decisions wait, and an outage is not over yet
+FAILED_HOLD_S = 120  # akun yang gagal memproses harga menahan perubahan SL dan order-nya paling lama segini
 CLOCK_SLACK_S = 5  # REST prices carry the server clock, deals the MEXC clock
 
 
@@ -68,6 +69,7 @@ class MarketFeed:
     def __init__(self, base_url: str, http: httpx.AsyncClient | None = None):
         self._base = base_url.rstrip("/")
         self._http = http or httpx.AsyncClient(timeout=10)
+        self.closed_cache: dict[str, tuple] = {}  # diisi runner.fetch_closed
 
     async def _get(self, path: str, params: dict | None = None) -> dict:
         last: Exception | None = None

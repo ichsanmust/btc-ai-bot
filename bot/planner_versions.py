@@ -6,7 +6,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from bot.models import Trade
-from bot.settings_store import get_state, put_state
+from bot.settings_store import get_state, once, put_state
 
 ACCOUNT = "AIP"
 _PREFIX = {"AIP": "planner", "SPK": "spike"}  # awalan kunci bot_state
@@ -56,8 +56,8 @@ def results(session: Session, account: str = ACCOUNT) -> tuple[int, float]:
 
 def trades_made(session: Session, account: str = ACCOUNT) -> int:
     """Trades of the running version, also the open one."""
-    return session.query(func.count(Trade.id)).filter(
-        Trade.account == account, Trade.created_ts >= starts(session, account)[-1]).scalar()
+    return once(session, ("trades_made", account), lambda: session.query(func.count(Trade.id)).filter(
+        Trade.account == account, Trade.created_ts >= starts(session, account)[-1]).scalar())
 
 
 def start_new_version(session: Session, now: int, commit: bool = True, account: str = ACCOUNT) -> int:

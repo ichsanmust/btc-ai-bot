@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import time
 from collections import deque
 
 import httpx
@@ -18,6 +19,9 @@ API = "https://api.telegram.org"
 
 
 APP_NAME = "BTC AI Bot"  # judul setiap pesan: bot Telegram dipakai bersama aplikasi lain
+RETRY_WAIT_S = (5, 15, 60, 300)  # jeda sebelum pesan yang gagal dicoba lagi, makin lama
+GIVE_UP_S = 24 * 3600  # pesan yang belum terkirim selama ini dibuang
+REFUSED = {400, 401, 403, 404, 413}  # ditolak Telegram: percobaan berikutnya akan ditolak juga
 MAX_LEN = 4096  # batas teks sendMessage, dihitung dalam unit UTF-16
 
 
@@ -38,6 +42,13 @@ def payload(text: str) -> dict:
     return {"text": text, "entities": json.dumps([{"type": "bold", "offset": 0, "length": bold}])}
 
 
+def _retry_after(resp: httpx.Response) -> float | None:
+    try:
+        return min(float(resp.json()["parameters"]["retry_after"]), GIVE_UP_S)
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 class Notifier:
     def __init__(self, token: str, chat_id: str, http: httpx.AsyncClient | None = None):
         self.configure(token, chat_id)
@@ -49,6 +60,11 @@ class Notifier:
 
     async def send(self, text: str) -> bool:
         """True once Telegram accepted the message."""
+        return await self._post(text) is True
+
+    async def _post(self, text: str) -> bool | float | None:
+        """True: accepted. False: refused or not configured, no use trying again. None: failed, a later try may work.
+        A number: the same, and Telegram asks to wait that many seconds."""
         if not self._token or not self._chat_id:
             return False
         url = f"{API}/bot{self._token}/sendMessage"
@@ -61,10 +77,13 @@ class Notifier:
                     resp = await http.post(url, data=data)
             if resp.status_code >= 300:
                 log.warning("telegram send failed: HTTP %s", resp.status_code)
-            return resp.status_code < 300
+                if resp.status_code == 429:
+                    return _retry_after(resp)
+                return False if resp.status_code in REFUSED else None
+            return True
         except Exception as e:  # never raise into the trading loop
             log.warning("telegram send failed: %s: %s", type(e).__name__, self._scrub(str(e)))
-            return False
+            return None
 
     async def close(self) -> None:
         """Nothing to flush: send() already waited for Telegram."""
@@ -75,36 +94,62 @@ class Notifier:
 
 class QueuedNotifier(Notifier):
     """send() only queues: one background task talks to Telegram, in order, so a slow Telegram never holds up
-    price processing. A full queue drops its oldest message."""
+    price processing. A message that fails is tried again, later and later, before the ones behind it; after a timeout
+    Telegram may have it already, so it can arrive twice. A full queue drops its oldest message."""
 
     def __init__(self, token: str, chat_id: str, http: httpx.AsyncClient | None = None, maxsize: int = 200,
                  close_timeout: float = 5.0):
         super().__init__(token, chat_id, http)
         self._maxsize = maxsize
         self._close_timeout = close_timeout
-        self._queue: deque[str] = deque()
+        self._queue: deque[tuple[float, str]] = deque()  # (saat dikirim bot, pesan)
+        self._sending = 0  # 1 selagi sebuah pesan diambil dari antrean dan belum terkirim
+        self._closing = asyncio.Event()
         self._task: asyncio.Task | None = None
 
     async def send(self, text: str) -> None:
         if len(self._queue) >= self._maxsize:
             self._queue.popleft()
             log.warning("telegram queue full: oldest message dropped")
-        self._queue.append(text)
+        self._queue.append((time.monotonic(), text))
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._drain())
 
     async def _drain(self) -> None:
         while self._queue:
-            await super().send(self._queue.popleft())
+            at, text = self._queue.popleft()
+            self._sending = 1
+            await self._deliver(at, text)
+            self._sending = 0
+
+    async def _deliver(self, at: float, text: str) -> None:
+        tries = 0
+        while True:
+            out = await self._post(text)
+            if out is True or out is False:
+                return
+            if self._closing.is_set() or time.monotonic() - at >= GIVE_UP_S:
+                log.warning("telegram: message given up: %s", text.split("\n")[0])
+                return
+            await self._wait(RETRY_WAIT_S[min(tries, len(RETRY_WAIT_S) - 1)] if out is None else out)
+            tries += 1
+
+    async def _wait(self, seconds: float) -> None:
+        """Until the next try; shutting down ends it at once."""
+        try:
+            await asyncio.wait_for(self._closing.wait(), seconds)
+        except asyncio.TimeoutError:
+            pass
 
     async def close(self) -> None:
         """Send what is left, at most close_timeout seconds."""
+        self._closing.set()
         if self._task is None or self._task.done():
             return
         try:
             await asyncio.wait_for(self._task, self._close_timeout)
         except asyncio.TimeoutError:
-            log.warning("telegram: %d messages unsent at shutdown", len(self._queue))
+            log.warning("telegram: %d messages unsent at shutdown", len(self._queue) + self._sending)
 
 
 _CATEGORY_NOTE = {"REENTRY": " (entry ulang)", "FLIP": " (balik arah)", "SPIKE": " (ikut lonjakan)",
@@ -159,7 +204,7 @@ def _dur(start, end) -> str:
 
 def _size_lines(trade, price) -> list[str]:
     qty = getattr(trade, "qty_open", None)
-    if qty is None:
+    if not qty:  # sudah ditutup di harga yang sama dengan saat terisi
         qty = getattr(trade, "qty", None)
     lev = getattr(trade, "leverage", None)
     risk = getattr(trade, "risk_usdt", None)

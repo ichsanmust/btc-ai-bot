@@ -7,6 +7,8 @@ from __future__ import annotations
 import logging
 from dataclasses import asdict, dataclass
 
+from sqlalchemy import func
+
 from bot.broker import BrokerEvent, PaperBroker
 from bot.engine.ai_runner import _TRADE_FIELDS
 from bot.events import EventHub, activity
@@ -18,7 +20,7 @@ from bot.models import Account, Trade
 from bot.notifier import Notifier, fmt_closed, fmt_expired, fmt_filled
 from bot.position_sizer import size_order
 from bot.process_log import ProcessLog, trace_call
-from bot.settings_store import get_state, load_settings, set_state
+from bot.settings_store import get_state, load_settings, put_state, set_state
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +60,8 @@ class T1Baseline:
         self.account = broker.account
         self.label = LABELS.get(self.account, self.account)
         self.state_key = STATE_KEY if self.account == ACCOUNT else f"{self.account.lower()}_arm"
+        self.seen_key = f"{self.state_key}_ts"
+        self.trade_key = f"{self.state_key}_trade"  # trade terakhir saat level dipasang: ada yang lebih baru = level terpakai
         self.long_only = long_only
         self.category = "T1" if self.account == ACCOUNT else self.account  # kategori trade: T1 / T1L
         self.session_factory = session_factory
@@ -69,19 +73,37 @@ class T1Baseline:
         self.trace = ProcessLog()  # BotRunner memasang yang dipakai bersama
         with session_factory() as s:
             raw = get_state(s, self.state_key)
+            seen = get_state(s, self.seen_key)
+            before = get_state(s, self.trade_key)
+            used = before is not None and self._last_trade(s) != before
         self._arm: Arm | None = Arm(**raw) if raw else None
+        # candle 4 jam terakhir yang levelnya sudah dipasang atau dilepas: start ulang tidak memasangnya lagi
+        self._seen: int | None = seen if seen is not None else self._arm.sig_ts if self._arm else None
+        if used:
+            self._arm = None  # bot mati tepat setelah order dari level ini tersimpan
 
     def armed(self) -> Arm | None:
         return self._arm
 
+    def _last_trade(self, s) -> int:
+        return s.query(func.max(Trade.id)).filter(Trade.account == self.account).scalar() or 0
+
     def _set_arm(self, arm: Arm | None) -> None:
         self._arm = arm
         with self.session_factory() as s:
+            put_state(s, self.trade_key, self._last_trade(s))
+            put_state(s, self.seen_key, self._seen)
             set_state(s, self.state_key, None if arm is None else asdict(arm))
 
     def on_4h_close(self, c4h_closed: list[Candle], now: int) -> None:
-        """Flat: (re)arm both stops from the closed candles; in a position: drop the arm."""
-        self._set_arm(t1_arm(c4h_closed) if self.broker.active_trade() is None else None)
+        """Flat: (re)arm both stops from the closed candles; in a position: drop the arm. Once per 4h candle, also when
+        a restart asks again: a level that was used stays used."""
+        arm = t1_arm(c4h_closed)
+        if arm is not None:
+            if self._seen is not None and arm.sig_ts <= self._seen:
+                return
+            self._seen = arm.sig_ts
+        self._set_arm(arm if self.broker.active_trade() is None else None)
 
     async def on_tick(self, price: float, now: int) -> None:
         # Exit checks first; every message below is built from a snapshot before the first await.
@@ -126,11 +148,12 @@ class T1Baseline:
             max_leverage = load_settings(s).max_leverage
         order = size_order(side, "MARKET", price, price - d * arm.risk, price + d * T1_PARAMS["tp_r"] * arm.risk,
                            equity, T1_RISK_PCT, max_leverage, self.mmr_getter(), self.env.liq_buffer_pct)
-        self._set_arm(None)
         if order is None:
+            self._set_arm(None)
             log.warning("%s %s @ %.2f skipped: leverage/liquidation guard", self.account, side, price)
             return [(f"{self.label}: {side} @ {price:.1f} dilewati (leverage/likuidasi)", now, None, False)]
         t = self.broker.open(order, self.category, T1_PARAMS["max_hours"], now, price=price)
+        self._set_arm(None)  # setelah order tersimpan: bila itu gagal, levelnya masih bisa dipakai
         return [(fmt_filled(t), now, t.id, True)]
 
     def _event_msgs(self, events: list[BrokerEvent]) -> list[tuple]:

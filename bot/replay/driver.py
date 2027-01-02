@@ -211,7 +211,7 @@ class _Replay:
             return [f for f in series.funding if a < f[0] <= b]
 
         with self.sf() as s:
-            await resolve_counterfactuals(s, fetch_1m, self.fees, now, fetch_funding)
+            await resolve_counterfactuals(s, fetch_1m, self.fees, now, fetch_funding, give_up_s=None)
 
 
 async def run_window(window, series: Series, mask: Mask, llm, settings: dict, db_path: Path,

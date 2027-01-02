@@ -1,5 +1,6 @@
 """Performance Tracker: R statistics and the "AI managed vs held" counterfactual."""
 import json
+import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass
 
@@ -15,12 +16,15 @@ from bot.engine.follow import SPIKE_CATEGORY, VOLUME_CATEGORY
 from bot.engine.planner import REVIEW_TRADES
 from bot.models import FOLLOW_CATEGORIES, Account, AIDecision, Counterfactual, PaperPeriod, Trade, TradeEvent
 
+log = logging.getLogger(__name__)
+
 T1_EXPECTED = {"pf": 1.24, "win_rate": 32.2, "trades_per_month": 4.6, "avg_r": 0.165}
 # T1-LONG: backtest resmi 2020-01..2025-11, 174 trade (docs/superpowers/specs/2026-12-21-backtest-t1-long-design.md)
 T1L_EXPECTED = {"pf": 1.49, "win_rate": 35.1, "trades_per_month": 2.45, "avg_r": 0.335}
 FOLLOW_TARGET = 20  # trade per jenis di akun Lonjakan sebelum hasilnya dilihat
 TARGET_TRADES = 50  # trade akun AI sebelum rapornya dinilai; AI Perencana memakai REVIEW_TRADES
 TP_SL_FIX_TS = 1_798_535_100  # 29 Des 2026 16:05 WIB: sejak ini setiap transaksi MEXC diperiksa untuk SL dan TP
+HOLD_GIVE_UP_S = 14 * 86400  # setelah batas waktu trade lewat segini, candle yang tidak kunjung ada tidak diminta lagi
 ACTIONS = ("CLOSE_NOW", "PARTIAL_CLOSE", "TIGHTEN_SL", "RELEASE_TP")
 PLANNER_ACTIONS = (*ACTIONS, "ADD")  # akun AIP
 # Fee API futures MEXC, untuk melihat hasil paper bila order dikirim lewat API
@@ -140,7 +144,9 @@ def hold_exit(side: str, fill_price: float, qty: float, risk_usdt: float, sl: fl
             paid += d * rate * qty * (fill_price if ts < start_ts else c.open)
         worst, best = (c.low, c.high) if d == 1 else (c.high, c.low)
         if d * (worst - sl) <= 0:
-            exit_p, fee_pct = sl * (1 - d * slip), fees.taker_pct
+            # melompati SL: keluar di pembukaan, seperti Paper Broker. Pembukaan sebelum start_ts tidak dihitung.
+            hit = sl if c.time < start_ts else d * min(d * c.open, d * sl)
+            exit_p, fee_pct = hit * (1 - d * slip), fees.taker_pct
         elif d * (best - tp) >= 0:
             exit_p, fee_pct = tp, fees.maker_pct
         elif c.time + 60 >= deadline_ts:
@@ -169,15 +175,23 @@ def _first_position(session: Session, t: Trade) -> tuple[float, float]:
 async def resolve_counterfactuals(session: Session, fetch_1m: Callable[[int, int], Awaitable[list[Candle]]],
                                   fees: FeeConfig, now: int,
                                   fetch_funding: Callable[[int, int], Awaitable[list[tuple[int, float]]]] | None = None,
-                                  ) -> int:
+                                  give_up_s: int | None = HOLD_GIVE_UP_S) -> int:
+    """Each trade is saved by itself and no database connection is held while MEXC is asked. A failure is raised after the
+    other trades had their turn. Trades whose candles never came are left alone after `give_up_s`
+    (None: never, for a replay that judges everything once at the end)."""
     rows = (session.query(Counterfactual, Trade).join(Trade, Trade.id == Counterfactual.trade_id)
-            .filter(Counterfactual.resolved.is_(False), Trade.status == "CLOSED").all())
-    done = 0
+            .filter(Counterfactual.resolved.is_(False), Trade.status == "CLOSED", Trade.fill_price.isnot(None),
+                    Trade.deadline_ts > (0 if give_up_s is None else now - give_up_s)).all())
+    done, failed = 0, None
     for cf, t in rows:
-        if t.deadline_ts is None or t.fill_price is None:
+        session.commit()
+        try:
+            candles = await fetch_1m(cf.first_action_ts - cf.first_action_ts % 60, min(now, t.deadline_ts + 60))
+            funding = [] if fetch_funding is None else await fetch_funding(t.filled_ts - 1, min(now, t.deadline_ts))
+        except Exception as e:
+            log.warning("hold result of trade %s: %s: %s", t.id, type(e).__name__, e)
+            failed = e
             continue
-        candles = await fetch_1m(cf.first_action_ts - cf.first_action_ts % 60, min(now, t.deadline_ts + 60))
-        funding = [] if fetch_funding is None else await fetch_funding(t.filled_ts - 1, min(now, t.deadline_ts))
         price, qty = _first_position(session, t)
         hold_r = simulate_hold(t.side, price, qty, t.risk_usdt, t.sl_initial, t.tp_initial,
                                cf.first_action_ts, t.deadline_ts, candles, fees, t.order_type,
@@ -189,6 +203,8 @@ async def resolve_counterfactuals(session: Session, fetch_1m: Callable[[int, int
         cf.resolved = True
         done += 1
     session.commit()
+    if failed is not None:
+        raise failed
     return done
 
 

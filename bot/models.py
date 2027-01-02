@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, Boolean, Double, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Double, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from bot.db import Base
@@ -90,7 +90,7 @@ class TradeEvent(Base):
     __tablename__ = "trade_events"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     trade_id: Mapped[int] = mapped_column(Integer, index=True)
-    ts: Mapped[int] = mapped_column(BigInteger)
+    ts: Mapped[int] = mapped_column(BigInteger, index=True)
     kind: Mapped[str] = mapped_column(String(32))
     actor: Mapped[str] = mapped_column(String(32))
     price: Mapped[float | None] = mapped_column(Double, nullable=True)
@@ -100,6 +100,8 @@ class TradeEvent(Base):
 
 class AIDecision(Base):
     __tablename__ = "ai_decisions"
+    # keputusan terakhir satu akun (menu Proses, tiap pembaruan) dan semua keputusan satu trade
+    __table_args__ = (Index("ix_ai_decisions_account_ts", "account", "ts"), Index("ix_ai_decisions_trade_id", "trade_id"))
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     ts: Mapped[int] = mapped_column(BigInteger, index=True)
     role: Mapped[str] = mapped_column(String(12))  # ENTRY|REENTRY|PLAN|MANAGE
@@ -135,7 +137,7 @@ class PlanScenario(Base):
     take_profit: Mapped[float] = mapped_column(Double)
     invalid_price: Mapped[float] = mapped_column(Double)
     reason: Mapped[str] = mapped_column(Text)
-    state: Mapped[str] = mapped_column(String(12))
+    state: Mapped[str] = mapped_column(String(12), index=True)
     touched_ts: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     ended_ts: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     end_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)

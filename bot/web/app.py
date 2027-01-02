@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from anyio import to_thread
 from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -12,16 +13,19 @@ from starlette.datastructures import MutableHeaders
 from bot.auth import LoginLimiter, require_user
 from bot.web import api, ws
 
+WEB_THREADS = 5  # endpoint `def` yang jalan bersamaan
 STATIC = Path(__file__).resolve().parent / "static"
 PAGES = {"/": "index", "/audit": "audit", "/performance": "performance", "/settings": "settings", "/process": "process"}
 
 
 class _Static(StaticFiles):
-    """Browser selalu bertanya ulang (304 bila sama), supaya JS lama dan baru tidak tercampur sesudah deploy."""
+    """Browser selalu bertanya ulang (304 bila sama), supaya JS lama dan baru tidak tercampur sesudah deploy. Kecuali
+    pustaka yang alamatnya memuat nomor versi (`vendor/...?v=170`): isinya tidak pernah berubah, jadi disimpan."""
 
     async def get_response(self, path, scope):
         response = await super().get_response(path, scope)
-        response.headers["Cache-Control"] = "no-cache"
+        kept = path.startswith("vendor/") and scope.get("query_string", b"").startswith(b"v=") and response.status_code in (200, 304)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if kept else "no-cache"
         return response
 
 
@@ -66,6 +70,8 @@ def _page_route(name: str):
 def create_app(session_factory, runner, hub, feed, env) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # halaman web tidak boleh memakai semua koneksi database (15): pemrosesan harga akan ikut menunggu
+        to_thread.current_default_thread_limiter().total_tokens = WEB_THREADS
         if runner is not None:
             await runner.start()
         try:

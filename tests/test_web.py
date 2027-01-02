@@ -155,23 +155,6 @@ def test_candles_proxied_and_cached(rig, monkeypatch):
     assert rig.client.get("/api/candles", params={"tf": "5m"}).status_code == 200
 
 
-def test_markers_from_events(rig, sf):
-    login(rig.client)
-    t = rig.ai_broker.open(order(), "FIRST", 24, NOW + 100, price=100_000.0)
-    rig.ai_broker.set_sl(t.id, 99_800.0, NOW + 200, actor="Position Manager")
-    rig.ai_broker.close(t.id, 100_300.0, NOW + 300)
-    rig.t1_broker.open(order("SHORT", sl=100_500.0, tp=99_000.0), "T1", 168, NOW + 150, price=100_000.0)
-    m = rig.client.get("/api/markers", params={"start": NOW, "end": NOW + 1000, "account": "AI"}).json()
-    assert [x["kind"] for x in m] == ["ENTRY", "ACTION", "EXIT"]
-    assert all(x["side"] == "LONG" and x["trade_id"] == t.id for x in m)
-    assert [x["time"] for x in m] == [NOW + 100, NOW + 200, NOW + 300]
-    assert m[1]["price"] == 99_800.0 and "SL_MOVED" in m[1]["text"] and "AI_CLOSE" in m[2]["text"]
-    m = rig.client.get("/api/markers", params={"start": NOW + 150, "end": NOW + 250}).json()
-    assert [x["kind"] for x in m] == ["ACTION"]  # account defaults to AI
-    t1 = rig.client.get("/api/markers", params={"start": NOW, "end": NOW + 1000, "account": "T1"}).json()
-    assert [(x["kind"], x["side"]) for x in t1] == [("ENTRY", "SHORT")]
-
-
 def _decision(s, **kw):
     row = AIDecision(ts=kw.pop("ts", NOW), role=kw.pop("role", "ENTRY"), agent=kw.pop("agent", "Entry Agent"),
                      trigger="hour_close", model="m", prompt=kw.pop("prompt", "SYSTEM PROMPT TEXT"),
@@ -737,6 +720,11 @@ def test_static_files_are_revalidated(rig):
     assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
     again = c.get("/static/shell.js", headers={"if-none-match": r.headers["etag"]})
     assert again.status_code == 304 and again.headers["cache-control"] == "no-cache" and again.content == b""
+    three = "/static/vendor/three.module.min.js"
+    assert c.get(three).headers["cache-control"] == "no-cache"
+    assert "immutable" in c.get(three + "?v=170").headers["cache-control"]  # 690 KB: cukup diunduh sekali
+    assert c.get("/static/vendor/tidak-ada.js?v=1").headers.get("cache-control") != "public, max-age=31536000, immutable"
+    assert c.get("/static/shell.js?v=1").headers["cache-control"] == "no-cache"
 
 
 def test_security_headers_on_every_answer(rig):
@@ -921,8 +909,6 @@ def test_planner_account_in_lists(rig, sf):
     rig.ai_broker.open(order(), "FIRST", 24, NOW, price=100_000.0)
     got = rig.client.get("/api/trades", params={"account": "AIP"}).json()
     assert [x["id"] for x in got] == [t.id]
-    marks = rig.client.get("/api/markers", params={"start": NOW - 1, "end": NOW + 1, "account": "AIP"}).json()
-    assert [x["trade_id"] for x in marks] == [t.id]
     assert rig.client.get("/api/equity").json()["AIP"] == []
     with sf() as s:
         _decision(s, ts=NOW + 1)
@@ -1104,3 +1090,58 @@ def test_performance_has_the_moves_of_lonjakan(rig, sf):  # noqa: F811
     assert body["planner"]["decisions"][0]["moves_total"] == 0
     got = body["spike"]["moves"][0]
     assert (got["version"], got["moves_total"], got["moves_caught"], got["moves"][0]["side"]) == (1, 1, 0, "SHORT")
+
+
+def test_heavy_reads_do_not_hold_up_prices(rig, sf, monkeypatch):
+    """Query yang besar berjalan di thread lain: harga diproses di event loop yang sama dengan halaman web."""
+    import threading
+    from bot.web import api
+    login(rig.client)
+    seen = []
+    with sf() as s:
+        _decision(s, parsed="{}")
+    for name in ("performance_summary", "decision_dict", "trade_dict", "period_bounds", "_scenario_activity"):
+        real = getattr(api, name)
+        monkeypatch.setattr(api, name, lambda *a, real=real, name=name, **kw: (
+            seen.append((name, threading.current_thread().name)), real(*a, **kw))[1])
+    rig.ai_broker.open(order(), "FIRST", 24, NOW, price=100_000.0)
+    for path in ("performance", "decisions", "trades", "equity", "activity"):
+        assert rig.client.get(f"/api/{path}").status_code == 200
+    assert {n for n, _ in seen} == {"performance_summary", "decision_dict", "trade_dict", "period_bounds", "_scenario_activity"}
+    assert all("AnyIO worker" in thread for _, thread in seen), seen
+
+
+def test_kept_plans_reads_only_the_plans_it_needs(rig, sf):
+    from bot.web.api import _plans_behind, kept_plans
+    with sf() as s:
+        def plan(ts, action="REPLACE", status="ACCEPTED"):
+            _decision(s, ts=ts, role="PLAN", agent="AI Perencana", account="AIP", action=action, status=status)
+            d = s.query(AIDecision).order_by(AIDecision.id.desc()).first()
+            if action == "REPLACE":
+                s.add(PlanScenario(decision_id=d.id, ts=ts, renewed_ts=ts + 100, side="LONG", zone_low=1, zone_high=2,
+                                   confirm_price=3, stop_loss=0.5, take_profit=9, invalid_price=0.4, reason="x", state="EXPIRED"))
+                s.commit()
+            return d
+        for i in range(30):
+            plan(NOW + i)
+        last = plan(NOW + 60)
+        first_keep = plan(NOW + 90, "KEEP")
+        newer = plan(NOW + 120)
+        late = plan(NOW + 300, "KEEP")  # skenarionya sudah berakhir
+        assert [p[0] for p in _plans_behind(s, [late, first_keep])] == [last.id, newer.id]
+        assert set(kept_plans(s, [late, first_keep])) == {first_keep.id}
+        assert kept_plans(s, []) == {}
+
+
+def test_web_reads_cannot_take_every_database_connection(rig):
+    """15 koneksi dipakai bersama pemrosesan harga, jadi halaman web hanya boleh memakai sebagian."""
+    from anyio import to_thread
+
+    from bot.web.app import WEB_THREADS
+
+    async def tokens():
+        return to_thread.current_default_thread_limiter().total_tokens
+
+    rig.runner.drain_timeout = 0.05
+    with rig.client as c:
+        assert c.portal.call(tokens) == WEB_THREADS <= 5

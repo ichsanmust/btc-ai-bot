@@ -102,3 +102,4 @@ Bug fix:
 | 2026-12-31 | Kunci untung ditolak karena SL sedikit terlalu dekat dengan harga (trade #31) | [kunci-untung-terlalu-dekat](fixes/2026-12-31-kunci-untung-terlalu-dekat.md) | Aktif di VPS sejak 31 Des 09:22 | `3b628f5`, `970877d` |
 | 2027-01-02 | AI mengira SL yang berakhir untung sebagai rugi (trade #42) | [label-sl-untung](fixes/2027-01-02-label-sl-untung.md) | Aktif di VPS sejak 2 Jan 05:06 | `778b910` |
 | 2027-01-02 | Bot ketinggalan harga saat pasar ramai, Telegram putus-nyambung | [harga-telat-saat-ramai](fixes/2027-01-02-harga-telat-saat-ramai.md) | Aktif di VPS sejak 2 Jan 07:38 | `a530517`, `b140840` |
+| 2027-01-02 | SL terlewat saat database gagal, T1 masuk lagi setelah restart, pesan Telegram hilang | [harga-gagal-diproses](fixes/2027-01-02-harga-gagal-diproses.md) | Menunggu merge, belum di-deploy | `67f7d91`, `8beb00c`, `3a7e73a`, `0baa5e9` |
