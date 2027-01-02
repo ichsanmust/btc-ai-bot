@@ -1,14 +1,112 @@
 # Temuan bug dan rencana peningkatan
 
-Status: L1 sampai L6, B1, dan B2 aktif di VPS sejak 28 Des 05:46. Temuan lain aktif di VPS sejak 28 Des 06:47. L15, masa simpan prompt (B7), dan syarat uang asli sengaja belum dikerjakan.
-Tanggal: 2026-12-28, diperiksa di commit `1715225`
+Status: pemeriksaan kedua (2 Jan 2027) baru dicatat, belum ada yang diperbaiki. Temuan pertama (28 Des 2026) aktif di VPS, kecuali tiga yang sengaja belum dikerjakan.
 
-Pemeriksaan awal tidak mengubah kode bot. Tanda bukti di setiap temuan:
+Tanda bukti di setiap temuan:
 
 - **Terbukti**: dijalankan ulang dengan skrip atau dilihat di tampilan asli, memakai data contoh.
 - **Dari kode**: terbaca jelas di kode, belum dijalankan ulang.
 
-Saat diperiksa, seluruh 786 test lolos, jadi temuan di bawah belum tertangkap oleh test yang ada.
+# Pemeriksaan kedua, 2 Jan 2027
+
+Diperiksa di commit `d1ed5d3`. Seluruh 1.498 test lolos, jadi temuan di bawah belum tertangkap test. Kode bot tidak diubah. VPS, database asli, dan log produksi tidak dibuka.
+
+## Kerjakan dulu
+
+| Urutan | ID | Masalah | Akibat |
+|---|---|---|---|
+| 1 | L19, L20 | Bot bisa ketinggalan harga saat pasar ramai, dan tidak sadar harganya sudah lama | SL, TP, dan keputusan AI diproses terlambat |
+| 2 | L21 | Database gagal sebentar saat harga bergerak | SL atau TP bisa terlewat tanpa kabar |
+| 3 | L22 | T1 masuk lagi setelah restart | Pembanding T1 tidak murni |
+| 4 | B10 | Pesan Telegram yang gagal terkirim dibuang | Kabar kena SL bisa hilang |
+| 5 | L23, L24 | "R jika ditahan" terlalu bagus saat celah harga, dan hasilnya bisa gagal tersimpan | Rapor menyesatkan |
+
+## Kejadian "data harga putus" 2 Jan 07.14
+
+Pesan Telegram dari VPS: putus 07.14, pulih 07.14, putus 07.14, pulih 07.16.
+
+**Yang pasti**
+- Umur harga dihitung dari jam transaksi di MEXC, bukan dari kapan datanya sampai (`bot/engine/runner.py:1034`, `bot/market/feed.py:183`).
+- Koneksi yang benar-benar putus dua kali menghasilkan pesan berjarak minimal 60 detik. Tiga pesan dalam satu menit cocok dengan harga yang tetap mengalir tetapi telat sekitar 60 detik, naik turun di batas itu. Pola pesannya berhasil ditiru dengan data telat 55-66 detik (Terbukti).
+- Volume MEXC menit 07.13 adalah 6,8 juta kontrak, biasanya 0,3-0,7 juta. Rentang harganya 375 USDT. Volume kembali normal 07.15.
+
+**Dugaan utama, belum dibuktikan di VPS:** bot kalah cepat dari banjir transaksi (L19). Simulasi dengan biaya per transaksi yang diukur di laptop: kalau VPS 6x lebih lambat, hasilnya putus 07.14.50 dan pulih 07.16.05. Sampai 4x lebih lambat, pesan tidak muncul. Jumlah transaksi per detik di simulasi adalah perkiraan dari volume.
+
+**Kemungkinan lain:** MEXC sendiri telat mengirim transaksi, atau jaringan VPS ke MEXC tersendat.
+
+**Cara memastikan:** baca log dan beban CPU VPS 07.10-07.20, dan ukur lama proses satu transaksi di VPS. Kalau CPU penuh, penyebabnya bot.
+
+## Logika trading
+
+**L19. Proses tiap transaksi berat, makin ramai makin lambat** (Terbukti di laptop) Prioritas tinggi
+- Di mana: `bot/engine/ai_runner.py:147-153`, `bot/broker.py:150-154`, `bot/engine/runner.py:568`
+- Salahnya: tiap transaksi MEXC membuka 10 sesi database (10 query) untuk lima akun, walau tidak ada posisi. Tiga akun juga menyusun ulang daftar harga 15 menit setiap kali; Lonjakan tidak memakainya.
+- Bukti: 2,4 ms per transaksi bila 15 menit terakhir berisi 1 transaksi per detik, 8,7 ms bila 10, dan 21,7 ms bila 30. Diukur di SQLite di memori; MySQL di VPS belum diukur. Pada 20 ms per transaksi, arus 80 transaksi per detik membuat harga telat 73 detik setelah dua menit.
+- Sebaiknya: simpan posisi aktif di memori dan baca database hanya saat berubah, pakai `deque` yang membuang dari depan, dan hapus daftar itu di Lonjakan. SL dan TP tetap harus memeriksa setiap transaksi. Di simulasi, menghapus biaya daftar saja sudah menghilangkan telatnya, termasuk pada VPS 8x lebih lambat.
+
+**L20. Bot menganggap harga segar walau sudah telat** (Dari kode) Prioritas tinggi sebelum uang asli
+- Di mana: `bot/engine/runner.py:568`, `:591`, `:1034`
+- Salahnya: `synced()` memakai jam saat harga diproses, sehingga harga berumur 60 detik tetap dianggap siap. Keputusan AI bisa dijalankan pada harga lama. Pesannya juga menyebut "putus", padahal datanya telat.
+- Sebaiknya: cek juga umur transaksinya, bedakan pesan "telat" dan "putus", dan beri jarak antara batas putus dan pulih supaya pesannya tidak bolak-balik.
+
+**L21. SL yang tersentuh saat database gagal tidak diperiksa ulang** (Terbukti) Prioritas tinggi
+- Di mana: `bot/engine/runner.py:568-587`
+- Salahnya: error hanya masuk log, tetapi harga tetap ditandai sudah diproses. Celahnya tidak pernah diputar ulang.
+- Bukti: database dibuat gagal 30 detik saat harga 500 di bawah SL, lalu harga kembali. Posisi tetap OPEN dan tidak ada pemeriksaan ulang.
+- Sebaiknya: saat proses satu akun gagal, catat awal celahnya dan jalankan pemulihan candle 1 menit yang sudah ada.
+
+**L22. T1 dan T1-LONG dipasang lagi setelah restart** (Terbukti) Prioritas sedang
+- Di mana: `bot/engine/runner.py:358`, `bot/engine/t1_baseline.py:82`
+- Salahnya: tanpa restart, T1 yang sudah selesai menunggu candle 4 jam berikutnya. Restart di tengah candle memasang level yang sama lagi.
+- Bukti: T1 kena TP, bot di-restart, lalu langsung LONG lagi di 102.103, padahal level masuknya 100.100.
+- Sebaiknya: simpan candle yang sudah dipakai, dan jangan pasang ulang untuk candle itu. Trade T1 yang dibuka tepat setelah deploy perlu dicek saat membandingkan hasil.
+
+**L23. "R jika ditahan" memakai harga SL walau pasar melompatinya** (Terbukti) Prioritas sedang
+- Di mana: `bot/performance.py:123`
+- Bukti: candle dibuka 1.500 di bawah SL. Broker mencatat −4,16R, "R jika ditahan" mencatat −1,12R.
+- Sebaiknya: pakai harga open bila lebih buruk, sama seperti broker (L16).
+
+**L24. Satu gagal ambil candle membatalkan semua hasil "R jika ditahan"** (Terbukti) Prioritas sedang
+- Di mana: `bot/performance.py:169`, `bot/engine/runner.py:1064`
+- Bukti: trade pertama berhasil dan kedua gagal, yang tersimpan 0. Trade yang candle-nya sudah tidak ada tetap diminta lagi setiap jam, bahkan setelah 90 hari.
+- Sebaiknya: simpan per trade, lanjut ke trade berikutnya saat gagal, dan berhenti setelah batas umur. Sesi database juga jangan dibuka selama menunggu MEXC.
+
+| ID | Prioritas | Temuan | Di mana | Sebaiknya | Bukti |
+|---|---|---|---|---|---|
+| L25 | Rendah | Limit yang terisi lalu langsung kena SL di harga yang sama dikabarkan dengan ukuran 0,0000 BTC dan margin 0 | `bot/notifier.py:190`, `bot/engine/ai_runner.py:497` | Pakai ukuran awal | Terbukti |
+| L26 | Rendah | Saat pemulihan, limit dan TP bisa dianggap kena di candle yang sama walau harga tinggi terjadi sebelum limit terisi. Hasil terlalu bagus, hanya saat ada celah | `bot/broker.py:298` | Di candle pengisian, periksa SL saja | Terbukti |
+| L27 | Rendah | Kalau candle 15 menit dari MEXC terlambat, cek lonjakan tidak dicoba ulang dan tidak ada kabar | `bot/engine/runner.py:984` | Coba ulang seperti data AI | Dari kode |
+| L28 | Rendah | Level T1 yang gagal dipasang saat start tetap tertulis selesai di Jadwal | `bot/engine/runner.py:429` | Hasil `False` dicatat gagal | Dari kode |
+
+## Backend dan optimalisasi
+
+| ID | Prioritas | Temuan | Di mana | Sebaiknya | Bukti |
+|---|---|---|---|---|---|
+| B10 | Tinggi | Pesan Telegram yang gagal, misalnya 429, langsung dibuang. Dua pesan dikirim dan yang pertama ditolak: hanya pesan kedua sampai | `bot/notifier.py:96` | Coba ulang dengan jeda, ikuti `retry_after` | Terbukti |
+| B11 | Sedang | Halaman web membaca database di jalur yang sama dengan pemrosesan harga. Performa menahan harga 39 ms pada 3.000 keputusan dan 125 ms pada 10.000, di SQLite di memori | `bot/web/api.py` | Jalankan query berat di thread terpisah | Terbukti, MySQL belum diukur |
+| B12 | Sedang | Tidak ada indeks untuk `ai_decisions.trade_id`, `ai_decisions.account`, `trade_events.ts`, dan `plan_scenarios.state`, jadi tabel dibaca penuh | `bot/models.py` | Tambah indeks lewat migrasi Alembic dan file `database/update/` | Terbukti di SQLite |
+| B13 | Rendah | Halaman Audit memuat semua rencana AI yang diterima sebelum baris terakhir, tanpa batas | `bot/web/api.py:114` | Ambil rencana terakhir yang diperlukan saja | Dari kode |
+| B14 | Rendah | Candle yang sama diminta beberapa kali ke MEXC di pergantian jam dan 15 menit | `bot/engine/runner.py:175`, `:194`, `:984` | Simpan sebentar per candle | Dari kode |
+| B15 | Rendah | `/api/markers` hanya dipakai test, tidak ditemukan di halaman web | `bot/web/api.py` | Hapus bila memang tidak dipakai | Dari kode |
+| B16 | Rendah | Seluruh test berjalan sekitar 5 menit bila berurutan | `tests/` | Jalankan paralel | Terbukti |
+
+**Dicek dan bukan masalah sekarang:** kolom prompt di MySQL muat 64 KB. Prompt AI Perencana dengan data contoh 13-17 KB.
+
+## Temuan lama diperiksa lagi
+
+- Perbaikan L1-L14, L16-L18, B1-B6, dan B8 masih terlihat di kode.
+- L15 dan masa simpan prompt (B7) masih berlaku dan tetap sengaja belum dikerjakan.
+- U2 dan U3 masih terlihat di kode. B9 dan U lainnya belum diperiksa ulang satu per satu, dan tampilan tidak dibuka lagi.
+- Nomor baris di catatan lama di bawah sudah bergeser.
+
+## Batas pemeriksaan kedua
+
+- Belum dibaca: `bot/rules.py`, `bot/ai/prompts.py`, `bot/market/trend.py`, `bot/secret_box.py`, sebagian JavaScript, CSS, replay, dan backtest.
+- Dampak ke trade yang sudah terjadi di VPS belum diketahui.
+
+# Pemeriksaan pertama, 28 Des 2026
+
+L1 sampai L6, B1, dan B2 aktif di VPS sejak 28 Des 05:46. Temuan lain aktif sejak 28 Des 06:47. Diperiksa di commit `1715225`; saat itu seluruh 786 test lolos.
 
 ## Ringkasan: kerjakan dulu
 

@@ -41,6 +41,7 @@ git log --oneline -- bot/risk_guard.py
 
 ### Dokumen
 
+- Pemeriksaan bug kedua dicatat di [`bug.md`](../bug.md): 10 temuan logika dan 7 temuan backend, termasuk pesan "data harga putus" 2 Jan 07.14. Belum ada yang diperbaiki.
 - Rancangan akun Lonjakan terpisah dari AI Perencana, disetujui 2 Jan 2027. Detail: [design](superpowers/specs/2027-01-02-akun-lonjakan-design.md)
 
 ## 2027-01-01
